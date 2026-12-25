@@ -191,6 +191,12 @@ try {
   })()`);
   console.log("[browser] Board summary:", JSON.stringify(boardSummary));
 
+  // 向下滚动截取自己手牌与操作栏区域
+  await evalJs(`window.scrollTo(0, document.body.scrollHeight)`);
+  await sleep(400);
+  await screenshot("05b-hand-area.png");
+  await evalJs(`window.scrollTo(0, 0)`);
+
   // 若轮到自己出牌，尝试点击一次结束出牌验证交互回路
   const ended = await clickButtonByText("结束出牌");
   if (ended) {
