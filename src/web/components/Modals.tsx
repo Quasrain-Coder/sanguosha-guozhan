@@ -1,0 +1,696 @@
+import React, { useEffect, useState } from "react";
+import type { ActiveSkillOption, Card, GameCommand, GameView, PendingView } from "../../shared/types";
+import {
+  CARD_INFO,
+  cardLabel,
+  collectOwnCards,
+  FACTION_LABEL,
+  formatSecondsLeft,
+  publicFactionLabel,
+  rankLabel,
+  SUIT_LABEL,
+  suitColor,
+} from "../util";
+
+function sameSet(a: string[], b: string[]): boolean {
+  if (a.length !== b.length) return false;
+  const sa = a.slice().sort().join(",");
+  const sb = b.slice().sort().join(",");
+  return sa === sb;
+}
+
+function useNowTick(active: boolean): number {
+  const [now, setNow] = useState(Date.now());
+  useEffect(() => {
+    if (!active) return;
+    const t = window.setInterval(() => setNow(Date.now()), 300);
+    return () => clearInterval(t);
+  }, [active]);
+  return now;
+}
+
+export function PendingModal(props: {
+  pending: PendingView;
+  game: GameView;
+  onSend: (cmd: GameCommand) => void;
+}) {
+  const { pending, game } = props;
+  const me = pending.playerId !== null ? game.players[pending.playerId] : undefined;
+  const ownCardsMap = collectOwnCards(me);
+  const hints = pending.hints || {};
+  const extra = pending.extra || {};
+  const [selectedUids, setSelectedUids] = useState<string[]>([]);
+  const [selectedTargets, setSelectedTargets] = useState<number[]>([]);
+  const [guanxingOrder, setGuanxingOrder] = useState<string[]>((hints.assignCards || []).map(c => c.uid));
+  const now = useNowTick(true);
+
+  const secs = pending.deadline ? formatSecondsLeft(pending.deadline) : null;
+  const pct = pending.deadline ? Math.max(0, Math.min(100, ((pending.deadline - now) / (pending.timeoutMs || 30000)) * 100)) : 100;
+
+  const send = (cmd: GameCommand) => props.onSend(cmd);
+  const toggleUid = (uid: string) => {
+    setSelectedUids(prev => prev.includes(uid) ? prev.filter(u => u !== uid) : [...prev, uid]);
+  };
+  const toggleTarget = (seat: number) => {
+    setSelectedTargets(prev => prev.includes(seat) ? prev.filter(s => s !== seat) : [...prev, seat]);
+  };
+
+  const renderCardButtons = (uids: string[], onPick: (uid: string) => void, selected?: string[]) =>
+    uids.map(uid => {
+      const entry = ownCardsMap[uid];
+      if (!entry) {
+        return (
+          <button key={uid} className="choice-card-btn" onClick={() => onPick(uid)}>牌 {uid}</button>
+        );
+      }
+      const c = entry.card;
+      return (
+        <button
+          key={uid}
+          className={`mini-card-btn ${selected && selected.includes(uid) ? "selected" : ""}`}
+          style={{ borderColor: undefined, color: suitColor(c.suit) === "red" ? "#b71c1c" : undefined }}
+          onClick={() => onPick(uid)}
+        >
+          {SUIT_LABEL[c.suit]}{rankLabel(c.rank)} {cardLabel(c)}
+          <span className="small">{entry.zoneLabel}</span>
+        </button>
+      );
+    });
+
+  const renderTargetGrid = (seats: number[], selected: number[], onToggle: (s: number) => void) => (
+    <div className="option-target-grid">
+      {seats.map(s => {
+        const tp = game.players[s];
+        if (!tp) return null;
+        const idx = selected.indexOf(s);
+        return (
+          <button key={s} className={`target-option ${idx >= 0 ? "selected" : ""}`} onClick={() => onToggle(s)}>
+            <div><b>{s + 1}号位 · {tp.name}</b></div>
+            <div className="muted" style={{ marginTop: 3 }}>
+              体力 {tp.hp}/{tp.maxHp} · {publicFactionLabel(tp.publicFaction)}
+              {idx >= 0 ? ` · 已选第${idx + 1}个` : ""}
+            </div>
+          </button>
+        );
+      })}
+    </div>
+  );
+
+  let body: React.ReactNode = null;
+
+  switch (pending.tag) {
+    case "confirm":
+      body = (
+        <div className="modal-actions" style={{ justifyContent: "flex-start" }}>
+          <button className="btn btn-primary" onClick={() => send({ kind: "answer", option: "yes" })}>确认发动</button>
+          {pending.canPass ? <button className="btn" onClick={() => send({ kind: "pass" })}>不发动 / 跳过</button> : null}
+        </div>
+      );
+      break;
+
+    case "choice":
+      body = (
+        <div>
+          <div className="pill-options" style={{ flexDirection: "column", alignItems: "stretch" }}>
+            {(hints.choices || []).map(c => (
+              <button key={c.value} className="btn btn-primary" style={{ textAlign: "left" }} onClick={() => send({ kind: "answer", option: c.value })}>
+                {c.label}
+              </button>
+            ))}
+          </div>
+          {pending.canPass ? <button className="btn mt8" onClick={() => send({ kind: "pass" })}>取消 / 不发动</button> : null}
+        </div>
+      );
+      break;
+
+    case "choose_target_cards":
+      body = (
+        <div>
+          <div className="pill-options" style={{ flexDirection: "column", alignItems: "stretch" }}>
+            {(hints.cardChoices || []).map(cc => (
+              <button key={cc.uid} className="choice-card-btn" onClick={() => send({ kind: "answer", option: cc.uid })}>
+                {cc.hidden ? "🂠 " : "▣ "}{cc.label}
+              </button>
+            ))}
+          </div>
+          {pending.canPass ? (
+            <button className="btn mt8" onClick={() => send({ kind: "pass" })}>不再继续 / 完成</button>
+          ) : null}
+        </div>
+      );
+      break;
+
+    case "card_pick": {
+      const pool = hints.assignCards || [];
+      body = (
+        <div className="selectable-cards">
+          {pool.map(c => (
+            <div key={c.uid} onClick={() => send({ kind: "answer", cardUids: [c.uid] })} style={{ cursor: "pointer" }}>
+              <MiniCardFace card={c} />
+            </div>
+          ))}
+        </div>
+      );
+      break;
+    }
+
+    case "guanxing": {
+      const cards = hints.assignCards || [];
+      const move = (idx: number, dir: -1 | 1) => {
+        const next = guanxingOrder.slice();
+        const j = idx + dir;
+        if (j < 0 || j >= next.length) return;
+        [next[idx], next[j]] = [next[j], next[idx]];
+        setGuanxingOrder(next);
+      };
+      const orderedCards = guanxingOrder.map(id => cards.find(c => c.uid === id)!).filter(Boolean);
+      body = (
+        <div>
+          <div className="muted mb8">下面从左到右是牌堆顶先后顺序（你会先摸到最左边的牌）：</div>
+          <div className="selectable-cards">
+            {orderedCards.map((c, idx) => (
+              <div key={c.uid} className="choice-card-btn" style={{ width: 110, textAlign: "center" }}>
+                <div style={{ fontWeight: 700 }}>第{idx + 1}张</div>
+                <div style={{ margin: "6px 0", fontWeight: 700, color: suitColor(c.suit) === "red" ? "#ff8a80" : "#fff" }}>
+                  {SUIT_LABEL[c.suit]}{rankLabel(c.rank)} {cardLabel(c)}
+                </div>
+                <div className="row" style={{ justifyContent: "center", gap: 4 }}>
+                  <button className="btn btn-sm" disabled={idx === 0} onClick={() => move(idx, -1)}>左移</button>
+                  <button className="btn btn-sm" disabled={idx === orderedCards.length - 1} onClick={() => move(idx, 1)}>右移</button>
+                </div>
+              </div>
+            ))}
+          </div>
+          <div className="modal-actions" style={{ justifyContent: "flex-start" }}>
+            <button className="btn btn-primary" onClick={() => send({ kind: "answer", order: guanxingOrder })}>按此顺序放牌堆顶</button>
+            <button className="btn" onClick={() => send({ kind: "answer", option: "bottom" })}>全部放到牌堆底</button>
+          </div>
+        </div>
+      );
+      break;
+    }
+
+    case "wuxie": {
+      const allowed = hints.allowedCardUids || [];
+      const selCard = selectedUids.length === 1 ? ownCardsMap[selectedUids[0]]?.card : undefined;
+      body = (
+        <div>
+          <div className="muted mb8">点选一张手牌中的【无懈可击】（再点确认）：</div>
+          <div className="selectable-cards">
+            {renderCardButtons(allowed, toggleUid, selectedUids)}
+          </div>
+          {selectedUids.length === 1 ? (
+            <div className="modal-actions" style={{ justifyContent: "flex-start" }}>
+              {selCard?.guo && extra.multiTarget ? (
+                <>
+                  <button className="btn" onClick={() => send({ kind: "answer", cardUids: selectedUids, option: "single" })}>对单体使用（抵消当前目标）</button>
+                  <button className="btn btn-primary" onClick={() => send({ kind: "answer", cardUids: selectedUids, option: "faction" })}>对势力使用（同时抵消同势力目标）</button>
+                </>
+              ) : (
+                <button className="btn btn-primary" onClick={() => send({ kind: "answer", cardUids: selectedUids })}>打出无懈可击</button>
+              )}
+            </div>
+          ) : null}
+          <div className="mt8"><button className="btn" onClick={() => send({ kind: "pass" })}>不打出（跳过）</button></div>
+        </div>
+      );
+      break;
+    }
+
+    case "sha_response": {
+      const allowed = hints.allowedCardUids || [];
+      const needMore = Math.max(1, (extra.needShan || 1) - (extra.shanCount || 0));
+      body = (
+        <div>
+          <div className="muted mb8">还需 <b className="gold-text">{needMore}</b> 张【闪】（点击下面的可用牌立即打出）：</div>
+          <div className="selectable-cards">
+            {renderCardButtons(allowed, uid => send({ kind: "answer", cardUids: [uid] }))}
+          </div>
+          <div className="modal-actions" style={{ justifyContent: "flex-start" }}>
+            {extra.canBagua ? <button className="btn btn-primary" onClick={() => send({ kind: "answer", option: "bagua" })}>发动【八卦阵】判定</button> : null}
+            <button className="btn btn-danger" onClick={() => send({ kind: "pass" })}>不出闪（承受此杀）</button>
+          </div>
+        </div>
+      );
+      break;
+    }
+
+    case "aoe_response": {
+      const isSha = extra.needed === "sha";
+      const combos: string[][] = extra.combos || hints.combos || [];
+      const comboMatch = combos.find(c => sameSet(c, selectedUids));
+      const isJiedao = pending.title === "借刀杀人";
+      body = (
+        <div>
+          {isSha && combos.length > 1 ? (
+            <>
+              <div className="muted mb8">可手动选牌，也可一键打出：</div>
+              <div className="selectable-cards">
+                {renderCardButtons(hints.allowedCardUids || [], toggleUid, selectedUids)}
+              </div>
+            </>
+          ) : null}
+          <div className="modal-actions" style={{ justifyContent: "flex-start" }}>
+            {isSha ? (
+              <>
+                {combos[0] ? (
+                  <button className="btn btn-primary" onClick={() => send({ kind: "answer", cardUids: combos[0] })}>
+                    一键打出【杀】
+                  </button>
+                ) : null}
+                {combos.length > 1 ? (
+                  <button className="btn" disabled={!comboMatch} onClick={() => comboMatch && send({ kind: "answer", cardUids: comboMatch })}>
+                    打出已选牌（{selectedUids.length}张）
+                  </button>
+                ) : null}
+              </>
+            ) : (
+              <div className="selectable-cards" style={{ width: "100%" }}>
+                {renderCardButtons(hints.allowedCardUids || [], uid => send({ kind: "answer", cardUids: [uid] }))}
+              </div>
+            )}
+            <button className="btn btn-danger" onClick={() => send({ kind: "pass" })}>
+              {isJiedao ? "不出杀（交出武器）" : "不打出（受到1点伤害）"}
+            </button>
+          </div>
+        </div>
+      );
+      break;
+    }
+
+    case "duel_response": {
+      const combos: string[][] = hints.combos || extra.combos || [];
+      const match = combos.find(c => sameSet(c, selectedUids));
+      body = (
+        <div>
+          <div className="muted mb8">请选择 {extra.needSha || 1} 张可当作【杀】的牌（可手动勾选或直接一键打出）：</div>
+          <div className="selectable-cards">
+            {renderCardButtons(hints.allowedCardUids || [], toggleUid, selectedUids)}
+          </div>
+          <div className="modal-actions" style={{ justifyContent: "flex-start" }}>
+            {combos[0] ? <button className="btn btn-primary" onClick={() => send({ kind: "answer", cardUids: combos[0] })}>一键打出杀</button> : null}
+            <button className="btn" disabled={!match} onClick={() => match && send({ kind: "answer", cardUids: match })}>打出所选杀牌</button>
+            <button className="btn btn-danger" onClick={() => send({ kind: "pass" })}>认输不出（受1点伤害）</button>
+          </div>
+        </div>
+      );
+      break;
+    }
+
+    case "dying_save": {
+      const allowed = hints.allowedCardUids || [];
+      body = (
+        <div>
+          <div className="muted mb8">可使用的救援牌（点击立即打出，手牌中的桃、急救红牌等）：</div>
+          <div className="selectable-cards">
+            {renderCardButtons(allowed, uid => send({ kind: "answer", cardUids: [uid] }))}
+          </div>
+          <div className="modal-actions" style={{ justifyContent: "flex-start" }}>
+            {extra.canMarkZhulian ? <button className="btn btn-primary" onClick={() => send({ kind: "answer", option: "mark_zhulian" })}>移去珠联璧合标记当【桃】</button> : null}
+            {extra.canNiepan ? <button className="btn btn-primary" style={{ background: "linear-gradient(180deg,#8b5cf6,#6d28d9)", color: "#fff" }} onClick={() => send({ kind: "answer", option: "niepan" })}>发动限定技【涅槃】（回3摸3）</button> : null}
+            <button className="btn btn-danger" onClick={() => send({ kind: "pass" })}>不救援 / 放弃</button>
+          </div>
+        </div>
+      );
+      break;
+    }
+
+    case "discard_phase":
+    case "yiyi_discard":
+    case "choose_cards": {
+      const minC = hints.minCards ?? 1;
+      const maxC = hints.maxCards ?? minC;
+      const canConfirm = selectedUids.length >= minC && selectedUids.length <= maxC;
+      body = (
+        <div>
+          <div className="muted mb8">
+            请选择 <b className="gold-text">{minC === maxC ? minC : `${minC}~${maxC}`}</b> 张牌（已选 {selectedUids.length} 张）：
+          </div>
+          <div className="selectable-cards">
+            {renderCardButtons(hints.allowedCardUids || [], toggleUid, selectedUids)}
+          </div>
+          <div className="modal-actions" style={{ justifyContent: "flex-start" }}>
+            <button className="btn" onClick={() => setSelectedUids((hints.allowedCardUids || []).slice(0, minC))}>自动选牌</button>
+            <button className="btn btn-primary" disabled={!canConfirm} onClick={() => send({ kind: "answer", cardUids: selectedUids })}>
+              确认（{selectedUids.length}张）
+            </button>
+            {pending.canPass ? <button className="btn" onClick={() => send({ kind: "pass" })}>取消 / 跳过</button> : null}
+          </div>
+        </div>
+      );
+      break;
+    }
+
+    case "choose_targets": {
+      const minT = hints.minTargets ?? 1;
+      const maxT = hints.maxTargets ?? minT;
+      const canConfirm = selectedTargets.length >= minT && selectedTargets.length <= maxT;
+      body = (
+        <div>
+          <div className="muted mb8">
+            请选择 {minT === maxT ? minT : `${minT}~${maxT}`} 名角色（按点击顺序确定先后；已选 {selectedTargets.length} 名）：
+          </div>
+          {renderTargetGrid(hints.allowedTargetSeats || [], selectedTargets, toggleTarget)}
+          <div className="modal-actions" style={{ justifyContent: "flex-start" }}>
+            <button className="btn" onClick={() => setSelectedTargets([])}>清空重选</button>
+            <button className="btn btn-primary" disabled={!canConfirm} onClick={() => send({ kind: "answer", targetSeats: selectedTargets })}>
+              确认目标（{selectedTargets.length}人）
+            </button>
+            {pending.canPass ? <button className="btn" onClick={() => send({ kind: "pass" })}>不发动 / 跳过</button> : null}
+          </div>
+        </div>
+      );
+      break;
+    }
+
+    case "tuxi": {
+      body = (
+        <div>
+          <div className="muted mb8">选择 1~2 名有手牌的角色突袭（或不发动、正常摸牌）：</div>
+          {renderTargetGrid(hints.allowedTargetSeats || [], selectedTargets, toggleTarget)}
+          <div className="modal-actions" style={{ justifyContent: "flex-start" }}>
+            <button
+              className="btn btn-primary"
+              disabled={selectedTargets.length < 1 || selectedTargets.length > 2}
+              onClick={() => send({ kind: "answer", targetSeats: selectedTargets })}
+            >
+              发动突袭（{selectedTargets.length}人）
+            </button>
+            <button className="btn" onClick={() => send({ kind: "pass" })}>放弃突袭，正常摸牌</button>
+          </div>
+        </div>
+      );
+      break;
+    }
+
+    default:
+      body = pending.canPass ? <button className="btn" onClick={() => send({ kind: "pass" })}>跳过</button> : null;
+  }
+
+  return (
+    <div className="modal-backdrop">
+      <div className="modal">
+        <div className="modal-title">
+          <span>⚔ {pending.title}</span>
+          {secs !== null ? <span className="badge badge-gold">{secs}s</span> : null}
+        </div>
+        <div className="timer-bar mb8"><div className="timer-fill" style={{ width: `${pct}%` }} /></div>
+        <div className="modal-prompt">{pending.prompt}</div>
+        {body}
+      </div>
+    </div>
+  );
+}
+
+export function MiniCardFace({ card }: { card: Card }) {
+  const red = suitColor(card.suit) === "red";
+  const info = CARD_INFO[card.name];
+  return (
+    <div className="hand-card" style={{ flex: "0 0 92px", height: 132 }}>
+      <div className={`hc-top ${red ? "hc-red" : "hc-black"}`}>
+        <span className="hc-rank">{rankLabel(card.rank)}</span>
+        <span className="hc-suit">{SUIT_LABEL[card.suit]}</span>
+      </div>
+      <div className="hc-name long" style={{ color: red ? "#b71c1c" : "#1d1d1d", fontSize: cardLabel(card).length >= 4 ? 13 : 17 }}>
+        {cardLabel(card)}
+      </div>
+      <div className="hc-bottom"><span>{info.category === "basic" ? "基本" : info.category === "trick" ? "锦囊" : info.category === "delay" ? "延时" : "装备"}</span></div>
+    </div>
+  );
+}
+
+export function ActiveSkillModal(props: {
+  skill: ActiveSkillOption;
+  game: GameView;
+  onClose: () => void;
+  onSubmit: (cardUids: string[], targetSeats: number[], option?: string) => void;
+}) {
+  const { skill, game } = props;
+  const me = game.viewerSeat !== null ? game.players[game.viewerSeat] : undefined;
+  const ownMap = collectOwnCards(me);
+  const [option, setOption] = useState(skill.options?.[0]?.value || "");
+  const [cards, setCards] = useState<string[]>([]);
+  const [targets, setTargets] = useState<number[]>([]);
+
+  const needCards = skill.skillId === "qiangxi" && option !== "weapon" ? undefined : skill.needsCards;
+  const minC = needCards?.min ?? 0;
+  const maxC = needCards?.max ?? 0;
+  const minT = skill.needsTargets?.min ?? 0;
+  const maxT = skill.needsTargets?.max ?? 0;
+
+  const ok = cards.length >= minC && cards.length <= maxC && targets.length >= minT && targets.length <= maxT;
+
+  const toggleTarget = (seat: number) => {
+    setTargets(prev => {
+      if (prev.includes(seat)) return prev.filter(s => s !== seat);
+      if (prev.length >= maxT) return [...prev.slice(1), seat];
+      return [...prev, seat];
+    });
+  };
+
+  const slotLabelForIndex = (i: number): string => {
+    if (skill.skillId === "lijian") return i === 0 ? "决斗发起方 A" : "先出杀方 B";
+    return `目标 ${i + 1}`;
+  };
+
+  return (
+    <div className="modal-backdrop" onClick={props.onClose}>
+      <div className="modal" onClick={e => e.stopPropagation()}>
+        <div className="modal-title">
+          <span>发动技能【{skill.name}】</span>
+          <button className="btn btn-sm" onClick={props.onClose}>取消</button>
+        </div>
+        <div className="modal-prompt">{skill.desc}</div>
+
+        {skill.options && skill.options.length > 0 ? (
+          <div className="mb8">
+            <div className="muted mb8">选择方式：</div>
+            <div className="pill-options">
+              {skill.options.map(o => (
+                <button key={o.value} className={`btn ${option === o.value ? "btn-primary" : ""}`} onClick={() => { setOption(o.value); setCards([]); }}>
+                  {o.label}
+                </button>
+              ))}
+            </div>
+          </div>
+        ) : null}
+
+        {needCards && maxC > 0 ? (
+          <div className="mb8">
+            <div className="muted mb8">选择要使用的牌（{minC === maxC ? minC : `${minC}~${maxC}`}张，已选 {cards.length}）：</div>
+            <div className="selectable-cards">
+              {(skill.allowedCardUids || []).map(uid => {
+                const entry = ownMap[uid];
+                const sel = cards.includes(uid);
+                const label = entry ? `${SUIT_LABEL[entry.card.suit]}${rankLabel(entry.card.rank)} ${cardLabel(entry.card)}` : uid;
+                const sub = entry ? entry.zoneLabel : "";
+                return (
+                  <button
+                    key={uid}
+                    className={`mini-card-btn ${sel ? "selected" : ""}`}
+                    onClick={() => setCards(prev => prev.includes(uid) ? prev.filter(u => u !== uid) : prev.length < maxC ? [...prev, uid] : prev)}
+                  >
+                    {label}
+                    <span className="small">{sub}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        ) : null}
+
+        {skill.needsTargets && maxT > 0 ? (
+          <div className="mb8">
+            <div className="muted mb8">
+              选择目标（{skill.skillId === "lijian" ? "先点发起方A，再点先出杀方B" : minT === maxT ? `${minT}名` : `${minT}~${maxT}名`}）：
+            </div>
+            {targets.length > 0 ? (
+              <div className="row mb8" style={{ gap: 6 }}>
+                {targets.map((t, i) => (
+                  <span key={t} className="badge badge-gold">{slotLabelForIndex(i)}：{game.players[t]?.name}</span>
+                ))}
+              </div>
+            ) : null}
+            <div className="option-target-grid">
+              {skill.needsTargets.seats.map(s => {
+                const tp = game.players[s];
+                if (!tp) return null;
+                return (
+                  <button key={s} className={`target-option ${targets.includes(s) ? "selected" : ""}`} onClick={() => toggleTarget(s)}>
+                    <div><b>{s + 1}号位 · {tp.name}</b></div>
+                    <div className="muted">体力 {tp.hp} · {publicFactionLabel(tp.publicFaction)}</div>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        ) : null}
+
+        <div className="modal-actions">
+          <button className="btn" onClick={props.onClose}>取消</button>
+          <button className="btn btn-primary" disabled={!ok} onClick={() => props.onSubmit(cards, targets, option || undefined)}>
+            确认发动【{skill.name}】
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+export function MarkModal(props: {
+  game: GameView;
+  onClose: () => void;
+  onUseMark: (targetSeat: number | null, generalSlot: 0 | 1) => void;
+}) {
+  const { game } = props;
+  const others = game.players.filter(p => p.seat !== game.viewerSeat && p.alive && (p.mainHidden || p.viceHidden));
+  const [target, setTarget] = useState<number | null>(others[0]?.seat ?? null);
+  const targetPlayer = target !== null ? game.players[target] : undefined;
+  const [slot, setSlot] = useState<0 | 1>(0);
+
+  useEffect(() => {
+    if (targetPlayer) {
+      setSlot(targetPlayer.mainHidden ? 0 : 1);
+    }
+  }, [target]);
+
+  return (
+    <div className="modal-backdrop" onClick={props.onClose}>
+      <div className="modal" onClick={e => e.stopPropagation()}>
+        <div className="modal-title"><span>使用【先驱】标记</span><button className="btn btn-sm" onClick={props.onClose}>取消</button></div>
+        <div className="modal-prompt">效果：将手牌摸至 4 张，并可观看一名其他角色的一张暗置武将牌（结果记入“密报”）。</div>
+        {others.length > 0 ? (
+          <>
+            <div className="muted mb8">选择偷看的角色与位置（也可不选直接摸牌，直接点下方取消即可）：</div>
+            <div className="option-target-grid">
+              {others.map(o => (
+                <button key={o.seat} className={`target-option ${target === o.seat ? "selected" : ""}`} onClick={() => { setTarget(o.seat); setSlot(o.mainHidden ? 0 : 1); }}>
+                  <div>{o.seat + 1}号位 · {o.name}</div>
+                  <div className="muted">{o.mainHidden ? "主将暗置 " : ""}{o.viceHidden ? "副将暗置" : ""}</div>
+                </button>
+              ))}
+            </div>
+            {targetPlayer ? (
+              <div className="pill-options mt8">
+                {targetPlayer.mainHidden ? <button className={`btn ${slot === 0 ? "btn-primary" : ""}`} onClick={() => setSlot(0)}>看主将</button> : null}
+                {targetPlayer.viceHidden ? <button className={`btn ${slot === 1 ? "btn-primary" : ""}`} onClick={() => setSlot(1)}>看副将</button> : null}
+              </div>
+            ) : null}
+            <div className="modal-actions">
+              <button className="btn" onClick={() => props.onUseMark(null, 0)}>仅摸牌至4张（不偷看）</button>
+              <button className="btn btn-primary" disabled={target === null} onClick={() => target !== null && props.onUseMark(target, slot)}>摸牌并偷看</button>
+            </div>
+          </>
+        ) : (
+          <div>
+            <div className="muted mb8">场上没有可偷看的暗置武将了，可直接摸牌：</div>
+            <button className="btn btn-primary" onClick={() => props.onUseMark(null, 0)}>手牌摸至4张</button>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+export function RuleModal({ onClose }: { onClose: () => void }) {
+  return (
+    <div className="modal-backdrop" onClick={onClose}>
+      <div className="modal" onClick={e => e.stopPropagation()}>
+        <div className="modal-title"><span>国战规则说明（本服 V1 规则）</span><button className="btn btn-sm" onClick={onClose}>关闭</button></div>
+        <div className="help-box" style={{ color: "#e7dac3", fontSize: 13 }}>
+          <h4>1. 选将与体力</h4>
+          <ul>
+            <li>每人发 5 张候选武将牌（对其他玩家保密），选 2 张<b>同势力</b>武将，并自定谁主谁副。</li>
+            <li>初始双将暗置、每人摸 4 张手牌，随机一名玩家先手。体力上限 = 两将体力之和÷2 <b>向下取整</b>。</li>
+            <li>两将体力之和为奇数（有半勾玉）时，双将均明置后获得 1 枚「阴阳鱼」标记。</li>
+          </ul>
+          <h4>2. 暗置、明置与技能</h4>
+          <ul>
+            <li>暗置的武将没有技能（包括锁定技也不生效）；自己的回合出牌阶段可点击「明置」翻开主将或副将。</li>
+            <li>只要明置了至少一张武将牌，你的势力即对全场公开；死亡或游戏结束时会强制亮出双将。</li>
+            <li>全场第一个明置武将牌的人为「首亮」，获得 1 枚「先驱」标记。</li>
+          </ul>
+          <h4>3. 三种标记（在出牌阶段点自己标记按钮使用）</h4>
+          <ul>
+            <li><b>先驱</b>：将手牌摸至 4 张，并可观看一名其他角色的一张暗置武将牌（内容记在右上角「密报」里，仅自己可见）。</li>
+            <li><b>珠联璧合</b>：获得方式为经典珠联璧合配对双将全明（如诸葛亮×黄月英、周瑜×小乔）。效果：出牌阶段摸 2 张牌；<b>或</b>在任意角色濒死时移去该标记当一张【桃】使用。</li>
+            <li><b>阴阳鱼</b>：出牌阶段使用，摸 1 张牌。</li>
+          </ul>
+          <h4>4. 击杀奖惩与胜负</h4>
+          <ul>
+            <li>击杀者<b>势力已明置</b>时：杀死<b>同势力</b>角色 → 弃置自己所有手牌与装备区的牌；杀死<b>不同势力</b>角色 → 摸「当前存活的明置该势力人数 + 1」张牌（暗将击杀暂不结算奖惩）。</li>
+            <li>当场上所有存活角色的<b>真实势力</b>一致（且至少一方已公开势力），或只剩最后一名存活者时，游戏结束。小心暗队友藏到最后导致误杀同势力！</li>
+          </ul>
+          <h4>5. 无懈可击与无懈可击·国</h4>
+          <ul>
+            <li>普通锦囊按<b>每个目标独立询问无懈</b>；无懈可抵消锦囊对当前目标的效果，也可以打出无懈去反抵消另一张无懈。</li>
+            <li><b>【无懈可击·国】</b>（♣K、♦Q）：功能同无懈，但当原锦囊是多目标锦囊（目标数&gt;1、非闪电判定）时可选择<b>「对势力使用」</b>——若最终未被反无懈抵消，除当前目标外，所有与当前目标同势力的其他目标也一并免疫此锦囊！</li>
+          </ul>
+          <h4>6. 延时锦囊、防具与铁索</h4>
+          <ul>
+            <li>判定阶段先结算延时锦囊（后放先判），判定前可被无懈取消本次效果（乐/兵被无懈后直接弃置；闪电被无懈则顺延下家）。</li>
+            <li>乐不思蜀判定非红桃跳出牌阶段；兵粮寸断判定非梅花跳摸牌阶段（默认距离1，徐晃断粮无距离）；闪电判定黑桃2~9受3点雷伤，否则传给下家判定区无闪电的角色。</li>
+            <li>诸葛连弩/咆哮/苦肉突破出杀次数；青釭剑无视防具（含仁王盾、藤甲、八卦、白银狮子）；藤甲挡南蛮万箭和普通杀但受火伤+1；白银狮子每次受伤至多1点，失去时回血1点。</li>
+            <li>铁索连环使角色横置/重置：任意连环角色受到火焰或雷电伤害时，所有其他仍处于连环状态的角色依次受到同数值同属性的传导伤害，并全部解除连环。</li>
+          </ul>
+          <h4>7. 联机、重连与托管</h4>
+          <ul>
+            <li>这是<b>服务器权威对局</b>：房主关掉浏览器也不会解散房间！朋友掉线或超时会自动由 AI 托管，刷新/重开链接会自动凭本地令牌回到原座位。</li>
+            <li>手牌与暗将严格由服务器按人分发，别人永远看不到你的暗将和手牌（包括观战的旁观者）。</li>
+            <li>当前 V1 开放经典 40 将（魏蜀吴群各10）+ 经典 108 张牌堆。后续 V2 阵/势/权/变、V3 不臣/君主、V4 九变/紫凤衔佩按规则包逐步实装。</li>
+          </ul>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+export function PeeksModal({ game, onClose }: { game: GameView; onClose: () => void }) {
+  const peeks = game.myPeeks.slice().reverse();
+  return (
+    <div className="modal-backdrop" onClick={onClose}>
+      <div className="modal" onClick={e => e.stopPropagation()}>
+        <div className="modal-title"><span>我的密报（{peeks.length}）· 仅你可见</span><button className="btn btn-sm" onClick={onClose}>关闭</button></div>
+        {peeks.length === 0 ? (
+          <div className="muted">还没有密报。通过【先驱】偷看暗将或使用【知己知彼】观看他人手牌/武将后，内容会自动记录在这里（刷新页面也不会丢）。</div>
+        ) : (
+          peeks.map(pk => (
+            <div key={pk.id} className="choice-card-btn mb8" style={{ display: "block", marginBottom: 10 }}>
+              <div className="row space-between">
+                <b style={{ color: "#f2cf66" }}>{pk.title}</b>
+                <span className="muted">第 {pk.turn} 回合</span>
+              </div>
+              {pk.generals && pk.generals.length > 0 ? (
+                <div style={{ marginTop: 6, fontWeight: 700 }}>
+                  {pk.generals.map(g => `${g.name}（${FACTION_LABEL[g.faction]}势力，体力${g.hp}，技能：${g.skills.map(s => s).join("/")}）`)}
+                </div>
+              ) : null}
+              {pk.cards && pk.cards.length > 0 ? (
+                <div style={{ marginTop: 6, display: "flex", flexWrap: "wrap", gap: 6 }}>
+                  {pk.cards.map(c => (
+                    <span key={c.uid} className="badge" style={{ background: "#f5ecda", color: suitColor(c.suit) === "red" ? "#b71c1c" : "#1d1d1d" }}>
+                      {SUIT_LABEL[c.suit]}{rankLabel(c.rank)} {cardLabel(c)}
+                    </span>
+                  ))}
+                </div>
+              ) : null}
+            </div>
+          ))
+        )}
+      </div>
+    </div>
+  );
+}
+
+export function DiscardModal({ cards, onClose }: { cards: Card[]; onClose: () => void }) {
+  return (
+    <div className="modal-backdrop" onClick={onClose}>
+      <div className="modal" onClick={e => e.stopPropagation()}>
+        <div className="modal-title"><span>弃牌堆（共 {cards.length} 张，底部→顶部为时间顺序）</span><button className="btn btn-sm" onClick={onClose}>关闭</button></div>
+        <div className="discard-grid">
+          {cards.slice().reverse().map(c => <MiniCardFace key={c.uid} card={c} />)}
+        </div>
+      </div>
+    </div>
+  );
+}

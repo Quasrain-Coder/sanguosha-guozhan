@@ -1,0 +1,288 @@
+import type { Card } from "../shared/types";
+import { makeDamageStep, pushNext, setPending } from "./flow";
+import {
+  addToDiscard,
+  alivePlayers,
+  aliveSeatsFrom,
+  bump,
+  cardSuitFor,
+  checkVictory,
+  distanceBetween,
+  drawCards,
+  factionText,
+  isShownGeneralSkill,
+  log,
+  nextAliveSeat,
+  playerLabel,
+  publicFactionOf,
+  takeCardsFromPlayer,
+} from "./helpers";
+import { getResponseAllowedUids } from "./query";
+import type { DamageEvent, EngineState, PlayerState, QueueStep } from "./types";
+
+// 判断某玩家是否能为 dyingSeat 提供救援（桃/酒自救/急救/珠联标记）
+export function canPlayerHelpDying(state: EngineState, helper: PlayerState, dyingSeat: number): boolean {
+  if (!helper.alive) return false;
+  if (getResponseAllowedUids(state, helper.seat, "tao", { dyingSeat }).length > 0) return true;
+  if (helper.seat === dyingSeat && helper.hand.some(c => c.name === "jiu")) return true;
+  if (helper.marks.zhulian > 0 || helper.marks.yexinjia > 0) return true;
+  return false;
+}
+
+export function runDamageStep(state: EngineState, inputEv: DamageEvent): void {
+  const t = state.players[inputEv.targetSeat];
+  if (!t || !t.alive || state.phase === "over") return;
+  const src = inputEv.sourceSeat !== null ? state.players[inputEv.sourceSeat] : undefined;
+
+  // 天香：受伤时（扣血前）可弃红桃手牌防止伤害
+  if (
+    isShownGeneralSkill(state, t, "tianxiang") &&
+    !(t.skillUseCounts.tianxiang >= 1) &&
+    t.hand.some(c => cardSuitFor(state, c, t) === "heart") &&
+    state.players.some(q => q.alive && q.seat !== t.seat)
+  ) {
+    setPending(state, {
+      tag: "confirm",
+      playerId: t.seat,
+      title: "天香",
+      prompt: `你即将受到${inputEv.amount}点伤害，是否发动【天香】弃一张红桃手牌防止伤害并转移效果？`,
+      canPass: true,
+      timeoutMs: 25000,
+      data: { action: "tianxiang", ctx: { ev: inputEv } },
+    });
+    return;
+  }
+
+  applyDamageNumbers(state, inputEv);
+}
+
+export function applyDamageNumbers(state: EngineState, inputEv: DamageEvent): void {
+  const t = state.players[inputEv.targetSeat];
+  if (!t || !t.alive || state.phase === "over") return;
+  const src = inputEv.sourceSeat !== null ? state.players[inputEv.sourceSeat] : undefined;
+  let amount = inputEv.amount;
+
+  if ((inputEv.channel === "sha" || inputEv.channel === "juedou") && src && src.flags.luoyi) {
+    amount += 1;
+  }
+  if (!inputEv.ignoreArmor) {
+    if (t.equip.armor?.name === "tengjia" && inputEv.nature === "fire") amount += 1;
+    if (t.equip.armor?.name === "baiyin") amount = Math.min(amount, 1);
+  }
+  if (isShownGeneralSkill(state, t, "mingshi") && src && (!src.shownMain || !src.shownVice)) {
+    amount = Math.max(0, amount - 1);
+    log(state, `${playerLabel(t)}【名士】生效：伤害来源有暗置武将，伤害-1`, "skill");
+  }
+
+  if (amount <= 0) {
+    log(state, `${playerLabel(t)}受到的伤害被防止（0点）`, "system");
+    return;
+  }
+
+  const hpBefore = t.hp;
+  t.hp -= amount;
+  const natureText = inputEv.nature === "fire" ? "火焰" : inputEv.nature === "thunder" ? "雷电" : "";
+  const srcText = src ? `${playerLabel(src)}` : "牌堆/规则";
+  log(state, `${srcText}对${playerLabel(t)}造成了${amount}点${natureText}伤害，体力 ${hpBefore} → ${t.hp}`, "damage");
+  bump(state);
+
+  const ev: DamageEvent = { ...inputEv, amount };
+
+  // 铁索连环：属性伤害传导给其余连环角色（一次性解除所有被传导者连环，channel="chain" 不重复传导）
+  const chainSteps: QueueStep[] = [];
+  if (inputEv.channel !== "chain" && ev.nature !== "normal" && t.chained && ev.chainDepth < 16) {
+    t.chained = false;
+    log(state, `${playerLabel(t)}因受到属性伤害解除连环状态`, "system");
+    const others = aliveSeatsFrom(state, nextAliveSeat(state, t.seat)).filter(
+      s => s !== t.seat && state.players[s].chained
+    );
+    for (const s of others) {
+      const q = state.players[s];
+      q.chained = false;
+      log(state, `铁索连环传导！${playerLabel(q)}解除连环并将受到${amount}点${natureText}伤害`, "damage");
+      chainSteps.push(
+        makeDamageStep({
+          sourceSeat: ev.sourceSeat,
+          targetSeat: s,
+          amount,
+          nature: ev.nature,
+          cardUids: ev.cardUids,
+          cardNames: ev.cardNames,
+          channel: "chain",
+          chainDepth: ev.chainDepth + 1,
+          ignoreArmor: ev.ignoreArmor,
+        })
+      );
+    }
+  }
+
+  const followSteps: QueueStep[] = [];
+  if (t.hp <= 0) {
+    followSteps.push({ type: "dying", ev });
+  }
+  followSteps.push({ type: "after_damage", ev, hpBefore });
+  followSteps.push(...chainSteps);
+
+  pushNext(state, ...followSteps);
+}
+
+export function runAfterDamage(state: EngineState, ev: DamageEvent): void {
+  if (state.phase === "over") return;
+  const victim = state.players[ev.targetSeat];
+  const src = ev.sourceSeat !== null ? state.players[ev.sourceSeat] : undefined;
+  const subs: QueueStep[] = [];
+
+  if (victim && victim.alive && victim.hp > 0) {
+    if (isShownGeneralSkill(state, victim, "jianxiong")) {
+      subs.push({ type: "skill_followup", action: "ask_jianxiong", ctx: { seat: victim.seat, ev } });
+    }
+    if (isShownGeneralSkill(state, victim, "fankui") && src && src.alive && (src.hand.length + Object.keys(src.equip).length) > 0) {
+      subs.push({ type: "skill_followup", action: "ask_fankui", ctx: { seat: victim.seat, sourceSeat: src.seat } });
+    }
+    if (isShownGeneralSkill(state, victim, "ganglie") && src && src.alive) {
+      subs.push({ type: "skill_followup", action: "ask_ganglie", ctx: { seat: victim.seat, sourceSeat: src.seat } });
+    }
+    if (isShownGeneralSkill(state, victim, "yiji") && (state.deck.length > 0 || state.discard.length > 0)) {
+      subs.push({ type: "skill_followup", action: "ask_yiji", ctx: { seat: victim.seat } });
+    }
+  }
+
+  // 狂骨（来源魏延）
+  if (
+    src &&
+    src.alive &&
+    victim &&
+    isShownGeneralSkill(state, src, "kuanggu") &&
+    distanceBetween(state, src.seat, victim.seat) <= 1
+  ) {
+    subs.push({ type: "skill_followup", action: "ask_kuanggu", ctx: { sourceSeat: src.seat, targetSeat: victim.seat } });
+  }
+
+  // 武器造成伤害后效果
+  if (ev.channel === "sha" && src && src.alive && victim && victim.alive) {
+    const hasHorse = !!(victim.equip.horsePlus || victim.equip.horseMinus);
+    if (src.equip.weapon?.name === "qilin" && hasHorse) {
+      subs.push({ type: "skill_followup", action: "ask_qilin", ctx: { sourceSeat: src.seat, targetSeat: victim.seat } });
+    }
+    if (src.equip.weapon?.name === "sanjian" && src.hand.length > 0 && Object.keys(victim.equip).length > 0) {
+      subs.push({ type: "skill_followup", action: "ask_sanjian", ctx: { sourceSeat: src.seat, targetSeat: victim.seat } });
+    }
+  }
+
+  // 悲歌（杀造成伤害后）
+  if (ev.channel === "sha" && victim) {
+    const beis = alivePlayers(state).filter(b => isShownGeneralSkill(state, b, "beige") && (b.hand.length + Object.keys(b.equip).length) > 0);
+    for (const b of beis) {
+      subs.push({ type: "skill_followup", action: "ask_beige", ctx: { beiSeat: b.seat, victimSeat: victim.seat, sourceSeat: ev.sourceSeat } });
+    }
+  }
+
+  if (subs.length) pushNext(state, ...subs);
+  bump(state);
+}
+
+export function runDying(state: EngineState, ev: DamageEvent): void {
+  const dyingP = state.players[ev.targetSeat];
+  if (!dyingP || !dyingP.alive || dyingP.hp > 0 || state.phase === "over") return;
+  log(state, `${playerLabel(dyingP)}进入濒死状态（体力 ${dyingP.hp}），开始求桃！`, "damage");
+  advanceDyingAsk(state, ev.targetSeat, ev.sourceSeat, [], ev);
+}
+
+export function advanceDyingAsk(
+  state: EngineState,
+  dyingSeat: number,
+  sourceSeat: number | null,
+  askedSeats: number[],
+  ev: DamageEvent
+): void {
+  const dyingP = state.players[dyingSeat];
+  if (!dyingP || !dyingP.alive || state.phase === "over") return;
+  if (dyingP.hp >= 1) {
+    log(state, `${playerLabel(dyingP)}体力恢复至 ${dyingP.hp}，脱离濒死！`, "system");
+    bump(state);
+    return;
+  }
+
+  // 从上一个被询问者的下家开始找，首个被问者从濒死者自己开始
+  let startSearch = dyingSeat;
+  if (askedSeats.length > 0) {
+    startSearch = nextAliveSeat(state, askedSeats[askedSeats.length - 1]);
+  } else {
+    startSearch = dyingSeat;
+  }
+  const order = aliveSeatsFrom(state, startSearch);
+  for (const seat of order) {
+    const helper = state.players[seat];
+    if (askedSeats.includes(seat)) continue;
+    if (canPlayerHelpDying(state, helper, dyingSeat)) {
+      const nextAsked = [...askedSeats, seat];
+      setPending(state, {
+        tag: "dying_save",
+        playerId: seat,
+        title: "濒死救援",
+        prompt: `${playerLabel(dyingP)}濒死（体力 ${dyingP.hp}）！${seat === dyingSeat ? "你可以对自己使用【桃】或【酒】" : "你可以打出【桃】救援"}${helper.marks.zhulian > 0 || helper.marks.yexinjia > 0 ? "（也可用珠联璧合标记当桃）" : ""}`,
+        canPass: true,
+        timeoutMs: 20000,
+        data: { dyingSeat, sourceSeat, askedSeats: nextAsked, ev },
+      });
+      return;
+    }
+  }
+
+  // 无人可救或所有人都已放弃 → 死亡
+  pushNext(state, { type: "death", ev });
+}
+
+export function runDeath(state: EngineState, ev: DamageEvent): void {
+  const p = state.players[ev.targetSeat];
+  if (!p || !p.alive || state.phase === "over") return;
+  p.alive = false;
+  p.shownMain = true;
+  p.shownVice = true;
+  p.chained = false;
+
+  const mainName = p.mainId ? `【${nameOf(p.mainId)}】` : "";
+  const viceName = p.viceId ? `【${nameOf(p.viceId)}】` : "";
+  const f = publicFactionOf(state, p);
+  log(state, `☠ ${playerLabel(p)}阵亡！亮出双将：主将${mainName}、副将${viceName}（${factionText(f)}势力）`, "death");
+
+  // 清空其所有区域牌入弃牌堆（直接清，死亡不触发枭姬/白银回血）
+  const allCards: Card[] = [
+    ...p.hand.splice(0),
+    ...(Object.values(p.equip).filter(Boolean) as Card[]),
+    ...p.judge.splice(0),
+    ...p.overflow.splice(0),
+  ];
+  p.equip = {};
+  addToDiscard(state, allCards);
+
+  // 击杀奖惩
+  const src = ev.sourceSeat !== null ? state.players[ev.sourceSeat] : undefined;
+  if (src && src.alive && src.seat !== p.seat) {
+    const srcF = publicFactionOf(state, src);
+    if (srcF !== "unknown") {
+      const deadF = publicFactionOf(state, p);
+      if (srcF === deadF) {
+        const ownUids = [...src.hand.map(c => c.uid), ...(Object.values(src.equip).filter(Boolean) as Card[]).map(c => c.uid)];
+        const lost = takeCardsFromPlayer(state, src, ownUids);
+        addToDiscard(state, lost);
+        log(state, `击杀奖惩：${playerLabel(src)}杀死同势力角色，弃置了所有牌（${lost.length}张）！`, "death");
+      } else {
+        // 人口 = 当前存活且势力已明确为死者势力的角色数，摸 population+1（含死者本人）
+        const pop = alivePlayers(state).filter(q => publicFactionOf(state, q) === deadF).length;
+        drawCards(state, src, pop + 1);
+        log(state, `击杀奖惩：${playerLabel(src)}击杀敌势力角色，摸 ${pop + 1} 张牌！`, "death");
+      }
+    } else {
+      log(state, `击杀者势力尚未明置（双将暗置），暂不执行击杀奖惩`, "system");
+    }
+  }
+
+  bump(state);
+  checkVictory(state);
+}
+
+import { GENERALS } from "./data/generals";
+function nameOf(id: string): string {
+  return GENERALS[id]?.name ?? id;
+}

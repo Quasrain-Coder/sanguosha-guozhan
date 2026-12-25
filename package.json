@@ -1,0 +1,30 @@
+{
+  "name": "sanguosha-guozhan",
+  "version": "0.1.0",
+  "private": true,
+  "description": "个人版三国杀国战（自研服务器权威规则引擎与联机网页端）",
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:sim": "vitest run src/engine/__tests__/simulation.test.ts",
+    "build": "npm run typecheck && vite build && tsc -p tsconfig.build.server.json",
+    "start": "node dist/server/server/index.js",
+    "dev:server": "tsc -p tsconfig.build.server.json && node dist/server/server/index.js",
+    "dev:web": "vite"
+  },
+  "dependencies": {
+    "react": "^19.2.0",
+    "react-dom": "^19.2.0",
+    "ws": "^8.18.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.15.0",
+    "@types/react": "^19.2.0",
+    "@types/react-dom": "^19.2.0",
+    "@types/ws": "^8.18.1",
+    "@vitejs/plugin-react": "^5.1.1",
+    "typescript": "^5.9.3",
+    "vite": "^7.3.1",
+    "vitest": "^3.2.4"
+  }
+}

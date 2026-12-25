@@ -1,0 +1,505 @@
+import type { Card, CardName, EquipSlot } from "../shared/types";
+import { CARD_INFO, cardLabel } from "./data/cards";
+import { SKILL_DEFS } from "./data/generals";
+import type { EngineState, PlayerState } from "./types";
+import {
+  attackRangeOf,
+  cardColor,
+  cardSuitFor,
+  distanceBetween,
+  effectiveSuit,
+  findCardInPlayer,
+  isShownGeneralSkill,
+  publicFactionOf,
+  shaQuotaOf,
+} from "./helpers";
+
+export interface ValidationResult {
+  ok: boolean;
+  reason?: string;
+  virtual: boolean;
+  skillId?: string;
+  nature?: "normal" | "fire" | "thunder";
+  suit?: string;
+}
+
+export function shownSex(p: PlayerState): "male" | "female" | null {
+  if (p.shownMain && p.mainId) return sexOf(p.mainId);
+  if (p.shownVice && p.viceId) return sexOf(p.viceId);
+  return null;
+}
+
+import { GENERALS } from "./data/generals";
+function sexOf(id: string): "male" | "female" {
+  return GENERALS[id].sex;
+}
+
+export function isTrickColorBlocked(state: EngineState, target: PlayerState, card: Card, virtualCard?: Card): boolean {
+  // 帷幕：黑色普通锦囊不能成为目标；黑色延时锦囊不能进判定区（调用方区分）
+  return false;
+}
+
+export function canRepresentCard(
+  state: EngineState,
+  p: PlayerState,
+  uids: string[],
+  cardName: CardName,
+  opts: { context: "play" | "response"; skillId?: string; option?: string }
+): { ok: boolean; skillId?: string; virtual: boolean; cards: Card[]; reason?: string } {
+  const cards: Card[] = [];
+  for (const uid of uids) {
+    const found = findCardInPlayer(p, uid);
+    if (!found || found.zone === "judge") return { ok: false, virtual: true, cards: [], reason: "所选的牌不在你的可控区域内" };
+    cards.push(found.card);
+  }
+
+  // 1. 实体牌本身直接使用（单张且名字相同）
+  if (uids.length === 1 && !opts.skillId && cards[0].name === cardName) {
+    // 出牌时装备牌走装备逻辑，名字不会与锦囊/基本牌冲突
+    return { ok: true, virtual: false, cards };
+  }
+
+  // 2. 技能/武器转化
+  const skillChecks: { id: string; allow: () => boolean }[] = [];
+  const one = cards.length === 1 ? cards[0] : null;
+  const oneInHand = one && findCardInPlayer(p, one.uid)?.zone === "hand";
+  const oneEquip = one ? findCardInPlayer(p, one.uid)?.zone !== "hand" : false;
+
+  if (cardName === "sha") {
+    skillChecks.push({
+      id: "wusheng",
+      allow: () => !!one && cardColor(state, one, p) === "red" && isShownGeneralSkill(state, p, "wusheng"),
+    });
+    skillChecks.push({
+      id: "longdan",
+      allow: () => !!one && one.name === "shan" && !!oneInHand && isShownGeneralSkill(state, p, "longdan"),
+    });
+    if (p.equip.weapon?.name === "zhangba" && cards.length === 2 && cards.every(c => findCardInPlayer(p, c.uid)?.zone === "hand")) {
+      skillChecks.push({ id: "zhangba_weapon", allow: () => true });
+    }
+  }
+  if (cardName === "shan") {
+    skillChecks.push({
+      id: "longdan",
+      allow: () => !!one && one.name === "sha" && !!oneInHand && isShownGeneralSkill(state, p, "longdan"),
+    });
+    skillChecks.push({
+      id: "qingguo",
+      allow: () => !!one && !!oneInHand && cardColor(state, one, p) === "black" && isShownGeneralSkill(state, p, "qingguo"),
+    });
+  }
+  if (cardName === "tao" && opts.context === "response") {
+    skillChecks.push({
+      id: "jijiu",
+      allow: () => state.currentTurn !== p.seat && !!one && cardColor(state, one, p) === "red" && isShownGeneralSkill(state, p, "jijiu"),
+    });
+  }
+  if (opts.context === "play") {
+    if (cardName === "guohe") {
+      skillChecks.push({
+        id: "qixi",
+        allow: () => !!one && cardColor(state, one, p) === "black" && isShownGeneralSkill(state, p, "qixi"),
+      });
+    }
+    if (cardName === "lebu") {
+      skillChecks.push({
+        id: "guose",
+        allow: () => !!one && cardSuitFor(state, one, p) === "diamond" && isShownGeneralSkill(state, p, "guose"),
+      });
+    }
+    if (cardName === "bingliang") {
+      skillChecks.push({
+        id: "duanliang",
+        allow: () => {
+          if (!one || !isShownGeneralSkill(state, p, "duanliang")) return false;
+          const cat = CARD_INFO[one.name].category;
+          return cardColor(state, one, p) === "black" && (cat === "basic" || cat === "equip");
+        },
+      });
+    }
+    if (cardName === "tiesuo") {
+      skillChecks.push({
+        id: "lianhuan",
+        allow: () => !!one && !!oneInHand && effectiveSuit(one) === "club" && isShownGeneralSkill(state, p, "lianhuan"),
+      });
+    }
+    if (cardName === "wanjian") {
+      skillChecks.push({
+        id: "luanji",
+        allow: () =>
+          cards.length === 2 &&
+          cards.every(c => findCardInPlayer(p, c.uid)?.zone === "hand") &&
+          cardSuitFor(state, cards[0], p) === cardSuitFor(state, cards[1], p) &&
+          isShownGeneralSkill(state, p, "luanji"),
+      });
+    }
+  }
+
+  const pool = opts.skillId ? skillChecks.filter(s => s.id === opts.skillId) : skillChecks;
+  for (const s of pool) {
+    if (s.allow()) return { ok: true, skillId: s.id, virtual: true, cards };
+  }
+
+  // 朱雀羽扇：普通杀当火杀（在实体杀分支已匹配 cardName === sha，这里处理 option=fire 标记走自然杀即可）
+  return { ok: false, virtual: true, cards, reason: "所选牌不能按此方式使用" };
+}
+
+export function targetHasRemovableCards(p: PlayerState, includeJudge = true): boolean {
+  return p.hand.length > 0 || (Object.keys(p.equip).length > 0) || (includeJudge && p.judge.length > 0);
+}
+
+export function isKongchengProtected(p: PlayerState): boolean {
+  // 由调用方用 isShownGeneralSkill 判断，避免循环
+  return false;
+}
+
+export function shaTargetDistanceOk(state: EngineState, p: PlayerState, target: PlayerState, cards: Card[], skillId?: string): boolean {
+  // 方片杀无距离限制（武圣效果）
+  if (cards.length === 1 && effectiveSuit(cards[0], p) === "diamond") return true;
+  // 烈弓①：对手牌数不大于你的角色使用杀不受距离限制
+  if (isShownGeneralSkill(state, p, "liegong") && target.hand.length <= p.hand.length) return true;
+  return distanceBetween(state, p.seat, target.seat) <= attackRangeOf(state, p.seat);
+}
+
+export function canPlayerShaOther(state: EngineState, fromSeat: number, targetSeat: number): boolean {
+  const src = state.players[fromSeat];
+  const dst = state.players[targetSeat];
+  if (!src || !dst || !src.alive || !dst.alive || fromSeat === targetSeat) return false;
+  if (isShownGeneralSkill(state, dst, "kongcheng") && dst.hand.length === 0) return false;
+  return distanceBetween(state, fromSeat, targetSeat) <= attackRangeOf(state, fromSeat);
+}
+
+export function validatePlayCard(
+  state: EngineState,
+  playerId: number,
+  cardUids: string[],
+  cardName: CardName,
+  targetSeats: number[],
+  skillId?: string,
+  option?: string
+): ValidationResult {
+  const p = state.players[playerId];
+  if (!p || !p.alive) return { ok: false, virtual: true, reason: "你不在对局中或已阵亡" };
+  if (state.phase !== "playing" || state.turnStep !== "play") return { ok: false, virtual: true, reason: "当前不是出牌阶段" };
+  if (state.pending) return { ok: false, virtual: true, reason: "当前有待处理的响应" };
+  if (state.currentTurn !== playerId) return { ok: false, virtual: true, reason: "还没轮到你的回合" };
+
+  if (cardName === "shan" || cardName === "wuxie") {
+    return { ok: false, virtual: true, reason: "该牌不能在出牌阶段主动使用" };
+  }
+
+  // 转化牌需要显式走对应牌名；装备牌本身走装备分支
+  const isSelfEquipping = CARD_INFO[cardName].category === "equip";
+  const rep: { ok: boolean; reason?: string; skillId?: string; virtual: boolean; cards: Card[] } | null = isSelfEquipping && cardUids.length === 1
+    ? (() => {
+        const f = findCardInPlayer(p, cardUids[0]);
+        if (!f || f.zone !== "hand" || f.card.name !== cardName) return null;
+        return { ok: true, virtual: false, cards: [f.card] };
+      })()
+    : canRepresentCard(state, p, cardUids, cardName, { context: "play", skillId, option });
+
+  if (!rep || !rep.ok) return { ok: false, virtual: true, reason: rep?.reason || "不能这样使用这张牌" };
+  if (skillId && rep.skillId !== skillId && rep.virtual) return { ok: false, virtual: true, reason: "转化技能不匹配" };
+
+  const effectiveSkill = rep.skillId;
+  // 重铸牌不能通过普通使用接口零目标打出（铁索连环 0 目标视为重铸也允许，但前端用 recast_card 更明确）
+  let nature: "normal" | "fire" | "thunder" = "normal";
+  if (cardName === "sha") {
+    nature = rep.cards.length === 1 ? (rep.cards[0].nature ?? "normal") : "normal";
+    if (option === "fire" && p.equip.weapon?.name === "zhuque") nature = "fire";
+  }
+  // 花色用于方片杀判断（转化牌无花色不享方片距离）
+  const suit = rep.cards.length === 1 && !rep.virtual ? effectiveSuit(rep.cards[0], p) : undefined;
+
+  // 目标合法性
+  const uniqueTargets = Array.from(new Set(targetSeats));
+  if (uniqueTargets.length !== targetSeats.length) return { ok: false, virtual: true, reason: "目标重复" };
+
+  if (cardName === "sha") {
+    if (uniqueTargets.length !== 1) return { ok: false, virtual: true, reason: "杀需要且只能指定1名目标" };
+    const tSeat = uniqueTargets[0];
+    const t = state.players[tSeat];
+    if (!t || !t.alive || tSeat === playerId) return { ok: false, virtual: true, reason: "杀的目标不合法" };
+    if (isShownGeneralSkill(state, t, "kongcheng") && t.hand.length === 0) {
+      return { ok: false, virtual: true, reason: "目标空城，不能成为杀的目标" };
+    }
+    if (suit !== "diamond" && !shaTargetDistanceOk(state, p, t, rep.cards, effectiveSkill)) {
+      return { ok: false, virtual: true, reason: "目标不在攻击范围内" };
+    }
+    if (!isShownGeneralSkill(state, p, "paoxiao") && p.equip.weapon?.name !== "zhuge" && p.shaUsed >= shaQuotaOf(state, playerId)) {
+      return { ok: false, virtual: true, reason: "本回合使用【杀】次数已达上限（可用酒/苦肉/连弩突破）" };
+    }
+  } else if (cardName === "tao") {
+    if (p.hp >= p.maxHp) return { ok: false, virtual: true, reason: "体力已满，不能使用桃" };
+  } else if (cardName === "jiu") {
+    if (p.jiuUsedThisTurn >= 1) return { ok: false, virtual: true, reason: "本回合已经使用过酒" };
+  } else if (cardName === "lebu" || cardName === "bingliang") {
+    if (uniqueTargets.length !== 1) return { ok: false, virtual: true, reason: "需要指定1名其他角色" };
+    const t = state.players[uniqueTargets[0]];
+    if (!t || !t.alive || t.seat === playerId) return { ok: false, virtual: true, reason: "不能对自己使用该延时锦囊" };
+    if (t.judge.some(c => c.name === cardName)) return { ok: false, virtual: true, reason: "目标判定区已有同名锦囊" };
+    const virtualCard: Card = { uid: "virtual", name: cardName, suit: suit as any ?? "heart", rank: 1 };
+    if (effectiveSkill === "qixi" || effectiveSkill === "duanliang") {
+      // 断粮黑色装备或基本牌转化：颜色取原牌色
+    }
+    const color: "red" | "black" = rep.cards.length === 1 ? cardColor(state, rep.cards[0], p) : "red";
+    if (isShownGeneralSkill(state, t, "weimu") && color === "black") {
+      return { ok: false, virtual: true, reason: "目标帷幕，黑色延时锦囊不能进入其判定区" };
+    }
+    if (cardName === "lebu" && isShownGeneralSkill(state, t, "qianxun")) {
+      return { ok: false, virtual: true, reason: "目标谦逊，不能成为乐不思蜀的目标" };
+    }
+    // 距离：断粮无距离；奇才有锦囊无距离；兵粮寸断其余情况距离1
+    const ignoreRange = effectiveSkill === "duanliang" || isShownGeneralSkill(state, p, "qicai");
+    const maxRange = cardName === "bingliang" ? 1 : 99;
+    if (!ignoreRange && cardName === "bingliang" && distanceBetween(state, playerId, t.seat) > maxRange) {
+      return { ok: false, virtual: true, reason: "兵粮寸断只能对距离1以内的角色使用（断粮可无视距离）" };
+    }
+  } else if (cardName === "guohe" || cardName === "shunshou") {
+    if (uniqueTargets.length !== 1) return { ok: false, virtual: true, reason: "需要指定1名其他角色" };
+    const t = state.players[uniqueTargets[0]];
+    if (!t || !t.alive || t.seat === playerId) return { ok: false, virtual: true, reason: "不能对自己使用" };
+    const color: "red" | "black" = rep.cards.length === 1 ? cardColor(state, rep.cards[0], p) : (cardName === "guohe" ? "black" : "red");
+    if (isShownGeneralSkill(state, t, "weimu") && color === "black") {
+      return { ok: false, virtual: true, reason: "目标帷幕，不能成为黑色锦囊的目标" };
+    }
+    if (cardName === "shunshou" && isShownGeneralSkill(state, t, "qianxun")) {
+      return { ok: false, virtual: true, reason: "目标谦逊，不能成为顺手牵羊的目标" };
+    }
+    const canReachHandOrEq = t.hand.length > 0 || Object.keys(t.equip).length > 0 || (cardName === "guohe" && t.judge.length > 0);
+    if (!canReachHandOrEq) return { ok: false, virtual: true, reason: "目标没有可获得的牌" };
+    if (cardName === "shunshou" && !isShownGeneralSkill(state, p, "qicai") && distanceBetween(state, playerId, t.seat) > 1) {
+      return { ok: false, virtual: true, reason: "顺手牵羊只能对距离1以内的角色使用（奇才无视距离）" };
+    }
+  } else if (cardName === "juedou") {
+    if (uniqueTargets.length !== 1) return { ok: false, virtual: true, reason: "决斗需要指定1名其他角色" };
+    const t = state.players[uniqueTargets[0]];
+    if (!t || !t.alive || t.seat === playerId) return { ok: false, virtual: true, reason: "决斗目标不合法" };
+    if (isShownGeneralSkill(state, t, "kongcheng") && t.hand.length === 0) return { ok: false, virtual: true, reason: "目标空城，不能成为决斗目标" };
+    const color: "red" | "black" = rep.cards.length === 1 ? cardColor(state, rep.cards[0], p) : "black"; // 决斗牌多为黑色
+    if (isShownGeneralSkill(state, t, "weimu") && color === "black") return { ok: false, virtual: true, reason: "目标帷幕，不能成为该决斗的目标" };
+  } else if (cardName === "wugu" || cardName === "wanjian" || cardName === "nanman" || cardName === "taoyuan" || cardName === "yiyi") {
+    if (uniqueTargets.length !== 0) return { ok: false, virtual: true, reason: "此锦囊自动指定目标，无需手动选目标" };
+  } else if (cardName === "huogong") {
+    if (uniqueTargets.length !== 1) return { ok: false, virtual: true, reason: "火攻需要指定1名角色" };
+    const t = state.players[uniqueTargets[0]];
+    if (!t || !t.alive) return { ok: false, virtual: true, reason: "目标不存在" };
+    if (t.hand.length === 0) return { ok: false, virtual: true, reason: "目标没有手牌可展示" };
+  } else if (cardName === "jiedao") {
+    // targetSeats = [武器主座位, 被杀目标座位]
+    if (targetSeats.length !== 2) return { ok: false, virtual: true, reason: "借刀杀人请先选持武器者，再选让其攻击的目标" };
+    const [wSeat, vSeat] = targetSeats;
+    const w = state.players[wSeat];
+    const v = state.players[vSeat];
+    if (!w || !w.alive || wSeat === playerId) return { ok: false, virtual: true, reason: "武器主目标不合法（需其他存活角色）" };
+    if (!w.equip.weapon) return { ok: false, virtual: true, reason: "该角色装备区没有武器牌" };
+    const color: "red" | "black" = rep.cards.length === 1 ? cardColor(state, rep.cards[0], p) : "black";
+    if (isShownGeneralSkill(state, w, "weimu") && color === "black") return { ok: false, virtual: true, reason: "目标帷幕，不能成为该锦囊的目标" };
+    if (!canPlayerShaOther(state, wSeat, vSeat)) return { ok: false, virtual: true, reason: "其攻击范围内无法杀到所选目标" };
+  } else if (cardName === "zhibi") {
+    if (uniqueTargets.length !== 1) return { ok: false, virtual: true, reason: "知己知彼需要指定1名其他角色" };
+    const t = state.players[uniqueTargets[0]];
+    if (!t || !t.alive || t.seat === playerId) return { ok: false, virtual: true, reason: "目标必须是其他存活角色" };
+    if (t.shownMain && t.shownVice && t.hand.length === 0) return { ok: false, virtual: true, reason: "目标没有可观看的暗将或手牌" };
+  } else if (cardName === "yuanjiao") {
+    if (uniqueTargets.length !== 1) return { ok: false, virtual: true, reason: "远交近攻需要指定1名异势力角色" };
+    const t = state.players[uniqueTargets[0]];
+    const myF = publicFactionOf(state, p);
+    const tF = publicFactionOf(state, t);
+    if (!t || !t.alive || t.seat === playerId) return { ok: false, virtual: true, reason: "目标必须是其他存活角色" };
+    if (myF === "unknown" || tF === "unknown" || myF === tF) return { ok: false, virtual: true, reason: "远交近攻要求你势力已明确，且目标是势力不同的已明确角色" };
+  } else if (cardName === "tiesuo") {
+    if (targetSeats.length < 1 || targetSeats.length > 2) return { ok: false, virtual: true, reason: "铁索连环需选择1至2名角色（或使用重铸）" };
+    for (const s of uniqueTargets) {
+      const t = state.players[s];
+      if (!t || !t.alive) return { ok: false, virtual: true, reason: "铁索目标不存在或已死亡" };
+    }
+  } else if (isSelfEquipping) {
+    if (uniqueTargets.length > 0) return { ok: false, virtual: true, reason: "装备牌直接对自己使用，无需选目标" };
+  }
+
+  return { ok: true, virtual: rep.virtual, skillId: effectiveSkill, nature, suit };
+}
+
+export function validateRecast(
+  state: EngineState,
+  playerId: number,
+  cardUids: string[],
+  cardName: CardName
+): { ok: boolean; reason?: string } {
+  const p = state.players[playerId];
+  if (!p || !p.alive) return { ok: false, reason: "你已阵亡" };
+  if (state.phase !== "playing" || state.turnStep !== "play" || state.pending) return { ok: false, reason: "当前不可重铸" };
+  if (state.currentTurn !== playerId) return { ok: false, reason: "还没轮到你" };
+  if (cardName !== "tiesuo" && cardName !== "zhibi") return { ok: false, reason: "该牌不能重铸" };
+  for (const uid of cardUids) {
+    const f = findCardInPlayer(p, uid);
+    if (!f || f.zone !== "hand") return { ok: false, reason: "只能用你的手牌重铸" };
+    const c = f.card;
+    if (c.name !== cardName) {
+      // 检查连环技能：梅花手牌当铁索重铸
+      if (!(cardName === "tiesuo" && c.suit === "club" && isShownGeneralSkill(state, p, "lianhuan"))) {
+        return { ok: false, reason: "重铸的牌与该牌名不符" };
+      }
+    }
+  }
+  if (cardUids.length < 1) return { ok: false, reason: "请选择要重铸的牌" };
+  // 标准重铸一次一张；支持一次重铸多张方便玩家连摸
+  return { ok: true };
+}
+
+export interface ActiveSkillCheck {
+  ok: boolean;
+  reason?: string;
+}
+
+export function validateActiveSkill(
+  state: EngineState,
+  playerId: number,
+  skillId: string,
+  cardUids: string[] = [],
+  targetSeats: number[] = [],
+  option?: string
+): ActiveSkillCheck {
+  const p = state.players[playerId];
+  if (!p || !p.alive) return { ok: false, reason: "你已阵亡" };
+  if (state.phase !== "playing" || state.turnStep !== "play" || state.pending) return { ok: false, reason: "当前不在可主动发动技能的时机" };
+  if (state.currentTurn !== playerId) return { ok: false, reason: "还没轮到你" };
+  if (!isShownGeneralSkill(state, p, skillId)) return { ok: false, reason: "该技能未明置或当前失效" };
+
+  const usedCount = p.skillUseCounts[skillId] ?? 0;
+  const oncePerTurn = ["zhiheng", "kurou", "qingnang", "lijian", "fanjian"];
+  if (oncePerTurn.includes(skillId) && usedCount >= 1) return { ok: false, reason: "本回合已发动过此技能" };
+
+  const ownedHand = (uids: string[]) => uids.every(u => p.hand.some(c => c.uid === u));
+  const ownedAny = (uids: string[]) => uids.every(u => !!findCardInPlayer(p, u) && findCardInPlayer(p, u)!.zone !== "judge");
+
+  switch (skillId) {
+    case "zhiheng": {
+      if (cardUids.length < 1 || cardUids.length > p.maxHp) return { ok: false, reason: `请选择1至${p.maxHp}张牌制衡` };
+      if (!ownedAny(cardUids)) return { ok: false, reason: "只能选自己的手牌或装备区牌" };
+      return { ok: true };
+    }
+    case "kurou": {
+      if (cardUids.length !== 1 || !ownedAny(cardUids)) return { ok: false, reason: "请选择一张要弃置的牌（手牌或装备）" };
+      return { ok: true };
+    }
+    case "qiangxi": {
+      if (!option || (option !== "hp" && option !== "weapon")) return { ok: false, reason: "请选择失去体力或弃置武器" };
+      if (targetSeats.length !== 1) return { ok: false, reason: "请选择一名其他角色" };
+      const t = state.players[targetSeats[0]];
+      if (!t || !t.alive || t.seat === playerId) return { ok: false, reason: "目标必须是一名其他存活角色" };
+      if (p.qiangxiTargets.includes(t.seat)) return { ok: false, reason: "本阶段已对这名角色发动过强袭" };
+      if (distanceBetween(state, playerId, t.seat) > attackRangeOf(state, playerId)) return { ok: false, reason: "目标不在你的攻击范围内" };
+      if (option === "hp" && p.hp <= 0) return { ok: false, reason: "体力不足" };
+      if (option === "weapon") {
+        if (cardUids.length !== 1 || !ownedAny(cardUids)) return { ok: false, reason: "请选择一张武器牌" };
+        const w = findCardInPlayer(p, cardUids[0])!.card;
+        if (CARD_INFO[w.name].slot !== "weapon") return { ok: false, reason: "所选不是武器牌" };
+      }
+      return { ok: true };
+    }
+    case "rende": {
+      if (cardUids.length < 1) return { ok: false, reason: "请至少选择一张手牌交给对方" };
+      if (!ownedHand(cardUids)) return { ok: false, reason: "仁德只能给出手牌" };
+      if (targetSeats.length !== 1) return { ok: false, reason: "请选择一名其他角色" };
+      const t = state.players[targetSeats[0]];
+      if (!t || !t.alive || t.seat === playerId) return { ok: false, reason: "必须交给其他存活角色" };
+      if (p.rendeGivenTo.includes(t.seat)) return { ok: false, reason: "本阶段已经给过该角色牌了" };
+      return { ok: true };
+    }
+    case "qingnang": {
+      if (cardUids.length !== 1 || !ownedHand(cardUids)) return { ok: false, reason: "青囊需弃置一张手牌" };
+      if (targetSeats.length !== 1) return { ok: false, reason: "请选择一名回复体力的角色" };
+      const t = state.players[targetSeats[0]];
+      if (!t || !t.alive || t.hp >= t.maxHp) return { ok: false, reason: "目标体力已满" };
+      return { ok: true };
+    }
+    case "lijian": {
+      if (cardUids.length !== 1 || !ownedAny(cardUids)) return { ok: false, reason: "离间需先弃置一张牌" };
+      if (targetSeats.length !== 2) return { ok: false, reason: "请选择两名男性角色" };
+      const [aSeat, bSeat] = targetSeats;
+      const a = state.players[aSeat];
+      const b = state.players[bSeat];
+      if (!a || !b || !a.alive || !b.alive || aSeat === bSeat) return { ok: false, reason: "需两名不同的存活角色" };
+      if (shownSex(a) !== "male" || shownSex(b) !== "male") return { ok: false, reason: "离间要求双方均为已明置男性角色" };
+      return { ok: true };
+    }
+    case "fanjian": {
+      if (p.hand.length === 0) return { ok: false, reason: "你没有手牌可反间" };
+      if (targetSeats.length !== 1) return { ok: false, reason: "请选择一名其他角色" };
+      const t = state.players[targetSeats[0]];
+      if (!t || !t.alive || t.seat === playerId) return { ok: false, reason: "反间目标需为其他存活角色" };
+      return { ok: true };
+    }
+    default:
+      return { ok: false, reason: "该技能不支持主动按钮发动" };
+  }
+}
+
+export type ResponseMode = "shan" | "sha" | "duel_sha" | "tao" | "wuxie" | "guicai" | "guidao" | "tieji_judge" | "ganglie";
+
+export function getResponseAllowedUids(
+  state: EngineState,
+  playerId: number,
+  mode: ResponseMode,
+  opts?: { dyingSeat?: number; filter?: (c: Card) => boolean }
+): string[] {
+  const p = state.players[playerId];
+  if (!p || !p.alive) return [];
+  const out: string[] = [];
+  for (const c of p.hand) {
+    let ok = false;
+    switch (mode) {
+      case "shan":
+        ok = canRepresentCard(state, p, [c.uid], "shan", { context: "response" }).ok;
+        break;
+      case "sha":
+      case "duel_sha":
+        ok = canRepresentCard(state, p, [c.uid], "sha", { context: "response" }).ok;
+        break;
+      case "tao":
+        if (c.name === "tao") ok = true;
+        else if (canRepresentCard(state, p, [c.uid], "tao", { context: "response", skillId: "jijiu" }).ok) ok = true;
+        break;
+      case "wuxie":
+        ok = c.name === "wuxie";
+        break;
+      case "guicai":
+        ok = true; // 鬼才任意手牌
+        break;
+      case "guidao":
+        ok = cardColor(state, c, p) === "black"; // 鬼道黑色牌
+        break;
+      default:
+        ok = false;
+    }
+    if (ok && opts?.filter && !opts.filter(c)) ok = false;
+    if (ok) out.push(c.uid);
+  }
+  // 补充多牌转化（丈八蛇矛：响应出杀）或装备区武圣红牌（响应出杀/桃急救）的合法组合
+  if (mode === "sha" || mode === "duel_sha") {
+    if (p.equip.weapon?.name === "zhangba" && p.hand.length >= 2) {
+      for (const c of p.hand) if (!out.includes(c.uid)) out.push(c.uid);
+    }
+    if (isShownGeneralSkill(state, p, "wusheng")) {
+      for (const key of Object.keys(p.equip) as EquipSlot[]) {
+        const c = p.equip[key];
+        if (c && cardColor(state, c, p) === "red" && !out.includes(c.uid)) out.push(c.uid);
+      }
+    }
+  }
+  if (mode === "tao" && state.currentTurn !== playerId && isShownGeneralSkill(state, p, "jijiu")) {
+    for (const key of Object.keys(p.equip) as EquipSlot[]) {
+      const c = p.equip[key];
+      if (c && cardColor(state, c, p) === "red" && !out.includes(c.uid)) out.push(c.uid);
+    }
+  }
+  if (mode === "guidao" && isShownGeneralSkill(state, p, "guidao")) {
+    for (const key of Object.keys(p.equip) as EquipSlot[]) {
+      const c = p.equip[key];
+      if (c && cardColor(state, c, p) === "black" && !out.includes(c.uid)) out.push(c.uid);
+    }
+  }
+  return out;
+}

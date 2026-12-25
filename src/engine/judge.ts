@@ -1,0 +1,298 @@
+import type { Card } from "../shared/types";
+import { CARD_INFO, cardFullLabel, cardLabel } from "./data/cards";
+import { makeDamageStep, pushNext, setPending, healPlayer } from "./flow";
+import {
+  addToDiscard,
+  aliveSeatsFrom,
+  bump,
+  cardColor,
+  cardSuitFor,
+  drawCards,
+  isShownGeneralSkill,
+  log,
+  playerLabel,
+  publicFactionOf,
+} from "./helpers";
+import { shuffle } from "./prng";
+import { getResponseAllowedUids } from "./query";
+import type { EngineState, PlayerState, ShaContext } from "./types";
+
+export function drawTopCardOnly(state: EngineState): Card | null {
+  if (state.deck.length === 0) {
+    if (state.discard.length === 0) return null;
+    const reshuffled = shuffle(state, state.discard.splice(0));
+    state.deck.push(...reshuffled);
+    log(state, "牌堆已空，洗混弃牌堆形成新牌堆", "system");
+  }
+  return state.deck.shift() ?? null;
+}
+
+export function runJudgeEffect(
+  state: EngineState,
+  purpose: string,
+  seat: number,
+  sourceSeat: number | null | undefined,
+  extra: Record<string, any> | undefined
+): void {
+  const card = drawTopCardOnly(state);
+  if (!card) {
+    // 无牌可判定，按未命中处理
+    pushNext(state, { type: "judge_apply", purpose, seat, sourceSeat: sourceSeat ?? null, extra, judgeCard: { uid: "none", name: "sha", suit: "club", rank: 3 } });
+    return;
+  }
+  // 寻找改判者（鬼才/鬼道），按座次从当前回合角色开始找第一位能改判的角色
+  const order = aliveSeatsFrom(state, state.currentTurn);
+  for (const s of order) {
+    const q = state.players[s];
+    const canGuicai = isShownGeneralSkill(state, q, "guicai") && getResponseAllowedUids(state, s, "guicai").length > 0;
+    const canGuidao = isShownGeneralSkill(state, q, "guidao") && getResponseAllowedUids(state, s, "guidao").length > 0;
+    if (canGuicai || canGuidao) {
+      const allowed = canGuicai
+        ? getResponseAllowedUids(state, s, "guicai")
+        : getResponseAllowedUids(state, s, "guidao");
+      // 装备区黑牌也可用于鬼道（合并进 allowedCardUids）
+      const allAllowed = [...allowed];
+      if (canGuidao) {
+        for (const eq of Object.values(q.equip).filter(Boolean) as Card[]) {
+          if (cardColor(state, eq, q) === "black" && !allAllowed.includes(eq.uid)) allAllowed.push(eq.uid);
+        }
+      }
+      setPending(state, {
+        tag: "choose_cards",
+        playerId: s,
+        title: canGuicai ? "鬼才/改判" : "鬼道/改判",
+        prompt: `判定牌即将生效：${cardFullLabel(card)}。是否打出一张牌替换它？（点击跳过则维持原判定）`,
+        canPass: true,
+        timeoutMs: 20000,
+        data: {
+          action: "judge_replace",
+          ctx: { purpose, seat, sourceSeat: sourceSeat ?? null, extra, flippedCard: card, mode: canGuicai ? "guicai" : "guidao" },
+          minCards: 1,
+          maxCards: 1,
+          allowedCardUids: allAllowed,
+        },
+      });
+      return;
+    }
+  }
+  runJudgeApply(state, purpose, seat, sourceSeat ?? null, extra, card);
+}
+
+export function runJudgeApply(
+  state: EngineState,
+  purpose: string,
+  seat: number,
+  sourceSeat: number | null,
+  extra: Record<string, any> | undefined,
+  judgeCard: Card
+): void {
+  const owner = state.players[seat];
+  const suit = cardSuitFor(state, judgeCard, owner);
+  const color = cardColor(state, judgeCard, owner);
+  log(state, `判定牌为【${cardFullLabel(judgeCard)}】（花色视为${suit === "heart" ? "红桃" : suit === "diamond" ? "方块" : suit === "spade" ? "黑桃" : "梅花"}）`, "system");
+
+  switch (purpose) {
+    case "luoshen": {
+      if (owner && owner.alive && color === "black") {
+        owner.hand.push(judgeCard);
+        log(state, `${playerLabel(owner)}洛神判定为黑色，获得此牌并可继续判定`, "skill");
+        bump(state);
+        if (state.deck.length > 0 || state.discard.length > 0) {
+          pushNext(state, { type: "skill_followup", action: "ask_luoshen_more", ctx: { seat } });
+        }
+        return;
+      }
+      addToDiscard(state, [judgeCard]);
+      log(state, `洛神判定出现红色，洛神结束`, "skill");
+      return;
+    }
+    case "lebu": {
+      removeDelayCardFromJudge(state, seat, extra?.delayCardUid, true);
+      if (owner && owner.alive && suit !== "heart") {
+        owner.flags.skipPlayPhase = true;
+        log(state, `${playerLabel(owner)}【乐不思蜀】生效，本回合跳过出牌阶段`, "skill");
+      } else {
+        log(state, `【乐不思蜀】判定未生效`, "system");
+      }
+      finishJudgeCard(state, judgeCard, seat, true);
+      return;
+    }
+    case "bingliang": {
+      removeDelayCardFromJudge(state, seat, extra?.delayCardUid, true);
+      if (owner && owner.alive && suit !== "club") {
+        owner.flags.skipDrawPhase = true;
+        log(state, `${playerLabel(owner)}【兵粮寸断】生效，本回合跳过摸牌阶段`, "skill");
+      } else {
+        log(state, `【兵粮寸断】判定未生效`, "system");
+      }
+      finishJudgeCard(state, judgeCard, seat, true);
+      return;
+    }
+    case "shandian": {
+      const hit = suit === "spade" && judgeCard.rank >= 2 && judgeCard.rank <= 9;
+      if (hit && owner) {
+        log(state, `【闪电】判定黑桃2~9命中！${playerLabel(owner)}将受到3点雷属性伤害！`, "damage");
+        pushNext(
+          state,
+          makeDamageStep({
+            sourceSeat: null,
+            targetSeat: owner.seat,
+            amount: 3,
+            nature: "thunder",
+            cardUids: [],
+            cardNames: ["闪电"],
+            channel: "judge",
+          }),
+          { type: "skill_followup", action: "lightning_finish_card", ctx: { judgeCard, seat, discardLightning: true, delayCardUid: extra?.delayCardUid } }
+        );
+      } else {
+        log(state, `【闪电】未命中，将顺延至下家判定区`, "system");
+        pushNext(state, { type: "skill_followup", action: "lightning_finish_card", ctx: { judgeCard, seat, discardLightning: false, delayCardUid: extra?.delayCardUid } });
+      }
+      return;
+    }
+    case "bagua": {
+      const ctx: ShaContext = extra?.shaCtx;
+      if (!ctx) return;
+      const success = color === "red";
+      finishJudgeCard(state, judgeCard, seat, true);
+      if (success) {
+        log(state, `【八卦阵】判定为红色，视为打出一张【闪】！`, "skill");
+        ctx.shanCount += 1;
+        pushNext(state, { type: "skill_followup", action: "after_shan_added", ctx: { shaCtx: ctx, shanSeat: seat } });
+      } else {
+        log(state, `【八卦阵】判定为黑色，八卦未能出闪`, "skill");
+        ctx.flags_baguaFailed = true;
+        pushNext(state, { type: "skill_followup", action: "recheck_sha_shan", ctx: { shaCtx: ctx } });
+      }
+      return;
+    }
+    case "tieji": {
+      const ctx: ShaContext = extra?.shaCtx;
+      const target = state.players[extra?.targetSeat ?? ctx?.targetSeat];
+      finishJudgeCard(state, judgeCard, seat, true);
+      if (!ctx || !target || !target.alive) return;
+      const matchHand = target.hand.filter(c => cardSuitFor(state, c, target) === suit);
+      if (matchHand.length === 0) {
+        ctx.tiejiNoShan = true;
+        log(state, `${playerLabel(target)}没有与判定花色相同的手牌，无法响应【铁骑】！`, "skill");
+        pushNext(state, { type: "skill_followup", action: "recheck_sha_shan", ctx: { shaCtx: ctx } });
+        return;
+      }
+      setPending(state, {
+        tag: "choose_cards",
+        playerId: target.seat,
+        title: "铁骑·弃牌保闪",
+        prompt: `【铁骑】判定花色要求：请弃置一张与判定花色相同的手牌，否则不能使用【闪】响应此杀！`,
+        canPass: true,
+        timeoutMs: 20000,
+        data: {
+          action: "tieji_discard",
+          ctx: { shaCtx: ctx, matchSuit: suit },
+          minCards: 1,
+          maxCards: 1,
+          allowedCardUids: matchHand.map(c => c.uid),
+        },
+      });
+      return;
+    }
+    case "ganglie": {
+      finishJudgeCard(state, judgeCard, seat, true);
+      const src = sourceSeat !== null ? state.players[sourceSeat] : undefined;
+      const me = owner;
+      if (!src || !src.alive || !me || !me.alive) return;
+      if (color === "red") {
+        log(state, `【刚烈】判定红色，对伤害来源造成1点伤害！`, "skill");
+        pushNext(state, makeDamageStep({ sourceSeat: me.seat, targetSeat: src.seat, amount: 1, nature: "normal", cardUids: [], cardNames: ["刚烈"], channel: "skill" }));
+      } else {
+        log(state, `【刚烈】判定黑色，将弃置伤害来源一张牌`, "skill");
+        if (src.hand.length + Object.keys(src.equip).length > 0) {
+          setPending(state, {
+            tag: "choose_target_cards",
+            playerId: me.seat,
+            title: "刚烈·弃牌",
+            prompt: `选择弃置${playerLabel(src)}的一张牌`,
+            canPass: false,
+            timeoutMs: 25000,
+            data: { action: "discard_target_card", ctx: { sourceSeat: me.seat, targetSeat: src.seat }, targetSeat: src.seat, allowJudgeZone: false },
+          });
+        }
+      }
+      return;
+    }
+    case "leiji": {
+      finishJudgeCard(state, judgeCard, seat, false);
+      const zj = sourceSeat !== null ? state.players[sourceSeat] : undefined;
+      const target = owner;
+      if (suit === "spade" && zj && target) {
+        log(state, `【雷击】判定黑桃！张角对${playerLabel(target)}造成2点雷属性伤害！`, "damage");
+        pushNext(state, makeDamageStep({ sourceSeat: zj.seat, targetSeat: target.seat, amount: 2, nature: "thunder", cardUids: [], cardNames: ["雷击"], channel: "skill" }));
+      } else {
+        log(state, `【雷击】判定未中黑桃，无伤害`, "system");
+      }
+      return;
+    }
+    case "beige": {
+      finishJudgeCard(state, judgeCard, seat, false);
+      const victim = extra?.victimSeat !== undefined ? state.players[extra.victimSeat] : owner;
+      const src = sourceSeat !== null ? state.players[sourceSeat] : undefined;
+      const beigeSeat = extra?.beigeSeat;
+      log(state, `【悲歌】判定花色生效：${suit}`, "skill");
+      if (!victim) return;
+      if (suit === "heart") {
+        healPlayer(state, victim, 1, "【悲歌】");
+      } else if (suit === "diamond" && victim.alive) {
+        drawCards(state, victim, 2);
+        log(state, `${playerLabel(victim)}受【悲歌】影响摸了2张牌`, "skill");
+      } else if (suit === "club" && src && src.alive) {
+        const ownCount = src.hand.length + Object.keys(src.equip).length;
+        if (ownCount > 0) {
+          const need = Math.min(2, ownCount);
+          setPending(state, {
+            tag: "choose_cards",
+            playerId: src.seat,
+            title: "悲歌·弃牌",
+            prompt: `【悲歌】判定梅花，请弃置${need}张牌`,
+            canPass: false,
+            timeoutMs: 25000,
+            data: {
+              action: "discard_own_generic",
+              ctx: {},
+              minCards: need,
+              maxCards: need,
+              allowedCardUids: [...src.hand.map(c => c.uid), ...(Object.values(src.equip).filter(Boolean) as Card[]).map(c => c.uid)],
+            },
+          });
+        }
+      } else if (suit === "spade" && src && src.alive) {
+        pushNext(state, makeDamageStep({ sourceSeat: beigeSeat ?? null, targetSeat: src.seat, amount: 1, nature: "normal", cardUids: [], cardNames: ["悲歌"], channel: "skill" }));
+      }
+      return;
+    }
+    default:
+      finishJudgeCard(state, judgeCard, seat, true);
+  }
+}
+
+export function removeDelayCardFromJudge(state: EngineState, seat: number, delayCardUid: string | undefined, toDiscard: boolean): Card | null {
+  const p = state.players[seat];
+  if (!p || !delayCardUid) return null;
+  const idx = p.judge.findIndex(c => c.uid === delayCardUid);
+  if (idx < 0) return null;
+  const card = p.judge.splice(idx, 1)[0];
+  if (toDiscard) addToDiscard(state, [card]);
+  bump(state);
+  return card;
+}
+
+export function finishJudgeCard(state: EngineState, judgeCard: Card, ownerSeat: number, allowTiandu: boolean): void {
+  if (judgeCard.uid === "none") return;
+  const owner = state.players[ownerSeat];
+  if (allowTiandu && owner && owner.alive && isShownGeneralSkill(state, owner, "tiandu")) {
+    owner.hand.push(judgeCard);
+    log(state, `${playerLabel(owner)}发动【天妒】，获得了判定牌【${cardFullLabel(judgeCard)}】`, "skill");
+  } else {
+    addToDiscard(state, [judgeCard]);
+  }
+  bump(state);
+}

@@ -1,0 +1,164 @@
+import React, { useState } from "react";
+import type { RoomView } from "../../shared/types";
+import { getBaseUrlForInvite } from "../util";
+
+export function LobbyScreen(props: {
+  room: RoomView;
+  onSend: (msg: any) => void;
+  onToast: (text: string) => void;
+}) {
+  const { room } = props;
+  const isHost = room.hostSeat !== null && room.hostSeat === room.mySeat;
+  const mySeatInfo = room.mySeat !== null ? room.seats[room.mySeat] : null;
+  const [inviteCopied, setInviteCopied] = useState(false);
+
+  const inviteUrl = `${getBaseUrlForInvite()}?room=${room.roomId}`;
+
+  const copyInvite = async () => {
+    try {
+      await navigator.clipboard.writeText(inviteUrl);
+      setInviteCopied(true);
+      props.onToast("邀请链接已复制，发给朋友即可直接进房！");
+      setTimeout(() => setInviteCopied(false), 2500);
+    } catch {
+      props.onToast(`请手动复制链接：${inviteUrl}`);
+    }
+  };
+
+  const emptySeats = room.seats.filter(s => s.nickname === null).length;
+
+  return (
+    <div style={{ maxWidth: 980, margin: "12px auto", width: "100%" }}>
+      <div className="panel">
+        <div className="row space-between mb8">
+          <div>
+            <div className="muted">国战房间号（点击复制邀请链接发给朋友）</div>
+            <div className="room-code-big">{room.roomId}</div>
+          </div>
+          <div className="row">
+            <button className="btn btn-primary" onClick={copyInvite}>{inviteCopied ? "已复制 ✓" : "复制邀请链接"}</button>
+            <button className="btn btn-danger" onClick={() => props.onSend({ type: "leave_room" })}>离开房间</button>
+          </div>
+        </div>
+        <div className="muted">邀请链接：<span style={{ color: "#e8d8b8", userSelect: "all" }}>{inviteUrl}</span></div>
+      </div>
+
+      <div className="panel">
+        <h3 className="panel-title">
+          <span>座位安排（{room.seats.filter(s => s.nickname !== null).length}/{room.playerCount} 人已入座）</span>
+          {room.mySeat === null ? <span className="badge">你在观众席</span> : null}
+        </h3>
+        <div className="seats-grid">
+          {room.seats.map((s, idx) => (
+            <div key={idx} className={`seat-card ${s.isSelf ? "current-turn" : ""}`}>
+              <div className="seat-head">
+                <span className="seat-name">{idx + 1}号位 {s.nickname ? `· ${s.nickname}` : "· 空座位"}</span>
+                <div className="row" style={{ gap: 4 }}>
+                  {s.isHost ? <span className="badge badge-gold">房主</span> : null}
+                  {s.nickname !== null && s.isBot ? <span className="badge badge-gray">AI</span> : null}
+                  {s.isSelf ? <span className="badge badge-green">你</span> : null}
+                </div>
+              </div>
+
+              {s.nickname === null ? (
+                <div className="row mt8">
+                  {room.mySeat !== idx ? (
+                    <button className="btn btn-sm" onClick={() => props.onSend({ type: "sit", seat: idx })}>坐到这里</button>
+                  ) : null}
+                  {isHost ? (
+                    <button className="btn btn-sm" onClick={() => props.onSend({ type: "add_bot", seat: idx })}>加 AI</button>
+                  ) : null}
+                </div>
+              ) : (
+                <div className="mt8">
+                  <div className="row" style={{ gap: 5 }}>
+                    {!s.isBot ? (
+                      s.ready ? <span className="badge badge-green">已准备</span> : <span className="badge">未准备</span>
+                    ) : null}
+                    <span className={`badge ${s.connected ? "badge-green" : "badge-red"}`}>{s.isBot ? "电脑" : s.connected ? "在线" : "离线"}</span>
+                  </div>
+                  <div className="row mt8" style={{ gap: 6 }}>
+                    {isHost && !s.isSelf ? (
+                      <button className="btn btn-danger btn-sm" onClick={() => props.onSend({ type: "remove_seat", seat: idx })}>
+                        {s.isBot ? "移除 AI" : "请离座位"}
+                      </button>
+                    ) : null}
+                    {s.isSelf && !s.isBot ? (
+                      <>
+                        <button className="btn btn-sm" onClick={() => props.onSend({ type: "ready", ready: !s.ready })}>
+                          {s.ready ? "取消准备" : "准备"}
+                        </button>
+                        <button className="btn btn-sm btn-ghost" onClick={() => props.onSend({ type: "stand" })}>退到观众席</button>
+                      </>
+                    ) : null}
+                  </div>
+                </div>
+              )}
+            </div>
+          ))}
+        </div>
+
+        {room.spectators.length > 0 ? (
+          <div className="muted mt8">观众席：{room.spectators.join("、")}</div>
+        ) : null}
+      </div>
+
+      {isHost ? (
+        <div className="panel">
+          <h3 className="panel-title">房主控制</h3>
+          <div className="row mb8" style={{ gap: 16 }}>
+            <label className="row" style={{ gap: 6 }}>
+              <span className="muted">房间人数</span>
+              <select
+                value={room.playerCount}
+                onChange={e => props.onSend({ type: "set_room_config", playerCount: Number(e.target.value) })}
+              >
+                {[2, 3, 4, 5, 6, 7, 8].map(n => <option key={n} value={n}>{n} 人</option>)}
+              </select>
+            </label>
+            <label className="row" style={{ gap: 6 }}>
+              <span className="muted">出牌限时</span>
+              <select
+                value={room.turnSeconds}
+                onChange={e => props.onSend({ type: "set_room_config", turnSeconds: Number(e.target.value) })}
+              >
+                {[45, 60, 90, 120, 180].map(n => <option key={n} value={n}>{n} 秒</option>)}
+              </select>
+            </label>
+          </div>
+          <div className="row">
+            {emptySeats > 0 ? (
+              <button
+                className="btn"
+                onClick={() => {
+                  for (let i = 0; i < emptySeats; i++) props.onSend({ type: "add_bot" });
+                }}
+              >
+                补满剩余 {emptySeats} 个 AI
+              </button>
+            ) : null}
+            <button
+              className="btn btn-primary"
+              style={{ padding: "12px 28px", fontSize: 16 }}
+              onClick={() => props.onSend({ type: "start_game" })}
+            >
+              开始国战（空位自动补 AI）
+            </button>
+          </div>
+          <div className="muted mt8">规则：经典 108 张牌堆 + 经典 40 将；首次明置武将者获得「先驱」标记。对局中你关闭浏览器也不会中断游戏，重开链接即可回来。</div>
+        </div>
+      ) : (
+        <div className="panel" style={{ textAlign: "center" }}>
+          <div className="muted mb8">等待房主 {room.seats[room.hostSeat ?? 0]?.nickname || ""} 开始游戏…</div>
+          {room.mySeat !== null ? (
+            <button className="btn btn-primary" onClick={() => props.onSend({ type: "ready", ready: !(mySeatInfo?.ready ?? false) })}>
+              {mySeatInfo?.ready ? "取消准备" : "我准备好了"}
+            </button>
+          ) : (
+            <div className="muted">点击上方空座位可入座参战</div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}

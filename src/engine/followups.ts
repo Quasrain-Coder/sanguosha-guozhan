@@ -1,0 +1,333 @@
+import type { Card } from "../shared/types";
+import { cardFullLabel, cardLabel } from "./data/cards";
+import { makeDamageStep, pushNext, setPending, healPlayer, loseHp } from "./flow";
+import {
+  addToDiscard,
+  alivePlayers,
+  bump,
+  drawCards,
+  isShownGeneralSkill,
+  log,
+  playerLabel,
+  removeEquipCard,
+  takeCardsFromPlayer,
+} from "./helpers";
+import { performFreeCard, shensuTargetSeats } from "./skillsActive";
+import { onShanUsedOrPlayed } from "./triggers";
+import {
+  enterPlayStep,
+  runAfterDrawPhase,
+  runDiscardPhaseBody,
+} from "./phaseFlow";
+import { checkShaArmorAndShan, shaHitNow } from "./cardsFlow";
+import { drawTopCardOnly, finishJudgeCard, removeDelayCardFromJudge } from "./judge";
+import type { EngineState, PlayerState } from "./types";
+
+export function runSkillFollowup(state: EngineState, action: string, ctx: Record<string, any>): void {
+  switch (action) {
+    case "draw_cards_for": {
+      const p = state.players[ctx.seat];
+      if (p && p.alive) {
+        drawCards(state, p, ctx.count ?? 1);
+        log(state, `${playerLabel(p)}摸了${ctx.count ?? 1}张牌${ctx.reason ? `（${ctx.reason}）` : ""}`, "skill");
+      }
+      return;
+    }
+    case "ask_jizhi": {
+      const p = state.players[ctx.seat];
+      if (!p || !p.alive || !isShownGeneralSkill(state, p, "jizhi")) return;
+      setPending(state, {
+        tag: "confirm",
+        playerId: ctx.seat,
+        title: "集智",
+        prompt: `你使用了非转化普通锦囊牌，是否发动【集智】摸一张牌？`,
+        canPass: true,
+        timeoutMs: 15000,
+        data: { action: "jizhi_confirm", ctx: { seat: ctx.seat } },
+      });
+      return;
+    }
+
+    // 杀与八卦衔接
+    case "sha_hit_now": {
+      shaHitNow(state, ctx.shaCtx);
+      return;
+    }
+    case "recheck_sha_shan": {
+      checkShaArmorAndShan(state, ctx.shaCtx);
+      return;
+    }
+    case "after_shan_added": {
+      const shaCtx = ctx.shaCtx;
+      const shanSeat = ctx.shanSeat;
+      // 先排杀后续步骤，再触发闪后技能（雷击插到最前，先结算雷击再结算杀）
+      if (shaCtx.shanCount >= shaCtx.needShan) {
+        pushNext(state, { type: "sha_after_response", ctx: shaCtx });
+      } else {
+        pushNext(state, { type: "skill_followup", action: "recheck_sha_shan", ctx: { shaCtx } });
+      }
+      onShanUsedOrPlayed(state, shanSeat);
+      return;
+    }
+    case "lightning_finish_card": {
+      finishJudgeCard(state, ctx.judgeCard, ctx.seat, true);
+      const removed = removeDelayCardFromJudge(state, ctx.seat, ctx.delayCardUid, !!ctx.discardLightning);
+      if (removed && !ctx.discardLightning) {
+        moveLightningToNextSeat(state, ctx.seat, removed);
+      }
+      return;
+    }
+    case "ask_luoshen_more": {
+      setPending(state, {
+        tag: "confirm",
+        playerId: ctx.seat,
+        title: "洛神",
+        prompt: `洛神判定为黑色，是否继续发动【洛神】进行下一次判定？`,
+        canPass: true,
+        timeoutMs: 15000,
+        data: { action: "luoshen_more", ctx: { seat: ctx.seat } },
+      });
+      return;
+    }
+    case "delayed_judge_after_wuxie": {
+      const p = state.players[ctx.targetSeat];
+      if (!p || !p.alive || !p.judge.some(c => c.uid === ctx.delayCardUid)) return;
+      if (ctx.negated) {
+        log(state, `【${ctx.trickName === "shandian" ? "闪电" : ctx.trickName === "lebu" ? "乐不思蜀" : "兵粮寸断"}】被无懈抵消！`, "system");
+        const removed = removeDelayCardFromJudge(state, ctx.targetSeat, ctx.delayCardUid, ctx.trickName !== "shandian");
+        if (removed && ctx.trickName === "shandian") moveLightningToNextSeat(state, ctx.targetSeat, removed);
+      } else {
+        pushNext(state, {
+          type: "judge_effect",
+          purpose: ctx.trickName,
+          seat: ctx.targetSeat,
+          extra: { delayCardUid: ctx.delayCardUid },
+        });
+      }
+      return;
+    }
+
+    // 阶段链条后续
+    case "after_prepare_phase": {
+      // 洛神若由 phase_prepare 插入在队列前，此处继续进入判定
+      // 英魂也可能在此之后弹，故 phase_judge 由队列推进
+      // 注意 phase_prepare 里英魂是 setPending，所以英魂答完后队列才继续，正确
+      pushNextPhase(state, ctx.seat, "phase_judge");
+      return;
+    }
+    case "after_judge_phase": {
+      pushNextPhase(state, ctx.seat, "phase_draw");
+      return;
+    }
+    case "after_draw_phase": {
+      runAfterDrawPhase(state, ctx.seat);
+      return;
+    }
+    case "enter_play_step": {
+      enterPlayStep(state, ctx.seat);
+      return;
+    }
+    case "discard_phase_body": {
+      runDiscardPhaseBody(state, ctx.seat);
+      return;
+    }
+
+    // 伤害后技能询问（每次只弹一个 pending，或 push 后续到队列）
+    case "ask_jianxiong": {
+      const p = state.players[ctx.seat];
+      if (!p || !p.alive) return;
+      const ev = ctx.ev;
+      const availableUids: string[] = (ev.cardUids || []).filter((uid: string) => state.discard.some(c => c.uid === uid));
+      if (availableUids.length > 0) {
+        const opts = [{ value: "take", label: `获得造成伤害的牌（${availableUids.length}张）` }, { value: "draw", label: "改为摸1张牌" }];
+        setPending(state, {
+          tag: "choice",
+          playerId: ctx.seat,
+          title: "奸雄",
+          prompt: `你受到了伤害，是否发动【奸雄】选择收益？`,
+          canPass: true,
+          timeoutMs: 20000,
+          data: { action: "jianxiong", options: opts, ctx: { seat: ctx.seat, availableUids } },
+        });
+      } else {
+        // 无牌可取时直接摸1张（奸雄至少可摸1）
+        drawCards(state, p, 1);
+        log(state, `${playerLabel(p)}发动【奸雄】摸了1张牌`, "skill");
+      }
+      return;
+    }
+    case "ask_fankui": {
+      const p = state.players[ctx.seat];
+      const src = state.players[ctx.sourceSeat];
+      if (!p || !p.alive || !src || !src.alive) return;
+      setPending(state, {
+        tag: "confirm",
+        playerId: ctx.seat,
+        title: "反馈",
+        prompt: `是否发动【反馈】获得伤害来源的一张牌？`,
+        canPass: true,
+        timeoutMs: 20000,
+        data: { action: "fankui", ctx: { seat: ctx.seat, sourceSeat: ctx.sourceSeat } },
+      });
+      return;
+    }
+    case "ask_ganglie": {
+      setPending(state, {
+        tag: "confirm",
+        playerId: ctx.seat,
+        title: "刚烈",
+        prompt: `是否发动【刚烈】进行判定？（红色对来源造成1伤害，黑色弃来源1张牌）`,
+        canPass: true,
+        timeoutMs: 20000,
+        data: { action: "ganglie", ctx: { seat: ctx.seat, sourceSeat: ctx.sourceSeat } },
+      });
+      return;
+    }
+    case "ask_yiji": {
+      setPending(state, {
+        tag: "confirm",
+        playerId: ctx.seat,
+        title: "遗计",
+        prompt: `是否发动【遗计】观看牌堆顶两张牌并交给任意角色？`,
+        canPass: true,
+        timeoutMs: 20000,
+        data: { action: "yiji", ctx: { seat: ctx.seat } },
+      });
+      return;
+    }
+    case "ask_kuanggu": {
+      const src = state.players[ctx.sourceSeat];
+      if (!src || !src.alive) return;
+      const opts: { value: string; label: string }[] = [];
+      if (src.hp < src.maxHp) opts.push({ value: "heal", label: "回复1点体力" });
+      opts.push({ value: "draw", label: "摸一张牌" });
+      setPending(state, {
+        tag: "choice",
+        playerId: ctx.sourceSeat,
+        title: "狂骨",
+        prompt: `你造成了伤害且距离不大于1，请选择【狂骨】收益：`,
+        canPass: true,
+        timeoutMs: 20000,
+        data: { action: "kuanggu", options: opts, ctx: { sourceSeat: ctx.sourceSeat } },
+      });
+      return;
+    }
+    case "ask_qilin": {
+      setPending(state, {
+        tag: "confirm",
+        playerId: ctx.sourceSeat,
+        title: "麒麟弓",
+        prompt: `是否发动【麒麟弓】弃置目标装备区的一张坐骑牌？`,
+        canPass: true,
+        timeoutMs: 15000,
+        data: { action: "qilin", ctx: { sourceSeat: ctx.sourceSeat, targetSeat: ctx.targetSeat } },
+      });
+      return;
+    }
+    case "ask_sanjian": {
+      setPending(state, {
+        tag: "confirm",
+        playerId: ctx.sourceSeat,
+        title: "三尖两刃刀",
+        prompt: `是否发动【三尖两刃刀】：弃一张手牌并弃置目标装备区一张牌？`,
+        canPass: true,
+        timeoutMs: 15000,
+        data: { action: "sanjian", ctx: { sourceSeat: ctx.sourceSeat, targetSeat: ctx.targetSeat } },
+      });
+      return;
+    }
+    case "ask_beige": {
+      setPending(state, {
+        tag: "confirm",
+        playerId: ctx.beiSeat,
+        title: "悲歌",
+        prompt: `一名角色受到【杀】的伤害，是否弃一张牌发动【悲歌】判定？`,
+        canPass: true,
+        timeoutMs: 15000,
+        data: { action: "beige", ctx: { beiSeat: ctx.beiSeat, victimSeat: ctx.victimSeat, sourceSeat: ctx.sourceSeat } },
+      });
+      return;
+    }
+
+    case "kurou_after_loss": {
+      const p = state.players[ctx.seat];
+      if (!p || !p.alive) return;
+      drawCards(state, p, 3);
+      p.flags.kurouShaBonus = true;
+      log(state, `${playerLabel(p)}【苦肉】摸了3张牌，本回合使用【杀】次数+1`, "skill");
+      return;
+    }
+    case "choose_shensu_target": {
+      if (!state.players[ctx.seat]?.alive) return;
+      const seats = shensuTargetSeats(state, ctx.seat);
+      if (seats.length === 0) {
+        log(state, `没有可作为【神速】目标的角色`, "system");
+        return;
+      }
+      setPending(state, {
+        tag: "choose_targets",
+        playerId: ctx.seat,
+        title: "神速·选目标",
+        prompt: `【神速】请选择【杀】的目标（无距离限制）：`,
+        canPass: false,
+        timeoutMs: 20000,
+        data: {
+          action: "shensu_do_sha",
+          ctx: { seat: ctx.seat },
+          minTargets: 1,
+          maxTargets: 1,
+          allowedTargetSeats: seats,
+        },
+      });
+      return;
+    }
+    case "tianxiang_draw_x": {
+      const target = state.players[ctx.targetSeat];
+      if (!target || !target.alive) return;
+      const x = Math.min(5, Math.max(0, target.maxHp - target.hp));
+      if (x > 0) {
+        drawCards(state, target, x);
+        log(state, `【天香】${playerLabel(target)}摸了${x}张牌`, "skill");
+      }
+      return;
+    }
+    case "ask_leiji": {
+      const p = state.players[ctx.seat];
+      if (!p || !p.alive || !isShownGeneralSkill(state, p, "leiji")) return;
+      setPending(state, {
+        tag: "confirm",
+        playerId: ctx.seat,
+        title: "雷击",
+        prompt: `你使用或打出了【闪】，是否发动【雷击】令一名其他角色判定？`,
+        canPass: true,
+        timeoutMs: 15000,
+        data: { action: "leiji_ask", ctx: { seat: ctx.seat } },
+      });
+      return;
+    }
+    default:
+      // 未知 followup 记录日志而不崩溃
+      log(state, `内部提示：跳过了未识别的后续动作 ${action}`, "system");
+  }
+}
+
+function pushNextPhase(state: EngineState, seat: number, next: "phase_judge" | "phase_draw"): void {
+  pushNext(state, { type: next, seat });
+}
+
+function moveLightningToNextSeat(state: EngineState, fromSeat: number, lightningCard: Card): void {
+  // 找下一个判定区没有闪电的存活角色
+  const n = state.players.length;
+  for (let i = 1; i <= n; i++) {
+    const s = (fromSeat + i) % n;
+    const q = state.players[s];
+    if (q && q.alive && !q.judge.some(c => c.name === "shandian")) {
+      q.judge.push(lightningCard);
+      log(state, `【闪电】移动到了${playerLabel(q)}的判定区`, "play");
+      bump(state);
+      return;
+    }
+  }
+  addToDiscard(state, [lightningCard]);
+  log(state, `场上所有角色判定区均已有闪电，【闪电】进入弃牌堆`, "system");
+}

@@ -1,0 +1,506 @@
+import type { Card, GameCommand } from "../shared/types";
+import { CARD_INFO, cardLabel } from "./data/cards";
+import { GENERALS } from "./data/generals";
+import { makeDamageStep, pushNext } from "./flow";
+import {
+  addToDiscard,
+  alivePlayers,
+  bump,
+  checkVictory,
+  drawCards,
+  isShownGeneralSkill,
+  log,
+  nextAliveSeat,
+  playerLabel,
+  publicFactionOf,
+  takeCardsFromPlayer,
+} from "./helpers";
+import { validateActiveSkill, validatePlayCard, validateRecast } from "./query";
+import { revealGeneral } from "./reveal";
+import {
+  beginShaTarget,
+  beginWuxieForTrick,
+  checkShaArmorAndShan,
+  openWugu,
+  runDuelNext,
+  runStartDuel,
+  runTrickEffect,
+  runWuxieLoop,
+  shaDodgedByShan,
+  shaHitNow,
+  startCardUse,
+} from "./cardsFlow";
+import { applyDamageNumbers, runAfterDamage, runDamageStep, runDeath, runDying } from "./damageFlow";
+import { runJudgeApply, runJudgeEffect } from "./judge";
+import { runSkillFollowup } from "./followups";
+import { answerPrompt } from "./prompts";
+import {
+  enterPlayStep,
+  runAfterTurn,
+  runPhaseDiscard,
+  runPhaseDraw,
+  runPhaseEnd,
+  runPhaseJudge,
+  runPhasePlay,
+  runPhasePrepare,
+  runStartTurn,
+} from "./phaseFlow";
+import { executeActiveSkill } from "./skillsActive";
+import { shuffle } from "./prng";
+import type { EngineState, PlayerState, QueueStep, ShaContext, WuxieContext } from "./types";
+
+export interface PlayerInitInfo {
+  name: string;
+  isBot: boolean;
+}
+
+// 创建游戏：发将候选（保证每人至少一对同势力可组），进入选将阶段
+export function createGame(
+  playerInfos: PlayerInitInfo[],
+  opts?: { seed?: number; characterPoolIds?: string[]; initShowDraw?: "mark" | "draw2"; playerNames?: string[] }
+): EngineState {
+  const n = playerInfos.length;
+  const seed = opts?.seed ?? ((Date.now() ^ Math.floor(Math.random() * 0xffffffff)) >>> 0);
+  const pool = (opts?.characterPoolIds ?? Object.keys(GENERALS)).slice();
+  const rngHolder = { rngState: seed || 1 };
+  let poolShuffled = shuffle(rngHolder, pool);
+
+  // 为每人发放 5 张候选武将，保证至少有一对同势力且全场不重复
+  const candidates: Record<number, string[]> = {};
+  // 按势力分组剩余候选
+  for (let pIdx = 0; pIdx < n; pIdx++) {
+    // 统计当前各势力剩余可用数，优先挑剩余充足的势力配对
+    const remainingByFaction: Record<string, string[]> = { wei: [], shu: [], wu: [], qun: [], jin: [] };
+    for (const id of poolShuffled) {
+      const g = GENERALS[id];
+      if (!g) continue;
+      (remainingByFaction[g.faction] || (remainingByFaction[g.faction] = [])).push(id);
+    }
+    const sortedFactions = Object.entries(remainingByFaction)
+      .filter(([f]) => f !== "jin") // V1 无晋将
+      .sort((a, b) => b[1].length - a[1].length);
+    // 若最大势力不足 2（极端牌库太小），取任意可用
+    let pickedIds: string[] = [];
+    const pairFaction = sortedFactions.find(([, arr]) => arr.length >= 2)?.[0];
+    if (pairFaction) {
+      const pairCards = remainingByFaction[pairFaction].slice(0, 2);
+      pickedIds.push(...pairCards);
+      poolShuffled = poolShuffled.filter(id => !pairCards.includes(id));
+    }
+    const others: string[] = [];
+    for (let i = 0; i < poolShuffled.length && others.length + pickedIds.length < 5; i++) {
+      others.push(poolShuffled[i]);
+    }
+    for (const id of others) poolShuffled = poolShuffled.filter(x => x !== id);
+    const hand = shuffle(rngHolder, [...pickedIds, ...others]);
+    candidates[pIdx] = hand.slice(0, 5);
+  }
+
+  const players: PlayerState[] = playerInfos.map((info, idx) => ({
+    seat: idx,
+    name: info.name,
+    isBot: info.isBot,
+    connected: true,
+    autoPlay: false,
+    alive: true,
+    mainId: null,
+    viceId: null,
+    shownMain: false,
+    shownVice: false,
+    singleHp: false,
+    yinyangGranted: false,
+    zhulianGranted: false,
+    hp: 4,
+    maxHp: 4,
+    hand: [],
+    equip: {},
+    judge: [],
+    overflow: [],
+    chained: false,
+    marks: { xianqu: 0, zhulian: 0, yinyang: 0, yexinjia: 0 },
+    limitedUsed: [],
+    lostSkills: [],
+    peeks: [],
+    shaUsed: 0,
+    jiuUsedThisTurn: 0,
+    jiuBuffNextSha: false,
+    colorsPlayedInPlay: [],
+    skillUseCounts: {},
+    flags: {},
+    qiangxiTargets: [],
+    rendeGivenTo: [],
+    rendeGivenTotal: 0,
+    rendeBonusUsed: false,
+  }));
+
+  const deck = shuffle(rngHolder, makeFreshDeck());
+  const state: EngineState = {
+    rngState: rngHolder.rngState,
+    config: {
+      playerCount: n,
+      initShowDraw: opts?.initShowDraw ?? "mark",
+      characterPoolIds: pool,
+    },
+    phase: "choose",
+    players,
+    candidates,
+    chooseSubmitted: [],
+    generalPool: poolShuffled,
+    deck,
+    discard: [],
+    currentTurn: 0,
+    turnNumber: 0,
+    turnStep: null,
+    firstShownDone: false,
+    aozhan: false,
+    queue: [],
+    excludedTrickTargets: [],
+    pending: null,
+    winner: null,
+    logs: [],
+    nextLogSeq: 1,
+    nextPeekSeq: 1,
+    version: 1,
+  };
+  log(state, `国战开局！共${n}名玩家，双将暗置模式（每人5名候选选2名同势力武将）。`, "system");
+  return state;
+}
+
+import { buildClassicDeck } from "./data/cards";
+function makeFreshDeck(): Card[] {
+  return buildClassicDeck();
+}
+
+// 选将完成后初始化双将、体力、发4张手牌并决定先手
+function finalizeGeneralsAndStart(state: EngineState): void {
+  for (const p of state.players) {
+    // 由外部提交时已写入 mainId / viceId
+    const h1 = p.mainId ? GENERALS[p.mainId].hp : 4;
+    const h2 = p.viceId ? GENERALS[p.viceId].hp : 4;
+    p.maxHp = Math.floor((h1 + h2) / 2);
+    p.hp = p.maxHp;
+    p.singleHp = (h1 + h2) % 2 === 1;
+  }
+  // 随机起始先手
+  const startIdx = Math.floor((state.rngState % 100000) / 100000 * state.players.length);
+  state.rngState = (state.rngState + 7919) >>> 0;
+  const firstSeat = Math.min(state.players.length - 1, Math.max(0, startIdx));
+  for (const p of state.players) drawCards(state, p, 4);
+  state.phase = "playing";
+  log(state, `双将选定，每人初始摸4张手牌。先手为 ${playerLabel(state.players[firstSeat])}！（提示：暗置武将技能不生效，到自己的出牌阶段可先点【明置】亮将，首亮还有奖励！）`, "system");
+  pushNext(state, { type: "start_turn", seat: firstSeat });
+  advance(state);
+}
+
+// 主循环：执行队列步骤直到遇到需要玩家输入的 pending、自由出牌阶段、或游戏结束
+export function advance(state: EngineState, maxSteps = 20000): void {
+  let count = 0;
+  for (;;) {
+    while (state.phase !== "over" && !state.pending && state.queue.length > 0) {
+      const step = state.queue.shift()!;
+      runStep(state, step);
+      count++;
+      if (count > maxSteps) {
+        throw new Error(`Engine step budget exceeded (${maxSteps}); possible loop. phase=${state.phase} turn=${state.turnNumber} step=${JSON.stringify(step)}`);
+      }
+    }
+    // 自愈保护：若当前回合玩家在出牌/结算中途阵亡（如苦肉/强袭失血或反伤致死），队列清空后不能停在死人的回合
+    if (state.phase === "playing" && !state.pending && state.queue.length === 0) {
+      const curPlayer = state.players[state.currentTurn];
+      if (!curPlayer || !curPlayer.alive || !state.turnStep) {
+        if (curPlayer && !curPlayer.alive) {
+          curPlayer.lastAction = "回合中阵亡";
+          log(state, `${playerLabel(curPlayer)}在回合中阵亡，回合结束，移交给下一位存活玩家`, "system");
+        }
+        pushNext(state, { type: "after_turn", seat: state.currentTurn });
+        continue; // 继续推进下一位玩家回合
+      }
+    }
+    break;
+  }
+  checkVictory(state);
+  bump(state);
+}
+
+function runStep(state: EngineState, step: QueueStep): void {
+  switch (step.type) {
+    case "start_turn":
+      runStartTurn(state, step.seat);
+      return;
+    case "phase_prepare":
+      runPhasePrepare(state, step.seat);
+      return;
+    case "phase_judge":
+      runPhaseJudge(state, step.seat);
+      return;
+    case "delayed_judge": {
+      const p = state.players[step.seat];
+      if (!p || !p.alive || p.flags.skipJudgePhase) return;
+      if (!p.judge.some(c => c.uid === step.cardUid)) return;
+      const ctx: WuxieContext = {
+        trickName: step.trickName,
+        targetSeat: p.seat,
+        sourceSeat: p.seat,
+        cardUids: [step.cardUid],
+        virtual: false,
+        isDelayJudge: true,
+        multiTarget: false,
+        negations: 0,
+        passesInRow: 0,
+        cursorSeat: p.seat,
+        wuxieFactionChoice: false,
+      };
+      pushNext(state, { type: "wuxie_loop", ctx });
+      return;
+    }
+    case "phase_draw":
+      runPhaseDraw(state, step.seat);
+      return;
+    case "phase_play":
+      runPhasePlay(state, step.seat);
+      return;
+    case "phase_discard":
+      runPhaseDiscard(state, step.seat);
+      return;
+    case "phase_end":
+      runPhaseEnd(state, step.seat);
+      return;
+    case "after_turn":
+      runAfterTurn(state, step.seat);
+      return;
+    case "next_turn": {
+      if (checkVictory(state)) return;
+      const nxt = nextAliveSeat(state, state.currentTurn);
+      runStartTurn(state, nxt);
+      return;
+    }
+    case "virtual_sha": {
+      const ctx = buildShaSafeContext(state, step.sourceSeat, step.targetSeat, step.nature, step.damageBonus ?? 0);
+      pushNext(state, { type: "sha_effect", ctx });
+      return;
+    }
+    case "execute_card": {
+      startCardUse(state, step.sourceSeat, step.cardName, step.cardUids, step.targetSeats, step.nature ?? "normal", step.virtual, step.skillId);
+      return;
+    }
+    case "trick_target":
+      beginWuxieForTrick(state, step);
+      return;
+    case "trick_effect":
+      runTrickEffect(state, step);
+      return;
+    case "wuxie_loop":
+      runWuxieLoop(state, step.ctx);
+      return;
+    case "after_wuxie_for_trick":
+      return;
+    case "sha_effect":
+      beginShaTarget(state, step.ctx);
+      return;
+    case "sha_after_response": {
+      const ctx: ShaContext = step.ctx;
+      if (ctx.shanCount >= ctx.needShan) shaDodgedByShan(state, ctx);
+      else shaHitNow(state, ctx);
+      return;
+    }
+    case "wugu_open":
+      openWugu(state, step.sourceSeat);
+      return;
+    case "start_duel":
+      runStartDuel(state, step.sourceSeat, step.targetSeat, step.cardUids, step.virtual);
+      return;
+    case "duel_next":
+      runDuelNext(state, step);
+      return;
+    case "damage":
+      runDamageStep(state, step.ev);
+      return;
+    case "dying":
+      runDying(state, step.ev);
+      return;
+    case "death":
+      runDeath(state, step.ev);
+      return;
+    case "after_damage":
+      runAfterDamage(state, step.ev);
+      return;
+    case "guanxing_apply":
+      return;
+    case "check_victory":
+      checkVictory(state);
+      return;
+    case "skill_followup":
+      runSkillFollowup(state, step.action, step.ctx);
+      return;
+    case "judge_effect":
+      runJudgeEffect(state, step.purpose, step.seat, step.sourceSeat, step.extra);
+      return;
+    case "judge_apply":
+      runJudgeApply(state, step.purpose, step.seat, step.sourceSeat ?? null, step.extra, step.judgeCard);
+      return;
+    default:
+      log(state, "内部：忽略未知队列步骤", "system");
+  }
+}
+
+import { buildShaContext } from "./cardsFlow";
+function buildShaSafeContext(state: EngineState, sourceSeat: number, targetSeat: number, nature: any, bonus: number): ShaContext {
+  return buildShaContext(state, sourceSeat, targetSeat, [], nature, true, bonus, "spade");
+}
+
+// 外部玩家指令入口（返回 ok / reason；内部自动 advance 推进队列）
+export function dispatch(state: EngineState, playerId: number, cmd: GameCommand): { ok: boolean; reason?: string } {
+  if (state.phase === "over") return { ok: false, reason: "对局已经结束" };
+
+  if (state.phase === "choose") {
+    if (cmd.kind !== "choose_generals") return { ok: false, reason: "选将阶段请先选择两名同势力武将" };
+    const p = state.players[playerId];
+    if (!p || !p.alive) return { ok: false, reason: "玩家不存在" };
+    if (state.chooseSubmitted.includes(playerId)) return { ok: false, reason: "你已经完成选将" };
+    const cands = state.candidates[playerId] ?? [];
+    if (!cands.includes(cmd.mainId) || !cands.includes(cmd.viceId) || cmd.mainId === cmd.viceId) {
+      return { ok: false, reason: "所选武将不在你的候选列表中" };
+    }
+    const g1 = GENERALS[cmd.mainId];
+    const g2 = GENERALS[cmd.viceId];
+    if (!g1 || !g2 || g1.faction !== g2.faction) return { ok: false, reason: "国战双将必须为同一势力" };
+
+    p.mainId = cmd.mainId;
+    p.viceId = cmd.viceId;
+    state.chooseSubmitted.push(playerId);
+    log(state, `${playerLabel(p)}已完成选将`, "system");
+    bump(state);
+
+    if (state.chooseSubmitted.length >= state.players.length) {
+      finalizeGeneralsAndStart(state);
+    }
+    return { ok: true };
+  }
+
+  // playing 阶段：若存在 pending，只允许对应玩家响应（或者 pass）
+  if (state.pending) {
+    if (cmd.kind === "pass" || cmd.kind === "answer") {
+      const res = answerPrompt(state, playerId, cmd as any);
+      if (res.ok) advance(state);
+      return res;
+    }
+    return { ok: false, reason: "当前有必须处理的响应提示，请先作答" };
+  }
+
+  // 无 pending 的主动出牌/技能阶段
+  if (cmd.kind === "pass" || cmd.kind === "answer") {
+    return { ok: false, reason: "当前没有需要你响应的提示" };
+  }
+  const p = state.players[playerId];
+  if (!p || !p.alive) return { ok: false, reason: "你已阵亡，无法操作" };
+
+  switch (cmd.kind) {
+    case "choose_generals":
+      return { ok: false, reason: "选将已结束" };
+
+    case "show_general": {
+      if (state.turnStep !== "play" || state.currentTurn !== playerId) {
+        return { ok: false, reason: "主动明置武将需在自己的出牌阶段进行（回合外可通过技能或结算明置）" };
+      }
+      const ok = revealGeneral(state, playerId, cmd.slot);
+      if (!ok) return { ok: false, reason: "该位置武将不存在或已经明置" };
+      advance(state);
+      return { ok: true };
+    }
+
+    case "play_card": {
+      const v = validatePlayCard(state, playerId, cmd.cardUids, cmd.cardName, cmd.targetSeats, cmd.skillId, cmd.option);
+      if (!v.ok) return { ok: false, reason: v.reason };
+      // 记录出牌颜色（用于克己判断）
+      recordCardsColorsBeforeRemove(state, p, cmd.cardUids);
+      startCardUse(state, playerId, cmd.cardName, cmd.cardUids, cmd.targetSeats, v.nature ?? "normal", v.virtual, v.skillId, cmd.option);
+      advance(state);
+      return { ok: true };
+    }
+
+    case "recast_card": {
+      const v = validateRecast(state, playerId, cmd.cardUids, cmd.cardName);
+      if (!v.ok) return { ok: false, reason: v.reason };
+      const removed = takeCardsFromPlayer(state, p, cmd.cardUids);
+      addToDiscard(state, removed);
+      drawCards(state, p, removed.length);
+      log(state, `${playerLabel(p)}重铸了${removed.length}张牌，摸了${removed.length}张牌`, "play");
+      advance(state);
+      return { ok: true };
+    }
+
+    case "activate_skill": {
+      const res = executeActiveSkill(state, playerId, cmd.skillId, cmd.cardUids ?? [], cmd.targetSeats ?? [], cmd.option);
+      if (res.ok) advance(state);
+      return res;
+    }
+
+    case "use_mark": {
+      if (state.turnStep !== "play" || state.currentTurn !== playerId) {
+        return { ok: false, reason: "只能在出牌阶段使用标记" };
+      }
+      // 野心家标记可替代任一标记（优先消耗原装标记）
+      const useMarkKey = cmd.mark === "xianqu" ? "xianqu" : cmd.mark === "zhulian" ? "zhulian" : "yinyang";
+      if (p.marks[useMarkKey] <= 0 && p.marks.yexinjia <= 0) return { ok: false, reason: `没有可用的该标记` };
+      if (p.marks[useMarkKey] > 0) p.marks[useMarkKey] -= 1;
+      else p.marks.yexinjia -= 1;
+
+      if (cmd.mark === "xianqu") {
+        // 先驱：手牌摸至4张并观看一名其他角色的一张暗将
+        const need = Math.max(0, 4 - p.hand.length);
+        if (need > 0) drawCards(state, p, need);
+        log(state, `${playerLabel(p)}使用【先驱】标记，将手牌摸至${p.hand.length}张`, "skill");
+        if (cmd.targetSeat !== undefined) {
+          const t = state.players[cmd.targetSeat];
+          if (t && t !== p && (!t.shownMain || !t.shownVice)) {
+            const slot = cmd.generalSlot ?? (!t.shownMain ? 0 : 1);
+            const gid = slot === 0 ? t.mainId : t.viceId;
+            if (gid && !(slot === 0 ? t.shownMain : t.shownVice)) {
+              const g = GENERALS[gid];
+              addPeekNoteSafe(state, p.seat, `先驱偷看 · ${t.name}的${slot === 0 ? "主将" : "副将"}`, [g]);
+              log(state, `${playerLabel(p)}偷看了${playerLabel(t)}的一张暗置武将牌（结果仅自己可见，见密报）`, "skill");
+            }
+          }
+        }
+      } else if (cmd.mark === "zhulian") {
+        drawCards(state, p, 2);
+        log(state, `${playerLabel(p)}使用【珠联璧合】标记，摸了2张牌`, "skill");
+      } else if (cmd.mark === "yinyang") {
+        drawCards(state, p, 1);
+        log(state, `${playerLabel(p)}使用【阴阳鱼】标记，摸了1张牌`, "skill");
+      }
+      bump(state);
+      advance(state);
+      return { ok: true };
+    }
+
+    case "end_play": {
+      if (state.turnStep !== "play" || state.currentTurn !== playerId) return { ok: false, reason: "当前不是你的出牌阶段" };
+      p.lastAction = "结束出牌";
+      pushNext(state, { type: "phase_discard", seat: playerId });
+      advance(state);
+      return { ok: true };
+    }
+    default:
+      return { ok: false, reason: "不支持的指令" };
+  }
+}
+
+import { addPeekNote } from "./helpers";
+function addPeekNoteSafe(state: EngineState, seat: number, title: string, gs: any[]): void {
+  addPeekNote(state, seat, title, {
+    generals: gs.map(g => ({ id: g.id, name: g.name, faction: g.faction, hp: g.hp, skills: g.skills })),
+  });
+}
+
+
+
+export function recordCardsColorsBeforeRemove(state: EngineState, p: PlayerState, cardUids: string[]): void {
+  for (const uid of cardUids) {
+    const c = p.hand.find(x => x.uid === uid) || (Object.values(p.equip).filter(Boolean) as Card[]).find(x => x.uid === uid);
+    if (c) {
+      const col = c.suit === "heart" || c.suit === "diamond" ? "red" : "black";
+      if (!p.colorsPlayedInPlay.includes(col)) p.colorsPlayedInPlay.push(col);
+    }
+  }
+}

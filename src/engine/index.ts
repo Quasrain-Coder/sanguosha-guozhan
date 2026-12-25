@@ -1,0 +1,117 @@
+import type { GameCommand } from "../shared/types";
+import { createGame, dispatch, advance } from "./runner";
+import { botChooseGenerals, botPlayStep, botAnswer } from "./ai";
+import { projectGameForPlayer } from "./projection";
+import type { EngineState } from "./types";
+
+export { createGame, dispatch, advance, projectGameForPlayer, botChooseGenerals, botPlayStep, botAnswer };
+export * from "./data/cards";
+export * from "./data/generals";
+export type { EngineState } from "./types";
+
+// 超时或托管自动作答：优先 botAnswer；若意外不合法，使用投影 hints 做确定性兜底，绝不卡死
+export function autoAnswerForSeat(state: EngineState, seat: number): { ok: boolean; usedFallback: boolean; reason?: string } {
+  if (!state.pending || state.pending.playerId !== seat) return { ok: false, usedFallback: false };
+  const primary = botAnswer(state, seat);
+  const r1 = dispatch(state, seat, primary);
+  if (r1.ok) return { ok: true, usedFallback: false };
+  const primaryReason = `primary rejected (${JSON.stringify(primary).slice(0, 160)}): ${r1.reason}`;
+
+  // 兜底方案链
+  const view = projectGameForPlayer(state, seat);
+  const hints = view.pending?.hints;
+  const candidates: GameCommand[] = [];
+  if (view.pending?.canPass) candidates.push({ kind: "pass" });
+  if (hints) {
+    if (hints.cardChoices && hints.cardChoices.length > 0) {
+      for (const c of hints.cardChoices.slice(0, 3)) candidates.push({ kind: "answer", option: c.uid });
+    }
+    if (hints.choices && hints.choices.length > 0) {
+      candidates.push({ kind: "answer", option: hints.choices[0].value });
+    }
+    if (hints.allowedCardUids && hints.minCards) {
+      candidates.push({ kind: "answer", cardUids: hints.allowedCardUids.slice(0, hints.minCards) });
+    }
+    if (hints.allowedTargetSeats && hints.minTargets) {
+      candidates.push({ kind: "answer", targetSeats: hints.allowedTargetSeats.slice(0, hints.minTargets) });
+    }
+    if (hints.assignCards && hints.assignCards.length > 0) {
+      candidates.push({ kind: "answer", cardUids: [hints.assignCards[0].uid] });
+    }
+    if (hints.combos && hints.combos.length > 0) {
+      candidates.push({ kind: "answer", cardUids: hints.combos[0] });
+    }
+  }
+  // 保证 order 类提示（观星）与 card_pick 有兜底
+  candidates.push({ kind: "pass" });
+
+  for (const c of candidates) {
+    const r = dispatch(state, seat, c);
+    if (r.ok) return { ok: true, usedFallback: true, reason: primaryReason };
+  }
+  // 最后手段：强制清掉异常提示防止整桌卡死（记录日志，仅极端 bug 才走到）
+  const tag = state.pending.tag;
+  const diagData = JSON.stringify(state.pending.data).slice(0, 300);
+  state.pending = null;
+  advance(state);
+  return { ok: true, usedFallback: true, reason: `LAST_RESORT tag=${tag} data=${diagData} | ${primaryReason}` };
+}
+
+// 对一个座位执行一次自动决策（若该座位当前正被等待决策且由 AI 控制时调用）
+export function autoStepForSeat(state: EngineState, seat: number): { acted: boolean; usedFallback?: boolean; reason?: string } {
+  if (state.phase === "over") return { acted: false };
+  const p = state.players[seat];
+  if (!p) return { acted: false };
+
+  if (state.phase === "choose") {
+    if (!state.chooseSubmitted.includes(seat)) {
+      const cmd = botChooseGenerals(state, seat);
+      const r = dispatch(state, seat, cmd);
+      return { acted: r.ok };
+    }
+    return { acted: false };
+  }
+
+  if (state.pending) {
+    if (state.pending.playerId !== seat) return { acted: false };
+    const res = autoAnswerForSeat(state, seat);
+    return { acted: res.ok, usedFallback: res.usedFallback, reason: res.reason };
+  }
+
+  if (state.turnStep === "play" && state.currentTurn === seat) {
+    const cmd = botPlayStep(state, seat);
+    if (cmd) {
+      const r = dispatch(state, seat, cmd);
+      if (r.ok) return { acted: true };
+      // AI 主动动作意外被拒时直接结束出牌，绝不让回合卡死
+      dispatch(state, seat, { kind: "end_play" });
+      return { acted: true, usedFallback: true, reason: `play_card rejected (${JSON.stringify(cmd).slice(0, 160)}): ${r.reason}` };
+    }
+    const r = dispatch(state, seat, { kind: "end_play" });
+    return { acted: r.ok };
+  }
+
+  return { acted: false };
+}
+
+// 服务端/模拟用：判断当前是否有某个座位应该立即执行自动动作
+export function findAutoSeat(state: EngineState): number | null {
+  if (state.phase === "over") return null;
+  if (state.phase === "choose") {
+    for (const p of state.players) {
+      if ((p.isBot || p.autoPlay) && !state.chooseSubmitted.includes(p.seat)) return p.seat;
+    }
+    return null;
+  }
+  if (state.pending) {
+    const s = state.pending.playerId;
+    const p = state.players[s];
+    if (p && (p.isBot || p.autoPlay)) return s;
+    return null;
+  }
+  if (state.turnStep === "play") {
+    const p = state.players[state.currentTurn];
+    if (p && (p.isBot || p.autoPlay)) return p.seat;
+  }
+  return null;
+}

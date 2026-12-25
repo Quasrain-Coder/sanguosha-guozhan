@@ -1,0 +1,912 @@
+import type { Card, CardName, GameCommand, PublicFaction } from "../shared/types";
+import { CARD_INFO } from "./data/cards";
+import { GENERALS, SKILL_DEFS } from "./data/generals";
+import {
+  alivePlayers,
+  attackRangeOf,
+  cardColor,
+  cardSuitFor,
+  distanceBetween,
+  handLimitOf,
+  isShownGeneralSkill,
+  publicFactionOf,
+  shaQuotaOf,
+  trueFactionOf,
+} from "./helpers";
+import {
+  canPlayerShaOther,
+  canRepresentCard,
+  getResponseAllowedUids,
+  validateActiveSkill,
+  validatePlayCard,
+} from "./query";
+import { getShaResponseCombos } from "./cardsFlow";
+import { pickAutoDiscardUids } from "./prompts";
+import { nextRandom } from "./prng";
+import type { EngineState, PlayerState, ShaContext } from "./types";
+
+export function botChooseGenerals(state: EngineState, seat: number): GameCommand {
+  const cands = state.candidates[seat] || [];
+  const scoreOf = (id: string) => {
+    const g = GENERALS[id];
+    return g.hp * 3 + g.skills.length * 2 + (g.faction === "wei" ? 0 : 0);
+  };
+  // 按势力分组找最优同势力对
+  const byFaction = new Map<string, string[]>();
+  for (const id of cands) {
+    const g = GENERALS[id];
+    if (!g) continue;
+    const list = byFaction.get(g.faction) || [];
+    list.push(id);
+    byFaction.set(g.faction, list);
+  }
+  let bestPair: [string, string] | null = null;
+  let bestScore = -999;
+  for (const list of byFaction.values()) {
+    if (list.length < 2) continue;
+    const sorted = list.slice().sort((a, b) => scoreOf(b) - scoreOf(a));
+    const sc = scoreOf(sorted[0]) + scoreOf(sorted[1]) + list.length * 1.5;
+    if (sc > bestScore) {
+      bestScore = sc;
+      bestPair = [sorted[0], sorted[1]];
+    }
+  }
+  if (!bestPair) {
+    return { kind: "choose_generals", mainId: cands[0], viceId: cands[1] ?? cands[0] };
+  }
+  // 主将选分数高/体力高者
+  const [a, b] = bestPair;
+  const mainId = scoreOf(a) >= scoreOf(b) ? a : b;
+  const viceId = mainId === a ? b : a;
+  return { kind: "choose_generals", mainId, viceId };
+}
+
+function myPublicFaction(state: EngineState, p: PlayerState): PublicFaction {
+  return publicFactionOf(state, p);
+}
+
+function isFriendTo(state: EngineState, me: PlayerState, other: PlayerState): boolean {
+  const mf = myPublicFaction(state, me);
+  const of = publicFactionOf(state, other);
+  if (mf === "unknown" || of === "unknown") return false;
+  return mf === of;
+}
+
+function isEnemyTo(state: EngineState, me: PlayerState, other: PlayerState): boolean {
+  if (other.seat === me.seat) return false;
+  const mf = myPublicFaction(state, me);
+  const of = publicFactionOf(state, other);
+  if (of !== "unknown" && mf !== "unknown") return of !== mf;
+  // 若一方暗置，另一方已明置：未知按低优先试探（不是铁敌）
+  return false;
+}
+
+function cardKeepValue(c: Card): number {
+  switch (c.name) {
+    case "tao": return 10;
+    case "wuxie": return 9;
+    case "jiu": return 7;
+    case "sha": return 6;
+    case "shan": return 6;
+    case "wuzhong": return 7;
+    case "juedou": return 6;
+    default: {
+      const cat = CARD_INFO[c.name].category;
+      if (cat === "equip") return 4;
+      return 5;
+    }
+  }
+}
+
+function pickLeastValuableUids(p: PlayerState, count: number, allowed: string[]): string[] {
+  const list = allowed
+    .map(uid => ({ uid, card: p.hand.find(c => c.uid === uid) || (Object.values(p.equip).filter(Boolean) as Card[]).find(c => c.uid === uid) }))
+    .filter(x => x.card)
+    .sort((a, b) => cardKeepValue(a.card!) - cardKeepValue(b.card!))
+    .map(x => x.uid);
+  return list.slice(0, count);
+}
+
+function targetPriority(state: EngineState, me: PlayerState, target: PlayerState): number {
+  if (!target.alive || target.seat === me.seat) return -9999;
+  if (isFriendTo(state, me, target)) return -500;
+  let score = 0;
+  if (isEnemyTo(state, me, target)) score += 40;
+  else score += 6; // 暗将/未知势力中低优先，减少盲杀队友
+  score += (6 - Math.min(6, target.hp)) * 4;
+  if (target.hp <= 1) score += 18;
+  score += Math.max(0, 3 - target.hand.length) * 2;
+  return score;
+}
+
+// ---------------- 提示作答 ----------------
+export function botAnswer(state: EngineState, playerId: number): GameCommand {
+  const pending = state.pending;
+  if (!pending) return { kind: "pass" };
+  const inner = botAnswerInner(state, playerId);
+  if (inner.kind === "pass" && !pending.canPass) {
+    return guaranteedAnswerForPending(state, playerId);
+  }
+  return inner;
+}
+
+function botAnswerInner(state: EngineState, playerId: number): GameCommand {
+  const pending = state.pending;
+  const me = state.players[playerId];
+  if (!pending || !me) return { kind: "pass" };
+  const d = pending.data;
+
+  switch (pending.tag) {
+    case "wuxie": {
+      const ctx = d.ctx;
+      const uids: string[] = getResponseAllowedUids(state, playerId, "wuxie");
+      if (uids.length === 0) return { kind: "pass" };
+      const target = state.players[ctx.targetSeat];
+      const hurtfulTricks: CardName[] = ["nanman", "wanjian", "juedou", "huogong", "guohe", "shunshou", "jiedao"];
+      const goodTricks: CardName[] = ["wuzhong", "taoyuan", "yiyi", "yuanjiao"];
+      const isBadForTarget = hurtfulTricks.includes(ctx.trickName) || (ctx.trickName === "lebu") || (ctx.trickName === "bingliang");
+      const currentlyNegated = ctx.negations % 2 === 1;
+      let want = false;
+      const targetIsMeOrFriend = ctx.targetSeat === playerId || (target && isFriendTo(state, me, target));
+      const targetIsEnemy = target && isEnemyTo(state, me, target);
+
+      if (!currentlyNegated) {
+        if (targetIsMeOrFriend && (isBadForTarget || ctx.trickName === "nanman" || ctx.trickName === "wanjian")) {
+          // 对单体有害锦囊保护；群体锦囊别人已经无懈时不需要再补
+          want = true;
+        } else if (targetIsMeOrFriend && goodTricks.includes(ctx.trickName)) {
+          want = false;
+        }
+      } else {
+        // 当前被无懈，如果这是我想让其生效的（友方好锦囊 或 对敌人的伤害锦囊）则反无懈
+        const wantEffectForUs =
+          (targetIsMeOrFriend && goodTricks.includes(ctx.trickName)) ||
+          (targetIsEnemy && isBadForTarget && ctx.sourceSeat === playerId);
+        if (wantEffectForUs && nextRandom(state) < 0.7) want = true;
+      }
+      // 不因多打无懈把一张反无懈连锁越滚越大（对手牌无懈很珍贵：手牌多于1张才反无懈）
+      if (want) {
+        const card = me.hand.find(c => c.uid === uids[0]);
+        let option: string | undefined;
+        if (card?.guo && ctx.multiTarget && targetIsMeOrFriend) option = "faction";
+        return option ? { kind: "answer", cardUids: [uids[0]], option } : { kind: "answer", cardUids: [uids[0]] };
+      }
+      return { kind: "pass" };
+    }
+
+    case "sha_response": {
+      const allowed: string[] = getResponseAllowedUids(state, playerId, "shan");
+      const canBagua = !!d.canBagua;
+      if (allowed.length > 0) {
+        // 优先用实体闪（把转化牌留着做其他用）
+        const shanFirst = allowed.find(u => me.hand.find(c => c.uid === u)?.name === "shan") || allowed[0];
+        return { kind: "answer", cardUids: [shanFirst] };
+      }
+      if (canBagua) return { kind: "answer", option: "bagua" };
+      return { kind: "pass" };
+    }
+
+    case "aoe_response": {
+      if (d.mode === "jiedao") {
+        const combos = getShaResponseCombos(state, playerId, 1);
+        const vSeat = d.targetSeat;
+        const v = state.players[vSeat];
+        // 如果要求杀的人是友方就不借刀（宁可交武器）
+        if (v && isFriendTo(state, me, v)) return { kind: "pass" };
+        if (combos.length > 0) return { kind: "answer", cardUids: combos[0].uids };
+        return { kind: "pass" };
+      }
+      const needed = d.needed === "sha" ? "sha" : "shan";
+      const combos = getShaResponseCombos(state, playerId, 1).map(c => c.uids);
+      if (needed === "shan") {
+        const uids = getResponseAllowedUids(state, playerId, "shan");
+        if (uids.length > 0) {
+          const best = uids.find(u => me.hand.find(c => c.uid === u)?.name === "shan") || uids[0];
+          return { kind: "answer", cardUids: [best] };
+        }
+        return { kind: "pass" };
+      }
+      if (combos.length > 0) return { kind: "answer", cardUids: combos[0] };
+      return { kind: "pass" };
+    }
+
+    case "duel_response": {
+      const combos: string[][] = d.combos || [];
+      if (combos.length === 0) return { kind: "pass" };
+      // 对方太强且我牌少时偶尔认输保留杀防南蛮：若 combos 不多且有桃? 简单有杀就出
+      return { kind: "answer", cardUids: combos[0] };
+    }
+
+    case "dying_save": {
+      const dyingSeat: number = d.dyingSeat;
+      const dyingP = state.players[dyingSeat];
+      const isMeOrFriend = dyingSeat === playerId || (dyingP && isFriendTo(state, me, dyingP));
+      const unknownDying = dyingP && publicFactionOf(state, dyingP) === "unknown";
+      // 濒死暗将大概率可救（国战救暗将搏队友很常见）
+      if (isMeOrFriend || unknownDying) {
+        if (dyingSeat === playerId && isShownGeneralSkill(state, me, "niepan") && !me.limitedUsed.includes("niepan")) {
+          return { kind: "answer", option: "niepan" };
+        }
+        const taoUids = getResponseAllowedUids(state, playerId, "tao", { dyingSeat });
+        // 优先用普通桃而非急救红牌
+        const pureTao = taoUids.find(u => me.hand.find(c => c.uid === u)?.name === "tao");
+        if (pureTao) return { kind: "answer", cardUids: [pureTao] };
+        if (me.seat === dyingSeat) {
+          const jiu = me.hand.find(c => c.name === "jiu");
+          if (jiu) return { kind: "answer", cardUids: [jiu.uid] };
+        }
+        if (taoUids.length > 0 && (isMeOrFriend || nextRandom(state) < 0.6)) return { kind: "answer", cardUids: [taoUids[0]] };
+        if (me.marks.zhulian > 0 || me.marks.yexinjia > 0) return { kind: "answer", option: "mark_zhulian" };
+      }
+      return { kind: "pass" };
+    }
+
+    case "discard_phase":
+    case "yiyi_discard": {
+      const uids = pickLeastValuableUids(me, d.count, d.allowedCardUids);
+      return { kind: "answer", cardUids: uids };
+    }
+
+    case "guanxing": {
+      // 保持顺序（简单稳定），把明牌中第一张是杀/桃留顶即可
+      const cards: Card[] = d.cards;
+      return { kind: "answer", order: cards.map(c => c.uid) };
+    }
+
+    case "tuxi": {
+      const allowed: number[] = d.allowedTargetSeats;
+      const ranked = allowed
+        .map(s => state.players[s])
+        .sort((a, b) => targetPriority(state, me, b) - targetPriority(state, me, a))
+        .map(p => p.seat);
+      return { kind: "answer", targetSeats: ranked.slice(0, Math.min(2, ranked.length)) };
+    }
+
+    case "card_pick": {
+      const pool: Card[] = d.pool;
+      const sorted = pool.slice().sort((a, b) => cardKeepValue(b) - cardKeepValue(a));
+      return { kind: "answer", cardUids: [sorted[0].uid] };
+    }
+
+    case "confirm":
+      return botConfirm(state, me, d.action, d.ctx);
+
+    case "choice":
+      return botChoice(state, me, d.action, d.options || [], d.ctx, pending.canPass);
+
+    case "choose_cards": {
+      const action = d.action;
+      if (action === "judge_replace") return botJudgeReplace(state, me, d.allowedCardUids || [], d.ctx);
+      const minC = d.minCards ?? 1;
+      const allowed: string[] = d.allowedCardUids || [];
+      const uids = pickLeastValuableUids(me, minC, allowed);
+      if (uids.length < minC) return { kind: "pass" };
+      if (action === "huogong_burn_pay") {
+        const t = state.players[d.ctx?.targetSeat];
+        if (t && isFriendTo(state, me, t)) return { kind: "pass" };
+      }
+      return { kind: "answer", cardUids: uids };
+    }
+
+    case "choose_targets": {
+      const action = d.action;
+      const allowed: number[] = d.allowedTargetSeats || [];
+      if (allowed.length === 0) return { kind: "pass" };
+      const minT = d.minTargets ?? 1;
+      if (action === "tianxiang_target" || action === "liuli_move_target" || action === "leiji_target" || action === "shensu_do_sha" || action === "rende_bonus_sha") {
+        const ranked = allowed
+          .map(s => state.players[s])
+          .sort((a, b) => targetPriority(state, me, b) - targetPriority(state, me, a));
+        const best = ranked[0];
+        if (!best || (targetPriority(state, me, best) < -100)) return { kind: "pass" };
+        return { kind: "answer", targetSeats: [best.seat] };
+      }
+      if (action === "yiji_give_one") {
+        // 留给自己
+        return { kind: "answer", targetSeats: [allowed.includes(playerId) ? playerId : allowed[0]] };
+      }
+      if (action === "yinghun_target") {
+        // 英魂补给友方，没有友方就不发动
+        const friend = allowed.map(s => state.players[s]).find(t => isFriendTo(state, me, t));
+        if (friend) return { kind: "answer", targetSeats: [friend.seat] };
+        return { kind: "pass" };
+      }
+      return { kind: "answer", targetSeats: allowed.slice(0, minT) };
+    }
+
+    case "choose_target_cards": {
+      const target = state.players[d.targetSeat];
+      if (!target) return { kind: "pass" };
+      // 优先拆明面高价值装备（武器/防具/马），没有装备则拆手牌 #0
+      const filterZone = d.filterZone || "any";
+      if (filterZone === "horse") {
+        const horse = target.equip.horsePlus || target.equip.horseMinus;
+        return horse ? { kind: "answer", option: `u:${horse.uid}` } : { kind: "pass" };
+      }
+      if (filterZone === "equip") {
+        const eq = Object.values(target.equip).filter(Boolean) as Card[];
+        return eq.length > 0 ? { kind: "answer", option: `u:${eq[0].uid}` } : { kind: "pass" };
+      }
+      if (d.action === "shunshou_gain" || d.action === "fankui_take") {
+        // 拿牌：优先装备好牌，否则摸手牌
+        const eq = Object.values(target.equip).filter(Boolean) as Card[];
+        const goodEq = eq.find(c => CARD_INFO[c.name].category === "equip");
+        if (goodEq && target.hand.length <= 1) return { kind: "answer", option: `u:${goodEq.uid}` };
+        if (target.hand.length > 0) return { kind: "answer", option: "h:0" };
+        if (eq.length > 0) return { kind: "answer", option: `u:${eq[0].uid}` };
+        return { kind: "pass" };
+      }
+      // 拆/弃：优先武器防具，其次手牌，再其次判定区（过河拆桥拆乐）
+      const eq = Object.values(target.equip).filter(Boolean) as Card[];
+      const priorityEq = eq.find(c => c.name === "zhuge" || c.name === "tengjia" || c.name === "bagua") || eq[0];
+      if (priorityEq && nextRandom(state) < 0.7) return { kind: "answer", option: `u:${priorityEq.uid}` };
+      if (target.hand.length > 0) return { kind: "answer", option: "h:0" };
+      if (priorityEq) return { kind: "answer", option: `u:${priorityEq.uid}` };
+      if (d.allowJudgeZone && target.judge.length > 0) return { kind: "answer", option: `j:${target.judge[0].uid}` };
+      return { kind: "pass" };
+    }
+    default:
+      return { kind: "pass" };
+  }
+}
+
+function guaranteedAnswerForPending(state: EngineState, seat: number): GameCommand {
+  const view = projectGameForPlayer(state, seat);
+  const hints = view.pending?.hints;
+  const canPass = view.pending?.canPass;
+  if (hints) {
+    if (hints.cardChoices && hints.cardChoices.length > 0) return { kind: "answer", option: hints.cardChoices[0].uid };
+    if (hints.choices && hints.choices.length > 0) return { kind: "answer", option: hints.choices[0].value };
+    if (hints.allowedCardUids && hints.minCards && hints.allowedCardUids.length >= hints.minCards) {
+      return { kind: "answer", cardUids: hints.allowedCardUids.slice(0, hints.minCards) };
+    }
+    if (hints.allowedTargetSeats && hints.minTargets && hints.allowedTargetSeats.length >= hints.minTargets) {
+      return { kind: "answer", targetSeats: hints.allowedTargetSeats.slice(0, hints.minTargets) };
+    }
+    if (hints.assignCards && hints.assignCards.length > 0) return { kind: "answer", cardUids: [hints.assignCards[0].uid] };
+    if (hints.combos && hints.combos.length > 0) return { kind: "answer", cardUids: hints.combos[0] };
+  }
+  return canPass ? { kind: "pass" } : { kind: "pass" };
+}
+
+import { projectGameForPlayer } from "./projection";
+
+function botConfirm(state: EngineState, me: PlayerState, action: string, ctx: any): GameCommand {
+  const yes: GameCommand = { kind: "answer", option: "yes" };
+  const no: GameCommand = { kind: "pass" };
+  switch (action) {
+    case "jizhi_confirm":
+    case "luoshen_more":
+    case "yiji":
+    case "tianxiang":
+      return yes;
+    case "duoshi":
+      return me.hand.length >= 3 ? yes : yes; // 以逸待劳摸2弃2基本不亏
+    case "shensu_ask": {
+      const stage = ctx.stage;
+      if (stage === "judge") {
+        if (me.judge.some(c => c.name === "lebu" || c.name === "bingliang")) return no;
+        // 有敌人可杀才神速
+        return alivePlayers(state).some(t => t.seat !== me.seat && !isFriendTo(state, me, t)) ? yes : no;
+      }
+      if (stage === "play") {
+        const eqCount = Object.keys(me.equip).length;
+        return eqCount >= 2 && me.hand.length <= 2 ? yes : no;
+      }
+      if (stage === "discard") {
+        const limit = handLimitOf(state, me.seat);
+        return me.hand.length <= limit && me.hp >= 2 ? yes : no;
+      }
+      return no;
+    }
+    case "liuli": {
+      // 如果能转移给敌人就流离
+      return alivePlayers(state).some(t => t.seat !== me.seat && t.seat !== ctx.shaCtx?.sourceSeat && isEnemyTo(state, me, t)) ? yes : no;
+    }
+    case "guanshi": {
+      const t = state.players[ctx.shaCtx?.targetSeat];
+      return t && (t.hp <= 2 || me.hand.length >= 4) ? yes : no;
+    }
+    case "mengjin":
+      return yes;
+    case "fankui": {
+      const src = state.players[ctx.sourceSeat];
+      return src && !isFriendTo(state, me, src) ? yes : yes; // 反馈拿谁牌都不亏，倾向发动
+    }
+    case "ganglie": {
+      const src = state.players[ctx.sourceSeat];
+      return src && !isFriendTo(state, me, src) ? yes : no; // 不对友方刚烈
+    }
+    case "qilin":
+    case "sanjian": {
+      const t = state.players[ctx.targetSeat];
+      return t && !isFriendTo(state, me, t) ? yes : no;
+    }
+    case "beige": {
+      const victim = state.players[ctx.victimSeat];
+      return victim && (isFriendTo(state, me, victim) || victim.seat === me.seat) ? yes : no;
+    }
+    case "leiji_ask": {
+      return alivePlayers(state).some(t => t.seat !== me.seat && !isFriendTo(state, me, t)) ? yes : no;
+    }
+    case "hanbing": {
+      const t = state.players[ctx.shaCtx?.targetSeat];
+      return t && (t.hand.length >= 3 || t.hp >= 4) ? yes : no;
+    }
+    case "huogong_burn_confirm": {
+      const t = state.players[ctx.targetSeat];
+      return t && !isFriendTo(state, me, t) ? yes : no;
+    }
+    default:
+      return yes;
+  }
+}
+
+function botChoice(
+  state: EngineState,
+  me: PlayerState,
+  action: string,
+  options: { value: string; label: string }[],
+  ctx: any,
+  canPass: boolean
+): GameCommand {
+  const vals = options.map(o => o.value);
+  const pick = (v: string) => ({ kind: "answer", option: v } as GameCommand);
+  switch (action) {
+    case "rende_bonus":
+      if (vals.includes("jiu") && me.hand.some(c => c.name === "sha")) return pick("jiu");
+      if (vals.includes("sha")) return pick("sha");
+      return pick(options[0].value);
+    case "jianxiong":
+      return vals.includes("take") ? pick("take") : pick("draw");
+    case "kuanggu":
+      return vals.includes("heal") && me.hp <= 2 ? pick("heal") : vals.includes("draw") ? pick("draw") : pick("heal");
+    case "cixiong":
+      return vals.includes("discardTarget") ? pick("discardTarget") : pick("drawSelf");
+    case "tieji":
+      return options[0] ? pick(options[0].value) : { kind: "pass" };
+    case "liegong": {
+      const t = state.players[ctx.shaCtx?.targetSeat];
+      if (t && t.hp <= 2 && vals.includes("noResponse")) return pick("noResponse");
+      return vals.includes("dmg") ? pick("dmg") : pick(options[0].value);
+    }
+    case "zhibi":
+      if (vals.includes("main")) return pick("main");
+      if (vals.includes("vice")) return pick("vice");
+      return pick(options[0].value);
+    case "fanjian_suit": {
+      const idx = Math.floor(nextRandom(state) * options.length);
+      return pick(options[idx].value);
+    }
+    case "yinghun_mode":
+      // 目标为自己选最赚的：若 X 大摸X弃1，否则摸1弃X（若自己牌少摸1弃X可能弃空自己，比较：X>=2选摸X弃1，否则摸1弃X）
+      return vals.includes("drawXdiscard1") ? pick("drawXdiscard1") : pick(options[0].value);
+    case "tianxiang_mode":
+      return vals.includes("2") ? pick("2") : pick(options[0].value);
+    default:
+      if (!canPass && options.length > 0) return pick(options[0].value);
+      return { kind: "pass" };
+  }
+}
+
+function botJudgeReplace(state: EngineState, me: PlayerState, allowed: string[], ctx: any): GameCommand {
+  const orig: Card = ctx.flippedCard;
+  const purpose = ctx.purpose;
+  const ownerSeat = ctx.seat;
+  const owner = state.players[ownerSeat];
+  if (!owner) return { kind: "pass" };
+  const ownerIsFriend = ownerSeat === me.seat || isFriendTo(state, me, owner);
+  const origSuit = cardSuitFor(state, orig, owner);
+
+  const findSuitCard = (suit: string) => allowed.find(uid => {
+    const c = me.hand.find(x => x.uid === uid);
+    return c && cardSuitFor(state, c, me) === suit;
+  });
+  const findRedCard = () => allowed.find(uid => {
+    const c = me.hand.find(x => x.uid === uid);
+    return c && cardColor(state, c, me) === "red";
+  });
+  const findBlackCard = () => allowed.find(uid => {
+    const c = me.hand.find(x => x.uid === uid);
+    return c && cardColor(state, c, me) === "black";
+  });
+
+  if (purpose === "lebu" && ownerIsFriend && origSuit !== "heart") {
+    const u = findSuitCard("heart");
+    if (u) return { kind: "answer", cardUids: [u] };
+  }
+  if (purpose === "bingliang" && ownerIsFriend && origSuit !== "club") {
+    const u = findSuitCard("club");
+    if (u) return { kind: "answer", cardUids: [u] };
+  }
+  if (purpose === "bagua" && ownerIsFriend && cardColor(state, orig, owner) !== "red") {
+    const u = findRedCard();
+    if (u) return { kind: "answer", cardUids: [u] };
+  }
+  if (purpose === "shandian" && ownerIsFriend && origSuit === "spade" && orig.rank >= 2 && orig.rank <= 9) {
+    const other = allowed.find(uid => {
+      const c = me.hand.find(x => x.uid === uid);
+      if (!c) return false;
+      const s = cardSuitFor(state, c, me);
+      return !(s === "spade" && c.rank >= 2 && c.rank <= 9);
+    });
+    if (other) return { kind: "answer", cardUids: [other] };
+  }
+  // 天雷劈敌人帮忙改判黑桃2-9？简化不改
+  return { kind: "pass" };
+}
+
+// ---------------- 主动出牌阶段一步决策 ----------------
+// 返回 null 表示不再出牌（调用方发送 end_play）
+export function botPlayStep(state: EngineState, seat: number): GameCommand | null {
+  const p = state.players[seat];
+  if (!p || !p.alive || state.phase !== "playing" || state.pending || state.turnStep !== "play" || state.currentTurn !== seat) return null;
+
+  // 0. 开局或时机成熟时明置一张武将（亮主将明确势力，避免误伤队友并拿首亮/珠联/阴阳鱼）
+  if (!p.shownMain) {
+    return { kind: "show_general", slot: 0 };
+  }
+  if (!p.shownVice && p.hp <= 2 && nextRandom(state) < 0.6) {
+    return { kind: "show_general", slot: 1 };
+  }
+
+  // 1. 使用标记
+  if (p.marks.zhulian > 0) return { kind: "use_mark", mark: "zhulian" };
+  if (p.marks.xianqu > 0 && p.hand.length < 4) {
+    const target = alivePlayers(state).find(q => q.seat !== seat && (!q.shownMain || !q.shownVice));
+    if (target) {
+      const slot = !target.shownMain ? 0 : 1;
+      return { kind: "use_mark", mark: "xianqu", targetSeat: target.seat, generalSlot: slot };
+    }
+    return { kind: "use_mark", mark: "xianqu" };
+  }
+  if (p.marks.yinyang > 0 && p.hand.length < p.hp + 2) return { kind: "use_mark", mark: "yinyang" };
+
+  // 2. 吃桃回血（血不满优先）
+  if (p.hp < p.maxHp) {
+    const tao = p.hand.find(c => c.name === "tao");
+    if (tao && (p.hp <= 2 || p.hand.length <= handLimitOf(state, seat))) {
+      const v = validatePlayCard(state, seat, [tao.uid], "tao", []);
+      if (v.ok) return { kind: "play_card", cardUids: [tao.uid], cardName: "tao", targetSeats: [] };
+    }
+  }
+
+  // 3. 装备穿戴（空槽或更好武器）
+  for (const c of p.hand) {
+    const info = CARD_INFO[c.name];
+    if (info.category !== "equip" || !info.slot) continue;
+    const cur = p.equip[info.slot];
+    let shouldEquip = !cur;
+    if (cur && info.slot === "weapon" && (info.attackRange ?? 1) > (CARD_INFO[cur.name].attackRange ?? 1)) shouldEquip = true;
+    if (shouldEquip) {
+      const v = validatePlayCard(state, seat, [c.uid], c.name, []);
+      if (v.ok) return { kind: "play_card", cardUids: [c.uid], cardName: c.name, targetSeats: [] };
+    }
+  }
+
+  // 4. 主动技能（在出牌前用，帮助爆发）
+  const trySkill = (sid: string, uids: string[], tSeats: number[], option?: string): GameCommand | null => {
+    const v = validateActiveSkill(state, seat, sid, uids, tSeats, option);
+    if (v.ok) return { kind: "activate_skill", skillId: sid, cardUids: uids, targetSeats: tSeats, option };
+    return null;
+  };
+
+  if (isShownGeneralSkill(state, p, "kurou") && !(p.skillUseCounts.kurou >= 1) && p.hp >= 3 && (p.hand.length + Object.keys(p.equip).length) > 1) {
+    const u = pickLeastValuableUids(p, 1, [...p.hand.map(c => c.uid), ...(Object.values(p.equip).filter(Boolean) as Card[]).map(c => c.uid)]);
+    const cmd = trySkill("kurou", u, []);
+    if (cmd) return cmd;
+  }
+
+  if (isShownGeneralSkill(state, p, "qiangxi")) {
+    // 找攻击范围内敌人目标
+    const candidates = alivePlayers(state)
+      .filter(t => t.seat !== seat && !p.qiangxiTargets.includes(t.seat) && distanceBetween(state, seat, t.seat) <= attackRangeOf(state, seat))
+      .sort((a, b) => targetPriority(state, meOf(state, seat), b) - targetPriority(state, meOf(state, seat), a));
+    const enemy = candidates.find(t => !isFriendTo(state, p, t));
+    if (enemy) {
+      const weapons = [...p.hand, ...(Object.values(p.equip).filter(Boolean) as Card[])].filter(c => CARD_INFO[c.name].slot === "weapon");
+      if (weapons.length > 1 || (weapons.length === 1 && p.equip.weapon && weapons[0].uid !== p.equip.weapon.uid)) {
+        const cmd = trySkill("qiangxi", [weapons[0].uid], [enemy.seat], "weapon");
+        if (cmd) return cmd;
+      }
+      if (p.hp >= 3) {
+        const cmd = trySkill("qiangxi", [], [enemy.seat], "hp");
+        if (cmd) return cmd;
+      }
+    }
+  }
+
+  if (isShownGeneralSkill(state, p, "qingnang") && !(p.skillUseCounts.qingnang >= 1)) {
+    const hurtFriend = alivePlayers(state).filter(t => t.hp < t.maxHp).find(t => t.seat === seat || isFriendTo(state, p, t));
+    if (hurtFriend && p.hand.length > 1) {
+      const u = pickLeastValuableUids(p, 1, p.hand.map(c => c.uid));
+      const cmd = trySkill("qingnang", u, [hurtFriend.seat]);
+      if (cmd) return cmd;
+    }
+  }
+
+  if (isShownGeneralSkill(state, p, "fanjian") && !(p.skillUseCounts.fanjian >= 1) && p.hand.length > 0) {
+    const enemy = alivePlayers(state).filter(t => t.seat !== seat && isEnemyTo(state, p, t)).sort((a, b) => b.hp - a.hp)[0];
+    if (enemy) {
+      const cmd = trySkill("fanjian", [], [enemy.seat]);
+      if (cmd) return cmd;
+    }
+  }
+
+  if (isShownGeneralSkill(state, p, "lijian") && !(p.skillUseCounts.lijian >= 1)) {
+    const males = alivePlayers(state).filter(t => {
+      if (t.seat === seat) return false;
+      const sx = t.shownMain ? GENERALS[t.mainId!].sex : t.shownVice ? GENERALS[t.viceId!].sex : null;
+      return sx === "male";
+    });
+    const enemies = males.filter(t => isEnemyTo(state, p, t));
+    if (enemies.length >= 2 && p.hand.length + Object.keys(p.equip).length >= 2) {
+      const u = pickLeastValuableUids(p, 1, [...p.hand.map(c => c.uid), ...(Object.values(p.equip).filter(Boolean) as Card[]).map(c => c.uid)]);
+      const cmd = trySkill("lijian", u, [enemies[0].seat, enemies[1].seat]);
+      if (cmd) return cmd;
+    }
+  }
+
+  // 5. 锦囊牌（按优先级）
+  const tryPlay = (cardUids: string[], name: CardName, targetSeats: number[], skillId?: string, option?: string): GameCommand | null => {
+    const v = validatePlayCard(state, seat, cardUids, name, targetSeats, skillId, option);
+    if (v.ok) return { kind: "play_card", cardUids, cardName: name, targetSeats, skillId, option };
+    return null;
+  };
+  const firstHand = (name: CardName) => p.hand.find(c => c.name === name)?.uid;
+
+  // 无中生有
+  {
+    const u = firstHand("wuzhong");
+    if (u) { const cmd = tryPlay([u], "wuzhong", []); if (cmd) return cmd; }
+  }
+  // 远交近攻（摸3给敌摸1）
+  {
+    const u = firstHand("yuanjiao");
+    if (u) {
+      const enemies = alivePlayers(state).filter(t => t.seat !== seat && publicFactionOf(state, t) !== "unknown" && publicFactionOf(state, p) !== "unknown" && publicFactionOf(state, t) !== publicFactionOf(state, p));
+      for (const e of enemies) { const cmd = tryPlay([u], "yuanjiao", [e.seat]); if (cmd) return cmd; }
+    }
+  }
+  // 重铸铁索/知己知彼：当手牌溢出或纯重铸收益高（这里留铁索横置敌人优先，故重铸放在后面铁索判断中）
+  // 过河拆桥 / 顺手牵羊：对敌人和可疑暗将
+  for (const name of ["shunshou", "guohe"] as CardName[]) {
+    const u = firstHand(name);
+    if (u) {
+      const ts = alivePlayers(state)
+        .filter(t => t.seat !== seat)
+        .sort((a, b) => targetPriority(state, p, b) - targetPriority(state, p, a));
+      for (const t of ts) {
+        if (isFriendTo(state, p, t)) continue;
+        const cmd = tryPlay([u], name, [t.seat]);
+        if (cmd) return cmd;
+      }
+    }
+  }
+  // 奇袭（黑牌当过河拆桥）
+  if (isShownGeneralSkill(state, p, "qixi") && p.hand.length >= 2) {
+    const black = p.hand.find(c => cardColor(state, c, p) === "black" && c.name !== "sha");
+    if (black) {
+      const ts = alivePlayers(state).filter(t => t.seat !== seat && isEnemyTo(state, p, t)).sort((a, b) => b.hand.length - a.hand.length);
+      for (const t of ts) {
+        const cmd = tryPlay([black.uid], "guohe", [t.seat], "qixi");
+        if (cmd) return cmd;
+      }
+    }
+  }
+
+  // 乐不思蜀 / 兵粮寸断 贴明敌
+  for (const name of ["lebu", "bingliang"] as CardName[]) {
+    const u = firstHand(name);
+    if (u) {
+      const enemies = alivePlayers(state).filter(t => t.seat !== seat && isEnemyTo(state, p, t)).sort((a, b) => b.hp - a.hp || b.hand.length - a.hand.length);
+      for (const e of enemies) { const cmd = tryPlay([u], name, [e.seat]); if (cmd) return cmd; }
+    }
+  }
+  // 国色（方块当乐）对明敌
+  if (isShownGeneralSkill(state, p, "guose")) {
+    const diamond = p.hand.find(c => cardSuitFor(state, c, p) === "diamond" && c.name !== "sha");
+    const enemy = alivePlayers(state).find(t => t.seat !== seat && isEnemyTo(state, p, t));
+    if (diamond && enemy) {
+      const cmd = tryPlay([diamond.uid], "lebu", [enemy.seat], "guose");
+      if (cmd) return cmd;
+    }
+  }
+
+  // 借刀杀人（杀敌人）
+  {
+    const u = firstHand("jiedao");
+    if (u) {
+      for (const w of alivePlayers(state)) {
+        if (w.seat === seat || !w.equip.weapon || isFriendTo(state, p, w)) continue;
+        const victims = alivePlayers(state).filter(v => canPlayerShaOther(state, w.seat, v.seat) && isEnemyTo(state, p, v));
+        if (victims.length > 0) {
+          const cmd = tryPlay([u], "jiedao", [w.seat, victims[0].seat]);
+          if (cmd) return cmd;
+        }
+      }
+    }
+  }
+
+  // 决斗：打给最脆的敌人（确保我方杀较多或敌无手牌）
+  {
+    const u = firstHand("juedou");
+    if (u) {
+      const myShaCount = p.hand.filter(c => c.name === "sha").length;
+      const enemies = alivePlayers(state).filter(t => t.seat !== seat && isEnemyTo(state, p, t)).sort((a, b) => a.hand.length - b.hand.length || a.hp - b.hp);
+      for (const e of enemies) {
+        if (myShaCount >= 1 || e.hand.length === 0) {
+          const cmd = tryPlay([u], "juedou", [e.seat]);
+          if (cmd) return cmd;
+        }
+      }
+    }
+  }
+
+  // 南蛮 / 万箭：敌人多且友方少时放
+  const friendCountShown = alivePlayers(state).filter(t => isFriendTo(state, p, t)).length;
+  const enemyCountShown = alivePlayers(state).filter(t => isEnemyTo(state, p, t)).length;
+  if (enemyCountShown >= 2 || friendCountShown === 0) {
+    for (const name of ["nanman", "wanjian"] as CardName[]) {
+      const u = firstHand(name);
+      if (u) { const cmd = tryPlay([u], name, []); if (cmd) return cmd; }
+    }
+  }
+  // 乱击（两同花色手牌当万箭）敌人多且手牌宽裕时
+  if (isShownGeneralSkill(state, p, "luanji") && enemyCountShown >= 2 && p.hand.length >= 4) {
+    for (const suit of ["spade", "heart", "club", "diamond"] as const) {
+      const same = p.hand.filter(c => cardSuitFor(state, c, p) === suit);
+      if (same.length >= 2) {
+        const cmd = tryPlay([same[0].uid, same[1].uid], "wanjian", [], "luanji");
+        if (cmd) return cmd;
+      }
+    }
+  }
+
+  // 桃园（自己残血时放）
+  if (p.hp <= 2) {
+    const u = firstHand("taoyuan");
+    if (u) { const cmd = tryPlay([u], "taoyuan", []); if (cmd) return cmd; }
+  }
+  // 以逸待劳（手牌少换牌）
+  {
+    const u = firstHand("yiyi");
+    if (u && p.hand.length <= 2) { const cmd = tryPlay([u], "yiyi", []); if (cmd) return cmd; }
+  }
+  // 五谷（极度缺牌时）
+  {
+    const u = firstHand("wugu");
+    if (u && p.hand.length <= 1) { const cmd = tryPlay([u], "wugu", []); if (cmd) return cmd; }
+  }
+  // 火攻（手牌宽裕且对敌人）
+  {
+    const u = firstHand("huogong");
+    if (u && p.hand.length >= 4) {
+      const enemies = alivePlayers(state).filter(t => t.seat !== seat && t.hand.length > 0 && !isFriendTo(state, p, t));
+      for (const e of enemies) { const cmd = tryPlay([u], "huogong", [e.seat]); if (cmd) return cmd; }
+    }
+  }
+
+  // 铁索连环：横置未连环敌人，否则重铸
+  {
+    const tie = p.hand.find(c => c.name === "tiesuo");
+    if (tie) {
+      const unchainedEnemy = alivePlayers(state).filter(t => !t.chained && t.seat !== seat && isEnemyTo(state, p, t)).slice(0, 2).map(t => t.seat);
+      if (unchainedEnemy.length > 0) {
+        const cmd = tryPlay([tie.uid], "tiesuo", unchainedEnemy);
+        if (cmd) return cmd;
+      }
+      // 重铸
+      const rv = validateRecastLocal(state, seat, [tie.uid], "tiesuo");
+      if (rv) return { kind: "recast_card", cardUids: [tie.uid], cardName: "tiesuo" };
+    }
+  }
+  // 知己知彼：偷看信息（若手牌有冗余或目标暗将多）
+  {
+    const z = firstHand("zhibi");
+    if (z && p.hand.length >= 3) {
+      const targets = alivePlayers(state).filter(t => t.seat !== seat).sort((a, b) => Number(a.shownMain && a.shownVice) - Number(b.shownMain && b.shownVice));
+      for (const t of targets) {
+        const cmd = tryPlay([z], "zhibi", [t.seat]);
+        if (cmd) return cmd;
+      }
+    }
+  }
+
+  // 6. 出杀（喝酒加伤或平砍）
+  const canStillSha = isShownGeneralSkill(state, p, "paoxiao") || p.equip.weapon?.name === "zhuge" || p.shaUsed < shaQuotaOf(state, seat);
+  if (canStillSha) {
+    // 有酒先喝酒（若手里有杀）
+    if (p.jiuUsedThisTurn < 1 && !p.jiuBuffNextSha) {
+      const jiu = p.hand.find(c => c.name === "jiu");
+      if (jiu && p.hand.some(c => c.name === "sha")) {
+        const cmd = tryPlay([jiu.uid], "jiu", []);
+        if (cmd) return cmd;
+      }
+    }
+    // 候选杀牌（实体杀优先，然后武圣红牌/龙胆闪转化）
+    const shaOptions: { uids: string[]; skillId?: string; option?: string; sortBoost: number }[] = [];
+    for (const c of p.hand) {
+      if (c.name === "sha") {
+        const fire = p.equip.weapon?.name === "zhuque" && !c.nature;
+        shaOptions.push({ uids: [c.uid], option: fire ? "fire" : undefined, sortBoost: c.nature ? 3 : 1 });
+      }
+    }
+    if (isShownGeneralSkill(state, p, "wusheng")) {
+      for (const c of p.hand) {
+        if (c.name !== "sha" && cardColor(state, c, p) === "red") shaOptions.push({ uids: [c.uid], skillId: "wusheng", sortBoost: 0 });
+      }
+    }
+    if (isShownGeneralSkill(state, p, "longdan")) {
+      for (const c of p.hand) {
+        if (c.name === "shan") shaOptions.push({ uids: [c.uid], skillId: "longdan", sortBoost: 0 });
+      }
+    }
+
+    // 找全场最高优先级（目标，杀）组合
+    let bestAction: GameCommand | null = null;
+    let bestScore = 0; // 阈值 > 0 才主动出杀
+    for (const s of shaOptions) {
+      const targets = alivePlayers(state)
+        .filter(t => t.seat !== seat)
+        .map(t => ({ t, pri: targetPriority(state, p, t) }))
+        .sort((a, b) => b.pri - a.pri);
+      for (const { t } of targets) {
+        if (isFriendTo(state, p, t)) continue;
+        const v = validatePlayCard(state, seat, s.uids, "sha", [t.seat], s.skillId, s.option);
+        if (!v.ok) continue;
+        const score = targetPriority(state, p, t) + s.sortBoost;
+        if (score > bestScore) {
+          bestScore = score;
+          bestAction = { kind: "play_card", cardUids: s.uids, cardName: "sha", targetSeats: [t.seat], skillId: s.skillId, option: s.option };
+        }
+      }
+    }
+    // 若场上没有明敌且都是暗将，阈值放宽一点允许试探性出杀（score>6）
+    if (bestAction && bestScore > (enemyCountShown > 0 ? 0 : 4)) return bestAction;
+  }
+
+  // 7. 制衡（出完牌后把多余差牌制衡换好牌）
+  if (isShownGeneralSkill(state, p, "zhiheng") && !(p.skillUseCounts.zhiheng >= 1)) {
+    const allUids = [...p.hand.map(c => c.uid), ...(Object.values(p.equip).filter(Boolean) as Card[]).map(c => c.uid)];
+    const count = Math.min(p.maxHp, Math.max(1, Math.min(4, p.hand.length)));
+    if (allUids.length > 0) {
+      const uids = pickLeastValuableUids(p, count, allUids);
+      // 若只剩杀闪桃等关键牌且数量少不盲制衡（例如只剩1张桃不制衡掉）
+      const goodOnly = uids.every(u => {
+        const c = p.hand.find(x => x.uid === u);
+        return c && (c.name === "tao" || c.name === "wuxie");
+      });
+      if (!goodOnly) {
+        const cmd = trySkill("zhiheng", uids, []);
+        if (cmd) return cmd;
+      }
+    }
+  }
+
+  // 8. 仁德给友方多余手牌（若还有没给过的友方）
+  if (isShownGeneralSkill(state, p, "rende")) {
+    const friend = alivePlayers(state).find(t => t.seat !== seat && isFriendTo(state, p, t) && !p.rendeGivenTo.includes(t.seat));
+    if (friend && p.hand.length > 2) {
+      const uids = pickLeastValuableUids(p, Math.min(2, p.hand.length - 1), p.hand.map(c => c.uid));
+      const cmd = trySkill("rende", uids, [friend.seat]);
+      if (cmd) return cmd;
+    }
+  }
+
+  // 9. 开副将（若主将亮了且还没亮副将，半体力阴阳鱼/珠联合触发收益）
+  if (!p.shownVice && p.mainId && p.viceId) {
+    return { kind: "show_general", slot: 1 };
+  }
+
+  return null;
+}
+
+function meOf(state: EngineState, seat: number): PlayerState {
+  return state.players[seat];
+}
+
+import { validateRecast } from "./query";
+function validateRecastLocal(state: EngineState, seat: number, uids: string[], name: CardName): boolean {
+  return validateRecast(state, seat, uids, name).ok;
+}

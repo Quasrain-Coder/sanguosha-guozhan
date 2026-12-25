@@ -1,0 +1,613 @@
+import type {
+  ActiveSkillOption,
+  Card,
+  CardName,
+  GameView,
+  GeneralDef,
+  PendingView,
+  PeekNote,
+  PlayerView,
+  PlayableCardOption,
+  PublicFaction,
+} from "../shared/types";
+import { CARD_INFO, cardLabel } from "./data/cards";
+import { FACTION_LABEL, GENERALS, SKILL_DEFS } from "./data/generals";
+import {
+  alivePlayers,
+  attackRangeOf,
+  cardSuitFor,
+  distanceBetween,
+  handLimitOf,
+  isShownGeneralSkill,
+  publicFactionOf,
+  shaQuotaOf,
+  trueFactionOf,
+} from "./helpers";
+import {
+  canPlayerShaOther,
+  canRepresentCard,
+  getResponseAllowedUids,
+  shaTargetDistanceOk,
+} from "./query";
+import { buildTargetCardChoices } from "./prompts";
+import { getShaResponseCombos } from "./cardsFlow";
+import type { EngineState, PlayerState, PendingPrompt } from "./types";
+
+function briefGeneral(id: string | null) {
+  if (!id || !GENERALS[id]) return null;
+  const g = GENERALS[id];
+  return { id: g.id, name: g.name, faction: g.faction, hp: g.hp, skills: g.skills, sex: g.sex };
+}
+
+function enrichCardInfo(card: Card, owner?: PlayerState): Card {
+  return card;
+}
+
+export interface ProjectionRuntime {
+  connected?: Record<number, boolean>;
+  autoPlay?: Record<number, boolean>;
+  deadlineMs?: number | null;
+}
+
+export function projectGameForPlayer(
+  state: EngineState,
+  viewerSeat: number | null,
+  runtime: ProjectionRuntime = {}
+): GameView {
+  const isSelf = (p: PlayerState) => viewerSeat !== null && p.seat === viewerSeat;
+
+  const players: PlayerView[] = state.players.map(p => {
+    const meViewingSelf = isSelf(p);
+    const showMainGeneral = meViewingSelf || p.shownMain;
+    const showViceGeneral = meViewingSelf || p.shownVice;
+    const equips: PlayerView["equip"] = {};
+    for (const [k, c] of Object.entries(p.equip)) {
+      if (c) equips[k as keyof PlayerView["equip"]] = { ...c };
+    }
+    return {
+      seat: p.seat,
+      name: p.name,
+      isBot: p.isBot,
+      connected: runtime.connected && runtime.connected[p.seat] !== undefined ? runtime.connected[p.seat] : p.connected,
+      autoPlay: runtime.autoPlay && runtime.autoPlay[p.seat] !== undefined ? runtime.autoPlay[p.seat] : p.autoPlay,
+      alive: p.alive,
+      hp: p.hp,
+      maxHp: p.maxHp,
+      singleHp: meViewingSelf || (p.shownMain && p.shownVice) ? p.singleHp : false,
+      publicFaction: publicFactionOf(state, p),
+      realFactionForViewer: meViewingSelf ? (trueFactionOf(p) as PublicFaction) : undefined,
+      mainGeneral: showMainGeneral ? briefGeneral(p.mainId) : null,
+      viceGeneral: showViceGeneral ? briefGeneral(p.viceId) : null,
+      mainHidden: !p.shownMain,
+      viceHidden: !p.shownVice,
+      handCount: p.hand.length,
+      hand: meViewingSelf ? p.hand.map(c => ({ ...c })) : [],
+      overflowCount: p.overflow.length,
+      equip: equips,
+      judge: p.judge.map(c => ({ ...c })),
+      chained: p.chained,
+      marks: { ...p.marks },
+      lastAction: p.lastAction,
+    };
+  });
+
+  // 本人从密报中汇总已偷看过的各座位主/副将（私人记忆标注）
+  const myKnownGenerals: Record<number, { main?: string; vice?: string }> = {};
+  let myPeeks: PeekNote[] = [];
+  if (viewerSeat !== null && state.players[viewerSeat]) {
+    const me = state.players[viewerSeat];
+    myPeeks = me.peeks.map(pk => ({ ...pk }));
+    for (const pk of me.peeks) {
+      // 从标题解析目标座位不可靠，用 general 记录之外的单独字段：直接扫描 storage? 我们存 title 时含名字，改成从 pk.text 存 seat
+      const m = pk.text ? /^known:(\d+):(main|vice)$/.exec(pk.text) : null;
+      if (m && pk.generals && pk.generals[0]) {
+        const seat = Number(m[1]);
+        const slot = m[2] === "main" ? "main" : "vice";
+        myKnownGenerals[seat] = { ...(myKnownGenerals[seat] || {}), [slot]: pk.generals[0].name };
+      }
+    }
+  }
+
+  const phaseLabel = computePhaseLabel(state);
+
+  const gameView: GameView = {
+    phase: state.phase,
+    turnNumber: state.turnNumber,
+    currentTurn: state.currentTurn,
+    phaseStep: state.turnStep,
+    phaseLabel,
+    players,
+    candidates: state.phase === "choose" && viewerSeat !== null ? (state.candidates[viewerSeat] ?? []).slice() : undefined,
+    chooseReadySeats: state.chooseSubmitted.slice(),
+    deckCount: state.deck.length,
+    discard: state.discard.map(c => ({ ...c })),
+    viewerSeat,
+    myFaction: viewerSeat !== null ? publicFactionOf(state, state.players[viewerSeat]) : "unknown",
+    myKnownGenerals,
+    myPeeks,
+    pending: state.pending ? buildPendingView(state, state.pending, viewerSeat, runtime.deadlineMs ?? null) : null,
+    winner: state.winner ? { faction: state.winner.faction as any, seats: state.winner.seats.slice() } : null,
+    logs: state.logs.slice(-120),
+  };
+
+  if (viewerSeat !== null && state.players[viewerSeat]) {
+    gameView.selfControls = buildSelfControls(state, viewerSeat);
+  }
+  return gameView;
+}
+
+function computePhaseLabel(state: EngineState): string {
+  if (state.phase === "choose") return "选将阶段";
+  if (state.phase === "over") return "对局结束";
+  if (state.pending) return state.pending.title;
+  const map: Record<string, string> = {
+    prepare: "准备阶段",
+    judge: "判定阶段",
+    draw: "摸牌阶段",
+    play: "出牌阶段",
+    discard: "弃牌阶段",
+    end: "结束阶段",
+  };
+  return map[state.turnStep || ""] || "回合进行";
+}
+
+function buildPendingView(
+  state: EngineState,
+  pending: PendingPrompt,
+  viewerSeat: number | null,
+  deadlineMs: number | null
+): PendingView {
+  const p = state.players[pending.playerId];
+  const isForMe = viewerSeat !== null && pending.playerId === viewerSeat;
+  const view: PendingView = {
+    tag: pending.tag,
+    playerId: pending.playerId,
+    title: pending.title,
+    prompt: isForMe ? pending.prompt : `${p ? p.name : "玩家"} 正在处理【${pending.title}】`,
+    canPass: pending.canPass,
+    timeoutMs: pending.timeoutMs,
+    deadline: deadlineMs,
+    publicSummary: `等待 ${p ? p.name : ""}（${pending.title}）`,
+  };
+
+  if (isForMe) {
+    const me = state.players[viewerSeat!];
+    const d = pending.data;
+    const hints: NonNullable<PendingView["hints"]> = {};
+    const extra: Record<string, any> = {};
+
+    switch (pending.tag) {
+      case "wuxie":
+        hints.allowedCardUids = getResponseAllowedUids(state, me.seat, "wuxie");
+        extra.multiTarget = !!d.ctx?.multiTarget;
+        break;
+      case "sha_response":
+        hints.allowedCardUids = d.allowedUids ?? getResponseAllowedUids(state, me.seat, "shan");
+        extra.canBagua = !!d.canBagua;
+        extra.needShan = d.ctx?.needShan;
+        extra.shanCount = d.ctx?.shanCount;
+        break;
+      case "aoe_response":
+        hints.allowedCardUids = getResponseAllowedUids(state, me.seat, d.needed === "sha" ? "sha" : "shan");
+        if (d.needed === "sha") {
+          const combos = getShaResponseCombos(state, me.seat, 1).map(c => c.uids);
+          // 丈八两张组合也允许
+          const allCombos = [...combos];
+          if (me.equip.weapon?.name === "zhangba") {
+            const combos2 = getShaResponseCombos(state, me.seat, 2);
+            for (const c of combos2) allCombos.push(c.uids);
+          }
+          extra.combos = allCombos;
+          hints.combos = allCombos;
+        } else {
+          const singles = (hints.allowedCardUids ?? []).map(u => [u]);
+          hints.combos = singles;
+          extra.combos = singles;
+        }
+        extra.needed = d.needed;
+        break;
+      case "duel_response":
+        hints.combos = d.combos;
+        extra.combos = d.combos;
+        hints.minCards = d.needSha;
+        hints.maxCards = d.needSha;
+        {
+          const set = new Set<string>();
+          for (const c of d.combos || []) for (const u of c) set.add(u);
+          hints.allowedCardUids = [...set];
+        }
+        extra.needSha = d.needSha;
+        break;
+      case "dying_save": {
+        const dyingSeat = d.dyingSeat as number;
+        const allowed = getResponseAllowedUids(state, me.seat, "tao", { dyingSeat });
+        if (me.seat === dyingSeat) {
+          for (const c of me.hand) if (c.name === "jiu" && !allowed.includes(c.uid)) allowed.push(c.uid);
+        }
+        hints.allowedCardUids = allowed;
+        extra.dyingSeat = dyingSeat;
+        extra.canJiuSelf = me.seat === dyingSeat && me.hand.some(c => c.name === "jiu");
+        extra.canMarkZhulian = me.marks.zhulian > 0 || me.marks.yexinjia > 0;
+        extra.canNiepan = me.seat === dyingSeat && isShownGeneralSkill(state, me, "niepan") && !me.limitedUsed.includes("niepan");
+        break;
+      }
+      case "discard_phase":
+      case "yiyi_discard":
+        hints.allowedCardUids = d.allowedCardUids;
+        hints.minCards = d.count;
+        hints.maxCards = d.count;
+        extra.count = d.count;
+        break;
+      case "guanxing":
+        hints.assignCards = (d.cards as Card[]).map(c => ({ ...c }));
+        break;
+      case "tuxi":
+        hints.allowedTargetSeats = d.allowedTargetSeats;
+        hints.minTargets = 1;
+        hints.maxTargets = 2;
+        break;
+      case "confirm":
+        // 确认/取消按钮即可
+        break;
+      case "choice":
+        hints.choices = d.options;
+        break;
+      case "choose_cards":
+        hints.allowedCardUids = d.allowedCardUids;
+        hints.minCards = d.minCards;
+        hints.maxCards = d.maxCards;
+        break;
+      case "choose_targets":
+        hints.allowedTargetSeats = d.allowedTargetSeats;
+        hints.minTargets = d.minTargets;
+        hints.maxTargets = d.maxTargets;
+        break;
+      case "choose_target_cards": {
+        const target = state.players[d.targetSeat];
+        if (target) {
+          const choices = buildTargetCardChoices(target, { filterZone: d.filterZone, allowJudgeZone: d.allowJudgeZone });
+          hints.cardChoices = choices.map(c => ({ uid: c.key, label: c.label, hidden: c.key.startsWith("h:") }));
+        }
+        break;
+      }
+      case "card_pick":
+        hints.assignCards = (d.pool as Card[]).map(c => ({ ...c }));
+        break;
+      default:
+        break;
+    }
+    view.hints = hints;
+    view.extra = extra;
+  }
+
+  return view;
+}
+
+function buildSelfControls(state: EngineState, seat: number) {
+  const p = state.players[seat];
+  const canEndPlay = state.phase === "playing" && !state.pending && state.turnStep === "play" && state.currentTurn === seat && p.alive;
+  const canShow = [
+    canEndPlay && !p.shownMain && !!p.mainId,
+    canEndPlay && !p.shownVice && !!p.viceId,
+  ];
+
+  const activeSkills: ActiveSkillOption[] = [];
+  const playableCards: PlayableCardOption[] = [];
+  const marksUsable: { mark: "xianqu" | "zhulian" | "yinyang"; count: number }[] = [];
+
+  if (canEndPlay) {
+    // 标记
+    if (p.marks.xianqu + p.marks.yexinjia > 0) marksUsable.push({ mark: "xianqu", count: p.marks.xianqu + p.marks.yexinjia });
+    if (p.marks.zhulian + p.marks.yexinjia > 0) marksUsable.push({ mark: "zhulian", count: p.marks.zhulian + p.marks.yexinjia });
+    if (p.marks.yinyang + p.marks.yexinjia > 0) marksUsable.push({ mark: "yinyang", count: p.marks.yinyang + p.marks.yexinjia });
+
+    // 主动技能按钮（按已明置武将收集，去重）
+    const ownedSkillIds = new Set<string>();
+    if (p.shownMain && p.mainId) for (const s of GENERALS[p.mainId].skills) ownedSkillIds.add(s);
+    if (p.shownVice && p.viceId) for (const s of GENERALS[p.viceId].skills) ownedSkillIds.add(s);
+    for (const sid of ownedSkillIds) {
+      if (!SKILL_DEFS[sid] || SKILL_DEFS[sid].kind !== "active") continue;
+      if (!isShownGeneralSkill(state, p, sid)) continue;
+      activeSkills.push(describeActiveSkill(state, p, sid));
+    }
+
+    // 出牌选项（playableCards）—— 驱动前端点击手牌后高亮合法目标
+    buildPlayableOptions(state, p, playableCards);
+  }
+
+  return { canEndPlay, canShow, activeSkills, playableCards, marksUsable };
+}
+
+function describeActiveSkill(state: EngineState, p: PlayerState, sid: string): ActiveSkillOption {
+  const def = SKILL_DEFS[sid];
+  const base: ActiveSkillOption = {
+    skillId: sid,
+    name: def.name,
+    kind: def.kind,
+    desc: def.desc,
+    enabled: false,
+  };
+  const used = p.skillUseCounts[sid] ?? 0;
+  const handUids = p.hand.map(c => c.uid);
+  const allUids = [...handUids, ...(Object.values(p.equip).filter(Boolean) as Card[]).map(c => c.uid)];
+  const othersAlive = alivePlayers(state).filter(q => q.seat !== p.seat);
+
+  switch (sid) {
+    case "zhiheng":
+      base.needsCards = { min: 1, max: p.maxHp };
+      base.allowedCardUids = allUids;
+      base.enabled = used < 1 && allUids.length >= 1;
+      if (used >= 1) base.reason = "本回合已发动";
+      break;
+    case "kurou":
+      base.needsCards = { min: 1, max: 1 };
+      base.allowedCardUids = allUids;
+      base.enabled = used < 1 && allUids.length >= 1;
+      if (used >= 1) base.reason = "本回合已发动";
+      break;
+    case "qiangxi": {
+      const weaponUids = [...p.hand, ...(Object.values(p.equip).filter(Boolean) as Card[])].filter(c => CARD_INFO[c.name].slot === "weapon").map(c => c.uid);
+      base.options = [{ value: "hp", label: "失去1点体力" }];
+      if (weaponUids.length > 0) base.options.push({ value: "weapon", label: "弃置一张武器牌" });
+      base.allowedCardUids = weaponUids;
+      const seats = othersAlive
+        .filter(t => !p.qiangxiTargets.includes(t.seat) && distanceBetween(state, p.seat, t.seat) <= attackRangeOf(state, p.seat))
+        .map(t => t.seat);
+      base.needsTargets = { min: 1, max: 1, seats };
+      base.enabled = seats.length > 0;
+      if (seats.length === 0) base.reason = "攻击范围内无未强袭过的目标";
+      break;
+    }
+    case "rende":
+      base.needsCards = { min: 1, max: Math.max(1, p.hand.length) };
+      base.allowedCardUids = handUids;
+      base.needsTargets = { min: 1, max: 1, seats: othersAlive.filter(t => !p.rendeGivenTo.includes(t.seat)).map(t => t.seat) };
+      base.enabled = handUids.length >= 1 && (base.needsTargets.seats.length > 0);
+      if (!base.enabled) base.reason = handUids.length === 0 ? "无手牌" : "本阶段已给过所有其他角色";
+      break;
+    case "qingnang":
+      base.needsCards = { min: 1, max: 1 };
+      base.allowedCardUids = handUids;
+      base.needsTargets = { min: 1, max: 1, seats: alivePlayers(state).filter(t => t.hp < t.maxHp).map(t => t.seat) };
+      base.enabled = used < 1 && handUids.length >= 1 && base.needsTargets.seats.length > 0;
+      if (used >= 1) base.reason = "本回合已发动";
+      break;
+    case "lijian":
+      base.needsCards = { min: 1, max: 1 };
+      base.allowedCardUids = allUids;
+      base.needsTargets = {
+        min: 2,
+        max: 2,
+        seats: othersAlive.filter(t => (t.shownMain ? GENERALS[t.mainId!].sex : t.shownVice ? GENERALS[t.viceId!].sex : null) === "male").map(t => t.seat),
+      };
+      base.enabled = used < 1 && allUids.length >= 1 && base.needsTargets.seats.length >= 2;
+      if (used >= 1) base.reason = "本回合已发动";
+      break;
+    case "fanjian":
+      base.needsTargets = { min: 1, max: 1, seats: othersAlive.map(t => t.seat) };
+      base.enabled = used < 1 && p.hand.length > 0 && othersAlive.length > 0;
+      if (used >= 1) base.reason = "本回合已发动";
+      break;
+    default:
+      break;
+  }
+  return base;
+}
+
+function buildPlayableOptions(state: EngineState, p: PlayerState, out: PlayableCardOption[]): void {
+  // 收集所有手牌以及可参与转化的装备牌
+  const allCards: Card[] = [...p.hand, ...(Object.values(p.equip).filter(Boolean) as Card[])];
+
+  // 1. 直接实体牌出牌（手牌中的非延时? 延时也在手牌直接用）
+  const singleDirectNames: CardName[] = ["sha", "tao", "jiu", "juedou", "guohe", "shunshou", "wuzhong", "wanjian", "nanman", "taoyuan", "wugu", "huogong", "jiedao", "zhibi", "yuanjiao", "yiyi", "tiesuo", "lebu", "bingliang", "shandian"];
+  for (const name of singleDirectNames) {
+    const directCards = p.hand.filter(c => c.name === name);
+    for (const c of directCards) {
+      // 检查通用校验（不带目标先验基础条件？validatePlayCard 会验目标，这里先枚举目标算合法目标集）
+      const targets = computeValidTargets(state, p.seat, [c.uid], name);
+      // 如果基础条件就不允许（例如满血桃、超杀次数杀），合法目标为空且非自动目标牌——再测一次 self/0 目标是否因非目标原因失败
+      const testSelf = validateBasicPlayWithoutTarget(state, p.seat, [c.uid], name);
+      if (!testSelf) continue;
+      if (CARD_INFO[name].targetType === "other" || CARD_INFO[name].targetType === "any") {
+        if (targets.length === 0 && !(name === "sha" && isShaLimitedOnlyByCount(state, p))) continue;
+      }
+      pushPlayOption(state, p, out, {
+        cardName: name,
+        label: cardLabel(c),
+        cardUids: [c.uid],
+        allCompatibleUids: [c.uid],
+        targetSeats: targets,
+      });
+    }
+    // 装备牌直接装备
+  }
+
+  // 装备牌（手牌）
+  for (const c of p.hand) {
+    if (CARD_INFO[c.name].category === "equip") {
+      out.push({
+        cardName: c.name,
+        label: `装备·${cardLabel(c)}`,
+        cardUids: [c.uid],
+        allCompatibleUids: [c.uid],
+        needsTargets: { min: 0, max: 0, seats: [] },
+      });
+    }
+  }
+
+  // 2. 转化牌出牌
+  const convList: { cardName: CardName; skillId: string; label: string; isSkill: boolean }[] = [
+    { cardName: "sha", skillId: "wusheng", label: "武圣·杀", isSkill: true },
+    { cardName: "sha", skillId: "longdan", label: "龙胆·杀", isSkill: true },
+    { cardName: "guohe", skillId: "qixi", label: "奇袭·过河拆桥", isSkill: true },
+    { cardName: "lebu", skillId: "guose", label: "国色·乐不思蜀", isSkill: true },
+    { cardName: "bingliang", skillId: "duanliang", label: "断粮·兵粮寸断", isSkill: true },
+    { cardName: "tiesuo", skillId: "lianhuan", label: "连环·铁索", isSkill: true },
+    { cardName: "wanjian", skillId: "luanji", label: "乱击·万箭", isSkill: true },
+  ];
+  for (const item of convList) {
+    if (!isShownGeneralSkill(state, p, item.skillId)) continue;
+    const compatible: string[] = [];
+    for (const c of allCards) {
+      if (canRepresentCard(state, p, [c.uid], item.cardName, { context: "play", skillId: item.skillId }).ok) compatible.push(c.uid);
+    }
+    // 乱击需要两张同花色
+    if (item.skillId === "luanji") {
+      // 分组花色给出每个可组成的同花色牌组（用 PlayableCardOption 分别列出按花色的选项）
+      for (const suit of ["spade", "heart", "club", "diamond"] as const) {
+        const sameSuit = p.hand.filter(c => cardSuitFor(state, c, p) === suit).map(c => c.uid);
+        if (sameSuit.length >= 2) {
+          pushPlayOption(state, p, out, {
+            cardName: item.cardName,
+            label: `${item.label}(${suitLabelShort(suit)})`,
+            cardUids: sameSuit.slice(0, 2),
+            allCompatibleUids: sameSuit,
+            skillId: item.skillId,
+          });
+        }
+      }
+      continue;
+    }
+    if (compatible.length === 0) continue;
+    // 对多目标/无目标转化给出合法目标
+    pushPlayOption(state, p, out, {
+      cardName: item.cardName,
+      label: item.label,
+      cardUids: [compatible[0]],
+      allCompatibleUids: compatible,
+      skillId: item.skillId,
+    });
+  }
+
+  // 丈八蛇矛：两张手牌当杀
+  if (p.equip.weapon?.name === "zhangba" && p.hand.length >= 2) {
+    pushPlayOption(state, p, out, {
+      cardName: "sha",
+      label: "丈八蛇矛·两牌当杀",
+      cardUids: p.hand.slice(0, 2).map(c => c.uid),
+      allCompatibleUids: p.hand.map(c => c.uid),
+      skillId: "zhangba_weapon",
+    });
+  }
+
+  // 朱雀羽扇：普通杀当火杀
+  if (p.equip.weapon?.name === "zhuque") {
+    const normalShas = p.hand.filter(c => c.name === "sha" && !c.nature);
+    for (const c of normalShas) {
+      const targets = computeValidTargets(state, p.seat, [c.uid], "sha", undefined, "fire");
+      if (validateBasicPlayWithoutTarget(state, p.seat, [c.uid], "sha")) {
+        out.push({
+          cardName: "sha",
+          label: "朱雀·火杀",
+          cardUids: [c.uid],
+          allCompatibleUids: [c.uid],
+          option: "fire",
+          needsTargets: { min: 1, max: 1, seats: targets },
+        });
+      }
+    }
+  }
+
+  // 重铸选项：铁索连环、知己知彼（含连环转化梅花）
+  const recastUids = p.hand.filter(c => c.name === "tiesuo" || c.name === "zhibi" || (isShownGeneralSkill(state, p, "lianhuan") && cardSuitFor(state, c, p) === "club")).map(c => c.uid);
+  if (recastUids.length > 0) {
+    out.push({
+      cardName: "tiesuo",
+      label: "重铸（摸1张）",
+      cardUids: [recastUids[0]],
+      allCompatibleUids: recastUids,
+      recast: true,
+      needsTargets: { min: 0, max: 0, seats: [] },
+    });
+  }
+}
+
+function suitLabelShort(s: string): string {
+  return s === "spade" ? "♠" : s === "heart" ? "♥" : s === "club" ? "♣" : "♦";
+}
+
+function isShaLimitedOnlyByCount(state: EngineState, p: PlayerState): boolean {
+  if (p.shaUsed < shaQuotaOf(state, p.seat)) return false;
+  return true;
+}
+
+import { validatePlayCard, validateRecast } from "./query";
+
+function validateBasicPlayWithoutTarget(state: EngineState, seat: number, uids: string[], name: CardName): boolean {
+  const p = state.players[seat];
+  if (!p.alive || state.turnStep !== "play" || state.currentTurn !== seat) return false;
+  if (name === "tao" && p.hp >= p.maxHp) return false;
+  if (name === "jiu" && p.jiuUsedThisTurn >= 1) return false;
+  if (name === "sha" && !isShownGeneralSkill(state, p, "paoxiao") && p.equip.weapon?.name !== "zhuge" && p.shaUsed >= shaQuotaOf(state, seat)) return false;
+  return true;
+}
+
+function pushPlayOption(
+  state: EngineState,
+  p: PlayerState,
+  out: PlayableCardOption[],
+  item: { cardName: CardName; label: string; cardUids: string[]; allCompatibleUids: string[]; skillId?: string; targetSeats?: number[] }
+): void {
+  const name = item.cardName;
+  const info = CARD_INFO[name];
+
+  // 借刀两段目标
+  if (name === "jiedao") {
+    const firstSeats: number[] = [];
+    const secondByFirst: Record<number, number[]> = {};
+    for (const w of alivePlayers(state)) {
+      if (w.seat === p.seat || !w.equip.weapon) continue;
+      if (isShownGeneralSkill(state, w, "weimu")) continue; // 借刀梅花黑色，帷幕防黑色锦囊
+      const vSeats = alivePlayers(state).filter(v => canPlayerShaOther(state, w.seat, v.seat)).map(v => v.seat);
+      if (vSeats.length > 0) {
+        firstSeats.push(w.seat);
+        secondByFirst[w.seat] = vSeats;
+      }
+    }
+    if (firstSeats.length > 0 && validateBasicPlayWithoutTarget(state, p.seat, item.cardUids, name)) {
+      out.push({
+        cardName: name,
+        label: item.label,
+        cardUids: item.cardUids,
+        allCompatibleUids: item.allCompatibleUids,
+        viaSkillId: item.skillId,
+        needsTargets: { min: 2, max: 2, seats: firstSeats },
+        pairTargets: { firstSeats, secondByFirst },
+      });
+    }
+    return;
+  }
+
+  const needsT = info.targetType === "other" || info.targetType === "any" ? { min: 1, max: 1 } : info.targetType === "oneOrTwo" ? { min: 1, max: 2 } : { min: 0, max: 0 };
+  let seats = item.targetSeats ?? computeValidTargets(state, p.seat, item.cardUids, name, item.skillId);
+  // 对单张转化代表牌（如武圣红牌当杀）要计算全部兼容牌共同或各自目标：取所有兼容牌目标的并集（选具体哪张时再精确过滤也可由前端简单处理——为精准，当 allCompatibleUids 有多张时合并所有通过 validate 的目标并集，可能个别牌差1距离，玩家提交时后端兜底提示）
+  if (info.targetType === "other" || info.targetType === "any") {
+    if (seats.length === 0 && !validateBasicPlayWithoutTarget(state, p.seat, item.cardUids, name)) return;
+    if (seats.length === 0) return;
+  }
+  out.push({
+    cardName: name,
+    label: item.label,
+    cardUids: item.cardUids,
+    allCompatibleUids: item.allCompatibleUids,
+    viaSkillId: item.skillId,
+    needsTargets: { min: needsT.min, max: needsT.max, seats },
+  });
+}
+
+function computeValidTargets(state: EngineState, seat: number, uids: string[], name: CardName, skillId?: string, option?: string): number[] {
+  const info = CARD_INFO[name];
+  if (info.targetType === "self" || info.targetType === "none") {
+    return validatePlayCard(state, seat, uids, name, [], skillId, option).ok ? [] : [];
+  }
+  if (info.targetType === "oneOrTwo") {
+    const validOne = alivePlayers(state).map(q => q.seat).filter(s => validatePlayCard(state, seat, uids, name, [s], skillId, option).ok);
+    return validOne;
+  }
+  return alivePlayers(state)
+    .map(q => q.seat)
+    .filter(s => {
+      if (name === "jiedao") return false;
+      return validatePlayCard(state, seat, uids, name, [s], skillId, option).ok;
+    });
+}

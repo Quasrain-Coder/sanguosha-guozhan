@@ -1,0 +1,265 @@
+export type Suit = "spade" | "heart" | "club" | "diamond";
+export type Nature = "normal" | "fire" | "thunder";
+
+export type CardName =
+  | "sha" | "shan" | "tao" | "jiu"
+  | "wuxie"
+  | "juedou" | "guohe" | "shunshou" | "wuzhong" | "wanjian" | "nanman" | "taoyuan" | "wugu"
+  | "huogong" | "jiedao" | "zhibi" | "yuanjiao" | "yiyi" | "tiesuo"
+  | "lebu" | "bingliang" | "shandian"
+  | "zhuge" | "cixiong" | "qinggang" | "hanbing" | "zhangba" | "guanshi" | "qilin" | "zhuque" | "wuliu" | "sanjian"
+  | "bagua" | "renwang" | "tengjia" | "baiyin"
+  | "jueying" | "dilu" | "zhuahuang"
+  | "dawan" | "chitu" | "zixin";
+
+export type CardCategory = "basic" | "trick" | "delay" | "equip";
+export type EquipSlot = "weapon" | "armor" | "horsePlus" | "horseMinus" | "treasure";
+
+export interface Card {
+  uid: string;
+  name: CardName;
+  suit: Suit;
+  rank: number;
+  nature?: Nature;
+  guo?: boolean;
+}
+
+export type Faction = "wei" | "shu" | "wu" | "qun" | "jin";
+export type PublicFaction = Faction | "ye" | "unknown";
+export type Sex = "male" | "female";
+
+export interface GeneralDef {
+  id: string;
+  name: string;
+  sex: Sex;
+  faction: Faction;
+  hp: number;
+  skills: string[];
+  pack: string;
+}
+
+export type SkillKind = "active" | "trigger" | "lock" | "viewAs" | "limit";
+
+export interface SkillDef {
+  id: string;
+  name: string;
+  desc: string;
+  kind: SkillKind;
+  limited?: boolean;
+}
+
+export interface Marks {
+  xianqu: number;
+  zhulian: number;
+  yinyang: number;
+  yexinjia: number;
+}
+
+export interface LogEntry {
+  seq: number;
+  text: string;
+  kind?: "play" | "damage" | "reveal" | "death" | "skill" | "turn" | "system" | "win";
+  turn?: number;
+}
+
+export interface PeekNote {
+  id: number;
+  title: string;
+  text?: string;
+  cards?: Card[];
+  generals?: { id: string; name: string; faction: Faction; hp: number; skills: string[] }[];
+  turn: number;
+}
+
+export type GameCommand =
+  | { kind: "choose_generals"; mainId: string; viceId: string }
+  | {
+      kind: "play_card";
+      cardUids: string[];
+      cardName: CardName;
+      targetSeats: number[];
+      skillId?: string;
+      option?: string; // e.g. "fire" for zhuque, wuxie mode
+      wuxieMode?: "single" | "faction";
+    }
+  | { kind: "recast_card"; cardUids: string[]; cardName: CardName }
+  | { kind: "show_general"; slot: 0 | 1 }
+  | { kind: "activate_skill"; skillId: string; cardUids?: string[]; targetSeats?: number[]; option?: string }
+  | {
+      kind: "use_mark";
+      mark: "xianqu" | "zhulian" | "yinyang";
+      targetSeat?: number;
+      generalSlot?: 0 | 1;
+    }
+  | { kind: "end_play" }
+  | { kind: "pass" }
+  | {
+      kind: "answer";
+      cardUids?: string[];
+      option?: string;
+      targetSeats?: number[];
+      order?: string[];
+    };
+
+export interface CardUiHint {
+  uid: string;
+  label: string;
+  card?: Card; // omitted when hidden
+  hidden?: boolean;
+}
+
+export interface PendingView {
+  tag: string;
+  playerId: number;
+  title: string;
+  prompt: string;
+  canPass: boolean;
+  timeoutMs: number;
+  deadline: number | null;
+  publicSummary: string;
+  extra?: Record<string, any>;
+  // Populated ONLY for the player who must answer:
+  hints?: {
+    allowedCardUids?: string[];
+    minCards?: number;
+    maxCards?: number;
+    allowedTargetSeats?: number[];
+    minTargets?: number;
+    maxTargets?: number;
+    choices?: { value: string; label: string }[];
+    cardChoices?: CardUiHint[];
+    assignCards?: Card[];
+    preselectedOption?: string;
+    combos?: string[][];
+  };
+}
+
+export interface PlayerView {
+  seat: number;
+  name: string;
+  isBot: boolean;
+  connected: boolean;
+  autoPlay: boolean;
+  alive: boolean;
+  hp: number;
+  maxHp: number;
+  singleHp: boolean;
+  publicFaction: PublicFaction;
+  realFactionForViewer?: PublicFaction; // only for self, or after game over
+  mainGeneral: { id: string; name: string; faction: Faction; hp: number; skills: string[]; sex: Sex } | null;
+  viceGeneral: { id: string; name: string; faction: Faction; hp: number; skills: string[]; sex: Sex } | null;
+  mainHidden: boolean;
+  viceHidden: boolean;
+  handCount: number;
+  hand: Card[]; // populated ONLY for viewer's own seat
+  overflowCount: number; // 空城置武将牌上的牌数
+  equip: Partial<Record<EquipSlot, Card>>;
+  judge: Card[];
+  chained: boolean;
+  marks: Marks;
+  lastAction?: string;
+}
+
+export interface ActiveSkillOption {
+  skillId: string;
+  name: string;
+  kind: SkillKind;
+  desc: string;
+  enabled: boolean;
+  reason?: string;
+  needsCards?: { min: number; max: number };
+  allowedCardUids?: string[];
+  needsTargets?: { min: number; max: number; seats: number[] };
+  options?: { value: string; label: string }[];
+  limited?: boolean;
+  usedLimited?: boolean;
+}
+
+export interface PlayableCardOption {
+  cardName: CardName;
+  label: string;
+  cardUids?: string[]; // 直接点击推荐选中的牌组（单张时 1 个）
+  allCompatibleUids?: string[]; // 可参与此出法的所有手牌/装备牌 uid（供多选转化筛选）
+  viaSkillId?: string;
+  needsTargets: { min: number; max: number; seats: number[] };
+  recast?: boolean;
+  option?: string;
+  wuxieModes?: boolean;
+  pairTargets?: { firstSeats: number[]; secondByFirst: Record<number, number[]> }; // 借刀两段目标
+}
+
+export interface GameView {
+  phase: "choose" | "playing" | "over";
+  turnNumber: number;
+  currentTurn: number;
+  phaseStep: string | null;
+  phaseLabel: string;
+  players: PlayerView[];
+  candidates?: string[]; // ONLY viewer's own candidates during choose
+  chooseReadySeats: number[];
+  myMainChoice?: string | null;
+  myViceChoice?: string | null;
+  deckCount: number;
+  discard: Card[];
+  viewerSeat: number | null;
+  myFaction: PublicFaction;
+  myKnownGenerals: Record<number, { main?: string; vice?: string }>;
+  myPeeks: PeekNote[];
+  pending: PendingView | null;
+  winner: { faction: PublicFaction; seats: number[] } | null;
+  logs: LogEntry[];
+  selfControls?: {
+    canEndPlay: boolean;
+    canShow: boolean[];
+    activeSkills: ActiveSkillOption[];
+    playableCards: PlayableCardOption[];
+    marksUsable: { mark: "xianqu" | "zhulian" | "yinyang"; count: number }[];
+  };
+}
+
+export interface RoomSeatView {
+  seat: number;
+  nickname: string | null;
+  isBot: boolean;
+  ready: boolean;
+  connected: boolean;
+  isSelf: boolean;
+  isHost: boolean;
+}
+
+export interface RoomView {
+  roomId: string;
+  status: "lobby" | "playing" | "over";
+  hostSeat: number | null;
+  mySeat: number | null;
+  playerCount: number;
+  turnSeconds: number;
+  actionSeconds: number;
+  seats: RoomSeatView[];
+  spectators: string[];
+  game: GameView | null;
+}
+
+export type ClientMessage =
+  | { type: "auth"; accessCode: string; nickname: string; token?: string }
+  | { type: "create_room"; playerCount?: number; turnSeconds?: number; actionSeconds?: number }
+  | { type: "join_room"; roomId: string }
+  | { type: "leave_room" }
+  | { type: "sit"; seat: number }
+  | { type: "stand" }
+  | { type: "add_bot"; seat?: number }
+  | { type: "remove_seat"; seat: number }
+  | { type: "set_room_config"; playerCount?: number; turnSeconds?: number; actionSeconds?: number }
+  | { type: "ready"; ready: boolean }
+  | { type: "start_game" }
+  | { type: "rematch" }
+  | { type: "set_autoplay"; auto: boolean }
+  | { type: "game_cmd"; cmd: GameCommand }
+  | { type: "ping" };
+
+export type ServerMessage =
+  | { type: "auth_ok"; token: string; nickname: string; roomId?: string }
+  | { type: "room_state"; room: RoomView | null }
+  | { type: "notice"; message: string }
+  | { type: "error"; message: string }
+  | { type: "pong" };
