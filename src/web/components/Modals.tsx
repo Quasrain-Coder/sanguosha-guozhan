@@ -157,11 +157,13 @@ export function PendingModal(props: {
     case "guanxing": {
       const cards = hints.assignCards || [];
       const move = (idx: number, dir: -1 | 1) => {
-        const next = guanxingOrder.slice();
-        const j = idx + dir;
-        if (j < 0 || j >= next.length) return;
-        [next[idx], next[j]] = [next[j], next[idx]];
-        setGuanxingOrder(next);
+        setGuanxingOrder(prev => {
+          const next = prev.slice();
+          const j = idx + dir;
+          if (j < 0 || j >= next.length) return prev;
+          [next[idx], next[j]] = [next[j], next[idx]];
+          return next;
+        });
       };
       const orderedCards = guanxingOrder.map(id => cards.find(c => c.uid === id)!).filter(Boolean);
       body = (

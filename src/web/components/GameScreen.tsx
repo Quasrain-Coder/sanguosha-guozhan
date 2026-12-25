@@ -577,42 +577,35 @@ function ChoosePhaseView(props: {
   renderSeatsSummary: boolean;
 }) {
   const { game, onGameCmd } = props;
-  const [mainSel, setMainSel] = useState<string | null>(null);
-  const [viceSel, setViceSel] = useState<string | null>(null);
+  const [sel, setSel] = useState<{ main: string | null; vice: string | null }>({ main: null, vice: null });
+  const mainSel = sel.main;
+  const viceSel = sel.vice;
   const [error, setError] = useState("");
 
   const candidates = game.candidates || [];
   const hasChosen = game.viewerSeat !== null && game.chooseReadySeats.includes(game.viewerSeat);
 
+  // 使用函数式状态更新：即使同一帧内连续快速点击两次，也严格按顺序推进主/副槽，绝不读旧闭包
   const handleClickCand = (id: string) => {
     setError("");
-    if (id === mainSel) {
-      setMainSel(null);
-      return;
-    }
-    if (id === viceSel) {
-      setViceSel(null);
-      return;
-    }
-    if (!mainSel) {
-      setMainSel(id);
-      return;
-    }
-    if (!viceSel) {
-      if (factionOf(id) === factionOf(mainSel)) {
-        setViceSel(id);
-      } else {
-        setMainSel(id);
-        setError("国战双将须同一势力，已替换主将选择，请再选一张同势力的副将");
+    setSel(prev => {
+      if (id === prev.main) return { ...prev, main: null };
+      if (id === prev.vice) return { ...prev, vice: null };
+      if (!prev.main) return { main: id, vice: prev.vice };
+      if (!prev.vice) {
+        if (factionOf(id) === factionOf(prev.main)) {
+          return { main: prev.main, vice: id };
+        } else {
+          setError("国战双将须同一势力，已替换主将选择，请再选一张同势力的副将");
+          return { main: id, vice: null };
+        }
       }
-      return;
-    }
-    // 两个都已选：替换副将（若与新主将同势力）或替换主将
-    if (factionOf(id) === factionOf(mainSel)) setViceSel(id);
-    else {
-      setMainSel(id);
-      if (factionOf(viceSel) !== factionOf(id)) setViceSel(null);
-    }
+      if (factionOf(id) === factionOf(prev.main)) {
+        return { main: prev.main, vice: id };
+      }
+      const nextVice = prev.vice && factionOf(prev.vice) === factionOf(id) ? prev.vice : null;
+      return { main: id, vice: nextVice };
+    });
   };
 
   const pairHintFor = (id: string): string | undefined => {
@@ -656,11 +649,7 @@ function ChoosePhaseView(props: {
               <button
                 className="btn btn-sm"
                 disabled={!mainSel || !viceSel}
-                onClick={() => {
-                  const t = mainSel;
-                  setMainSel(viceSel);
-                  setViceSel(t);
-                }}
+                onClick={() => setSel(prev => ({ main: prev.vice, vice: prev.main }))}
               >
                 交换主副将
               </button>
