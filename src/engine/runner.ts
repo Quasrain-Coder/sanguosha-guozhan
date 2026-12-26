@@ -1,4 +1,4 @@
-import type { Card, GameCommand } from "../shared/types";
+import type { Card, GameCommand, LogEntry } from "../shared/types";
 import { CARD_INFO, cardLabel } from "./data/cards";
 import { GENERALS } from "./data/generals";
 import { makeDamageStep, pushNext } from "./flow";
@@ -217,7 +217,7 @@ function makeFreshDeck(): Card[] {
 }
 
 // 选将完成后初始化双将、体力、发4张手牌并决定先手
-function finalizeGeneralsAndStart(state: EngineState): void {
+function finalizeGeneralsAndStart(state: EngineState, autoAdvance = true): void {
   for (const p of state.players) {
     recalcHpLimitForState(state, p, true);
   }
@@ -236,42 +236,69 @@ function finalizeGeneralsAndStart(state: EngineState): void {
   state.phase = "playing";
   log(state, `双将选定，每人初始摸4张手牌。先手为 ${playerLabel(state.players[firstSeat])}！（提示：暗置武将技能不生效，到自己的出牌阶段可先点【明置】亮将，首亮还有奖励！）`, "system");
   pushNext(state, { type: "start_turn", seat: firstSeat });
-  advance(state);
+  if (autoAdvance) advance(state);
+}
+
+export interface StepResult {
+  // 是否执行了一个队列步骤
+  stepped: boolean;
+  // 该步骤是否产生了新的日志（用于服务端区分「操作节拍」与「静默簿记」）
+  loggedKind: LogEntry["kind"] | null;
+  // 该步骤是否新打开了一个待响应提示
+  openedPending: boolean;
+}
+
+// 单步推进：只执行一个队列步骤（供服务端按节拍广播与悬停）；语义与 advance 完全一致
+export function stepEngine(state: EngineState): StepResult {
+  const idle: StepResult = { stepped: false, loggedKind: null, openedPending: false };
+  if (state.phase === "over" || state.pending) return idle;
+
+  if (state.ruleset === "v2" && state.queue.length === 0 && state.turnStep === "play") {
+    tryReconcileKuangfu(state);
+  }
+
+  if (state.queue.length === 0) {
+    // 自愈保护：当前回合玩家在结算中途阵亡时，队列清空后不能停在死人的回合
+    const curPlayer = state.players[state.currentTurn];
+    if (state.phase === "playing" && (!curPlayer || !curPlayer.alive || !state.turnStep)) {
+      if (curPlayer && !curPlayer.alive) {
+        curPlayer.lastAction = "回合中阵亡";
+        log(state, `${playerLabel(curPlayer)}在回合中阵亡，回合结束，移交给下一位存活玩家`, "system");
+        // 回合角色已阵亡且队列空：直接进入下家，不反复弹 after_turn
+        pushNext(state, { type: "next_turn" });
+      } else {
+        pushNext(state, { type: "after_turn", seat: state.currentTurn });
+      }
+      checkVictory(state);
+      bump(state);
+      return { stepped: true, loggedKind: "system", openedPending: false };
+    }
+    return idle;
+  }
+
+  const logSeqBefore = state.nextLogSeq;
+  const step = state.queue.shift()!;
+  runStep(state, step);
+  checkVictory(state);
+  bump(state);
+  const newest = state.nextLogSeq > logSeqBefore ? state.logs[state.logs.length - 1] : undefined;
+  return {
+    stepped: true,
+    loggedKind: newest ? (newest.kind ?? "play") : null,
+    openedPending: state.pending !== null,
+  };
 }
 
 // 主循环：执行队列步骤直到遇到需要玩家输入的 pending、自由出牌阶段、或游戏结束
 export function advance(state: EngineState, maxSteps = 20000): void {
   let count = 0;
   for (;;) {
-    if (state.ruleset === "v2" && !state.pending && state.queue.length === 0 && state.turnStep === "play") {
-      tryReconcileKuangfu(state);
+    const r = stepEngine(state);
+    if (!r.stepped) break;
+    count++;
+    if (count > maxSteps) {
+      throw new Error(`Engine step budget exceeded (${maxSteps}); possible loop. phase=${state.phase} turn=${state.turnNumber}`);
     }
-    while (state.phase !== "over" && !state.pending && state.queue.length > 0) {
-      const step = state.queue.shift()!;
-      runStep(state, step);
-      count++;
-      if (count > maxSteps) {
-        throw new Error(`Engine step budget exceeded (${maxSteps}); possible loop. phase=${state.phase} turn=${state.turnNumber} step=${JSON.stringify(step)}`);
-      }
-    }
-    // 自愈保护：若当前回合玩家在出牌/结算中途阵亡（如苦肉/强袭失血或反伤致死），队列清空后不能停在死人的回合
-    if (state.phase === "playing" && !state.pending && state.queue.length === 0) {
-      const curPlayer = state.players[state.currentTurn];
-      if (!curPlayer || !curPlayer.alive || !state.turnStep) {
-        if (curPlayer && !curPlayer.alive) {
-          curPlayer.lastAction = "回合中阵亡";
-          log(state, `${playerLabel(curPlayer)}在回合中阵亡，回合结束，移交给下一位存活玩家`, "system");
-        }
-        if (curPlayer && !curPlayer.alive) {
-          // 回合角色已阵亡且队列空：直接进入下家，不反复弹 after_turn
-          pushNext(state, { type: "next_turn" });
-        } else {
-          pushNext(state, { type: "after_turn", seat: state.currentTurn });
-        }
-        continue; // 继续推进下一位玩家回合
-      }
-    }
-    break;
   }
   checkVictory(state);
   bump(state);
@@ -411,8 +438,19 @@ function buildShaSafeContext(state: EngineState, sourceSeat: number, targetSeat:
   return buildShaContext(state, sourceSeat, targetSeat, [], nature, true, bonus, "spade");
 }
 
-// 外部玩家指令入口（返回 ok / reason；内部自动 advance 推进队列）
-export function dispatch(state: EngineState, playerId: number, cmd: GameCommand): { ok: boolean; reason?: string } {
+export interface DispatchOptions {
+  // 默认 true：指令后立即推进队列直到下一个待响应点；服务端按节拍播报时传 false，改由 stepEngine 逐拍推进
+  autoAdvance?: boolean;
+}
+
+// 外部玩家指令入口（返回 ok / reason；默认内部自动 advance 推进队列）
+export function dispatch(
+  state: EngineState,
+  playerId: number,
+  cmd: GameCommand,
+  opts?: DispatchOptions
+): { ok: boolean; reason?: string } {
+  const autoAdvance = opts?.autoAdvance !== false;
   if (state.phase === "over") return { ok: false, reason: "对局已经结束" };
 
   if (state.phase === "choose") {
@@ -435,7 +473,7 @@ export function dispatch(state: EngineState, playerId: number, cmd: GameCommand)
     bump(state);
 
     if (state.chooseSubmitted.length >= state.players.length) {
-      finalizeGeneralsAndStart(state);
+      finalizeGeneralsAndStart(state, autoAdvance);
     }
     return { ok: true };
   }
@@ -444,7 +482,7 @@ export function dispatch(state: EngineState, playerId: number, cmd: GameCommand)
   if (state.pending) {
     if (cmd.kind === "pass" || cmd.kind === "answer") {
       const res = answerPrompt(state, playerId, cmd as any);
-      if (res.ok) advance(state);
+      if (res.ok && autoAdvance) advance(state);
       return res;
     }
     return { ok: false, reason: "当前有必须处理的响应提示，请先作答" };
@@ -467,7 +505,7 @@ export function dispatch(state: EngineState, playerId: number, cmd: GameCommand)
       }
       const ok = revealGeneral(state, playerId, cmd.slot);
       if (!ok) return { ok: false, reason: "该位置武将不存在或已经明置" };
-      advance(state);
+      if (autoAdvance) advance(state);
       return { ok: true };
     }
 
@@ -488,7 +526,7 @@ export function dispatch(state: EngineState, playerId: number, cmd: GameCommand)
         if (!p.typesPlayedInPlay.includes(cat)) p.typesPlayedInPlay.push(cat);
       }
       startCardUse(state, playerId, cmd.cardName, cmd.cardUids, cmd.targetSeats, v.nature ?? "normal", v.virtual, v.skillId, cmd.option);
-      advance(state);
+      if (autoAdvance) advance(state);
       return { ok: true };
     }
 
@@ -499,13 +537,13 @@ export function dispatch(state: EngineState, playerId: number, cmd: GameCommand)
       addToDiscard(state, removed);
       drawCards(state, p, removed.length);
       log(state, `${playerLabel(p)}重铸了${removed.length}张牌，摸了${removed.length}张牌`, "play");
-      advance(state);
+      if (autoAdvance) advance(state);
       return { ok: true };
     }
 
     case "activate_skill": {
       const res = executeActiveSkill(state, playerId, cmd.skillId, cmd.cardUids ?? [], cmd.targetSeats ?? [], cmd.option);
-      if (res.ok) advance(state);
+      if (res.ok && autoAdvance) advance(state);
       return res;
     }
 
@@ -531,7 +569,7 @@ export function dispatch(state: EngineState, playerId: number, cmd: GameCommand)
             const gid = slot === 0 ? t.mainId : t.viceId;
             if (gid && !(slot === 0 ? t.shownMain : t.shownVice)) {
               const g = GENERALS[gid];
-              addPeekNoteSafe(state, p.seat, `先驱偷看 · ${t.name}的${slot === 0 ? "主将" : "副将"}`, [g]);
+              addPeekNoteSafe(state, p.seat, `先驱偷看 · ${t.name}的${slot === 0 ? "主将" : "副将"}`, [g], `known:${t.seat}:${slot === 0 ? "main" : "vice"}`);
               log(state, `${playerLabel(p)}偷看了${playerLabel(t)}的一张暗置武将牌（结果仅自己可见，见密报）`, "skill");
             }
           }
@@ -544,7 +582,7 @@ export function dispatch(state: EngineState, playerId: number, cmd: GameCommand)
         log(state, `${playerLabel(p)}使用【阴阳鱼】标记，摸了1张牌`, "skill");
       }
       bump(state);
-      advance(state);
+      if (autoAdvance) advance(state);
       return { ok: true };
     }
 
@@ -552,7 +590,7 @@ export function dispatch(state: EngineState, playerId: number, cmd: GameCommand)
       if (state.turnStep !== "play" || state.currentTurn !== playerId) return { ok: false, reason: "当前不是你的出牌阶段" };
       p.lastAction = "结束出牌";
       pushNext(state, { type: "phase_discard", seat: playerId });
-      advance(state);
+      if (autoAdvance) advance(state);
       return { ok: true };
     }
     default:
@@ -561,8 +599,9 @@ export function dispatch(state: EngineState, playerId: number, cmd: GameCommand)
 }
 
 import { addPeekNote } from "./helpers";
-function addPeekNoteSafe(state: EngineState, seat: number, title: string, gs: any[]): void {
+function addPeekNoteSafe(state: EngineState, seat: number, title: string, gs: any[], knownKey?: string): void {
   addPeekNote(state, seat, title, {
+    ...(knownKey ? { text: knownKey } : {}),
     generals: gs.map(g => ({ id: g.id, name: g.name, faction: g.faction, hp: g.hp, skills: g.skills })),
   });
 }

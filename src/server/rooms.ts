@@ -7,8 +7,16 @@ import {
   createGame,
   dispatch,
   projectGameForPlayer,
+  stepEngine,
 } from "../engine";
 import type { EngineState } from "../engine";
+
+export interface RoomPacing {
+  // 每个原子操作节拍（出牌、响应、无懈、判定、伤害、技能等）的最短悬停播报时长
+  actionDwellMs: number;
+  // 回合/阶段过渡节拍（回合开始、摸牌、进入出牌阶段等）的最短悬停时长
+  phaseDwellMs: number;
+}
 
 export interface SeatInfo {
   token: string;
@@ -48,12 +56,16 @@ export class Room {
 
   game: EngineState | null = null;
 
-  private botTimer: NodeJS.Timeout | null = null;
+  private stepTimer: NodeJS.Timeout | null = null;
   private deadlineTimer: NodeJS.Timeout | null = null;
   private trackedPending: object | null = null;
   private deadlineValue: number | null = null;
   private turnTrackedNum = -1;
   private turnDeadlineValue: number | null = null;
+  private turnTimerArmed = false;
+  private lastBeatAt = 0;
+  private nextDwellMs = 0;
+  private lastBroadcastVersion = -1;
   private autoPilotSeats = new Set<number>(); // 本回合超时自动打完的座位
   private botStepsInTurn = 0;
   private botTurnNumber = -1;
@@ -61,9 +73,20 @@ export class Room {
 
   lastActivity = Date.now();
   readonly botDelayMs: number;
+  readonly pacing: RoomPacing;
   readonly callbacks: RoomCallbacks;
 
-  constructor(roomId: string, hostToken: string, playerCount: number, turnSeconds: number, actionSeconds: number, botDelayMs: number, callbacks: RoomCallbacks, ruleset: "classic" | "v2" = "v2") {
+  constructor(
+    roomId: string,
+    hostToken: string,
+    playerCount: number,
+    turnSeconds: number,
+    actionSeconds: number,
+    botDelayMs: number,
+    callbacks: RoomCallbacks,
+    ruleset: "classic" | "v2" = "v2",
+    pacing?: Partial<RoomPacing>
+  ) {
     this.roomId = roomId;
     this.hostToken = hostToken;
     this.ruleset = ruleset === "classic" ? "classic" : "v2";
@@ -71,6 +94,10 @@ export class Room {
     this.turnSeconds = clampInt(turnSeconds, 15, 600, 90);
     this.actionSeconds = clampInt(actionSeconds, 8, 120, 25);
     this.botDelayMs = botDelayMs;
+    this.pacing = {
+      actionDwellMs: Math.max(0, pacing?.actionDwellMs ?? 3000),
+      phaseDwellMs: Math.max(0, pacing?.phaseDwellMs ?? 1000),
+    };
     this.callbacks = callbacks;
     this.seats = Array.from({ length: this.playerCount }, () => null);
   }
@@ -384,7 +411,8 @@ export class Room {
       this.game.players[i].isBot = s.isBot;
       this.game.players[i].autoPlay = false;
     }
-    advance(this.game);
+    this.lastBeatAt = 0;
+    this.nextDwellMs = 0;
     this.status = "playing";
     this.lastActivity = Date.now();
     this.broadcastNow();
@@ -400,8 +428,11 @@ export class Room {
     if (this.status !== "playing" || this.game.phase !== "playing" && this.game.phase !== "choose") return "对局已结束，请等待房主再来一局";
     this.lastActivity = Date.now();
 
-    const res = dispatch(this.game, seat, cmd);
+    // 不在此处自动跑完队列：先广播这一手，再由 pump 按节拍逐拍推进（保证每个原子操作都悬停播报）
+    const res = dispatch(this.game, seat, cmd, { autoAdvance: false });
     if (!res.ok) return res.reason || "操作不合法";
+    this.clearStepTimer();
+    this.markBeat(cmd.kind === "end_play" || cmd.kind === "choose_generals" ? "phase" : "action");
     this.pump();
     return null;
   }
@@ -411,141 +442,233 @@ export class Room {
     const seat = this.getSeatIndexByToken(client.token!);
     if (seat === null || !this.game.players[seat]) return "你不在座位上";
     this.game.players[seat].autoPlay = !!auto;
+    this.clearStepTimer();
     this.pump();
     return null;
   }
 
-  // 核心调度：推进队列、为 AI/托管/超时安排定时器
-  pump(): void {
+  // 记录一个可见节拍：从这一刻起，下一个自动节拍至少等待对应悬停时长
+  private markBeat(kind: "action" | "phase"): void {
+    this.lastBeatAt = Date.now();
+    this.nextDwellMs = kind === "action" ? this.pacing.actionDwellMs : this.pacing.phaseDwellMs;
+  }
+
+  private dwellRemainingMs(): number {
+    return Math.max(0, this.lastBeatAt + this.nextDwellMs - Date.now());
+  }
+
+  private scheduleStep(delayMs: number, fn: () => void): void {
+    this.clearStepTimer();
+    const delay = Math.max(0, delayMs);
+    this.stepTimer = setTimeout(() => {
+      this.stepTimer = null;
+      if (this.destroyed) return;
+      try {
+        fn();
+      } catch (err) {
+        this.handleEngineError(err);
+      }
+    }, delay);
+  }
+
+  private armDeadlineTimer(delayMs: number, fn: () => void): void {
+    this.clearDeadlineTimer();
+    this.deadlineTimer = setTimeout(() => {
+      this.deadlineTimer = null;
+      this.turnTimerArmed = false;
+      if (this.destroyed) return;
+      try {
+        fn();
+      } catch (err) {
+        this.handleEngineError(err);
+      }
+    }, Math.max(50, delayMs));
+  }
+
+  // 引擎异常兜底：绝不让定时器里的异常打挂整个 Node 进程；尝试推进队列解开卡死并广播提示
+  private handleEngineError(err: unknown): void {
+    console.error(`[room ${this.roomId}] 引擎推进异常:`, err);
+    if (this.game && this.game.phase !== "over") {
+      try {
+        advance(this.game);
+      } catch {
+        // 推进也失败时保持当前状态，等待玩家或回收
+      }
+    }
+    this.clearStepTimer();
+    this.broadcastViews();
+  }
+
+  // 核心调度：按节拍推进队列、为 AI/托管/超时安排定时器，保证每个原子操作都有足够悬停播报时间
+  pump(forceBroadcast = false): void {
     if (this.destroyed || !this.game) return;
     const game = this.game;
-    advance(game);
     this.lastActivity = Date.now();
+    // 仅在局面真的变化（或连接状态/截止时间变化）时广播，避免按节拍推进时重复投影
+    const flush = () => {
+      if (forceBroadcast || game.version !== this.lastBroadcastVersion) {
+        this.lastBroadcastVersion = game.version;
+        this.broadcastViews();
+      }
+    };
 
     if (game.phase === "over") {
-      if (this.status !== "over") {
-        this.status = "over";
-      }
-      this.clearBotTimer();
+      this.status = "over";
+      this.clearStepTimer();
       this.clearDeadlineTimer();
       this.trackedPending = null;
       this.deadlineValue = null;
       this.turnDeadlineValue = null;
-      this.broadcastNow();
+      this.lastBroadcastVersion = game.version;
+      this.broadcastViews();
       return;
     }
 
-    // 1. 是否有立即需要自动执行的座位（bot / 托管 / 断线 / 回合超时托管）
-    const autoSeat = this.findControlledSeat();
+    const now = Date.now();
+    const waitMs = this.dwellRemainingMs();
 
-    if (autoSeat !== null) {
-      this.clearBotTimer();
+    // 1. 有待响应提示（无懈、出闪、濒死求桃、选牌等）
+    if (game.pending) {
+      const seat = game.pending.playerId;
+      if (this.isSeatAutoControlled(seat)) {
+        this.trackedPending = null;
+        this.deadlineValue = null;
+        this.turnDeadlineValue = null;
+        this.clearDeadlineTimer();
+        if (this.stepTimer === null) {
+          this.scheduleStep(Math.max(this.botDelayMs, waitMs), () => {
+            if (!this.game || !this.game.pending) { this.pump(); return; }
+            const s = this.game.pending.playerId;
+            this.game.players[s].connected = this.isSeatConnected(s);
+            autoAnswerForSeat(this.game, s, { autoAdvance: false });
+            this.markBeat("action");
+            this.pump();
+          });
+        }
+        flush();
+        return;
+      }
+      this.clearStepTimer();
+      if (this.trackedPending !== game.pending) {
+        this.trackedPending = game.pending;
+        this.deadlineValue = now + Math.min(game.pending.timeoutMs, this.actionSeconds * 1000 + 8000);
+        this.armDeadlineTimer(this.deadlineValue - now, () => this.onPendingTimeout());
+        this.lastBroadcastVersion = game.version;
+        this.broadcastViews();
+        return;
+      }
+      flush();
+      return;
+    }
+
+    // 2. 选将阶段
+    if (game.phase === "choose") {
+      this.clearDeadlineTimer();
+      const botSeat = game.players.find(p => !game.chooseSubmitted.includes(p.seat) && this.isSeatAutoControlled(p.seat))?.seat ?? null;
+      if (botSeat !== null) {
+        if (this.stepTimer === null) {
+          this.scheduleStep(Math.max(this.botDelayMs, waitMs), () => {
+            if (!this.game || this.game.phase !== "choose") { this.pump(); return; }
+            autoStepForSeat(this.game, botSeat, { autoAdvance: false });
+            this.markBeat("phase");
+            this.pump();
+          });
+        }
+      } else {
+        this.clearStepTimer();
+      }
+      flush();
+      return;
+    }
+
+    // 3. 队列中还有结算步骤（或回合中阵亡需要自愈）：逐拍推进
+    const needsSelfHeal = !game.turnStep || !game.players[game.currentTurn]?.alive;
+    if (game.queue.length > 0 || needsSelfHeal) {
       this.trackedPending = null;
       this.deadlineValue = null;
       this.turnDeadlineValue = null;
-      this.broadcastViews();
-      const delay = Math.max(0, this.botDelayMs);
-      this.botTimer = setTimeout(() => {
-        this.botTimer = null;
-        if (this.destroyed || !this.game || this.game.phase === "over") return;
-        const s = autoSeat;
-        // 更新断线状态供引擎/视图显示
-        this.game.players[s].connected = this.isSeatConnected(s);
-
-        // 执行该自动座位的一步决策
-        this.syncAutoStep(s);
-        if (this.game) {
-          if (String(this.game.phase) !== "over") {
-            // 单回合 AI 步数保护
-            if (this.botTurnNumber !== this.game.turnNumber) {
-              this.botTurnNumber = this.game.turnNumber;
-              this.botStepsInTurn = 0;
+      this.clearDeadlineTimer();
+      if (this.stepTimer === null) {
+        this.scheduleStep(waitMs, () => {
+          if (!this.game) return;
+          // 静默簿记步骤不产生新日志，直接连续跳过，避免为不可见步骤空等
+          let beat: "action" | "phase" | null = null;
+          for (let i = 0; i < 200; i++) {
+            const r = stepEngine(this.game);
+            if (!r.stepped) break;
+            if (r.openedPending) { beat = "action"; break; }
+            if (r.loggedKind) {
+              beat = r.loggedKind === "turn" || r.loggedKind === "system" ? "phase" : "action";
+              break;
             }
-            this.botStepsInTurn++;
-            if (this.botStepsInTurn > 90 && this.game.turnStep === "play" && !this.game.pending && this.game.currentTurn === s) {
-              dispatch(this.game, s, { kind: "end_play" });
-            }
+            if (this.game.phase === "over") break;
           }
-          // 无论是否刚结束都进入 pump：由 pump 负责终局状态切换、清理定时器并广播最终结算画面
+          if (beat) this.markBeat(beat);
           this.pump();
-        }
-      }, delay);
+        });
+      }
+      flush();
       return;
     }
 
-    // 2. 没有自动动作：为真人 pending 或真人出牌阶段设置超时托管
-    this.clearBotTimer();
-    if (game.pending) {
-      const p = game.pending;
-      const pObj = p;
-      if (this.trackedPending !== pObj) {
-        this.trackedPending = pObj;
-        this.deadlineValue = Date.now() + Math.min(p.timeoutMs, this.actionSeconds * 1000 + 8000);
+    // 4. 自由出牌阶段
+    this.clearStepTimer();
+    this.trackedPending = null;
+    this.deadlineValue = null;
+    if (game.turnStep === "play" && game.players[game.currentTurn]?.alive) {
+      const seat = game.currentTurn;
+      if (this.isSeatAutoControlled(seat)) {
         this.clearDeadlineTimer();
-        const dueMs = Math.max(50, this.deadlineValue - Date.now());
-        this.deadlineTimer = setTimeout(() => {
-          this.deadlineTimer = null;
-          this.onPendingTimeout();
-        }, dueMs);
+        this.turnDeadlineValue = null;
+        this.scheduleStep(Math.max(this.botDelayMs, waitMs), () => {
+          if (!this.game || this.game.phase === "over") return;
+          const s = this.game.currentTurn;
+          this.game.players[s].connected = this.isSeatConnected(s);
+          if (this.botTurnNumber !== this.game.turnNumber) {
+            this.botTurnNumber = this.game.turnNumber;
+            this.botStepsInTurn = 0;
+          }
+          this.botStepsInTurn++;
+          if (this.botStepsInTurn > 90) {
+            dispatch(this.game, s, { kind: "end_play" }, { autoAdvance: false });
+          } else {
+            autoStepForSeat(this.game, s, { autoAdvance: false });
+          }
+          this.markBeat("action");
+          this.pump();
+        });
+        flush();
+        return;
+      }
+      // 真人出牌阶段：确保回合超时定时器始终在跑（修复被 pending 打断后不再重设、玩家可无限挂起的问题）
+      if (this.turnTrackedNum !== game.turnNumber || this.turnDeadlineValue === null) {
+        this.turnTrackedNum = game.turnNumber;
+        this.turnDeadlineValue = now + this.turnSeconds * 1000;
+        this.armDeadlineTimer(this.turnSeconds * 1000, () => this.onTurnTimeout());
+        this.turnTimerArmed = true;
+        this.lastBroadcastVersion = game.version;
+        this.broadcastViews();
+        return;
+      } else if (!this.turnTimerArmed) {
+        this.armDeadlineTimer(this.turnDeadlineValue - now, () => this.onTurnTimeout());
+        this.turnTimerArmed = true;
+        this.lastBroadcastVersion = game.version;
+        this.broadcastViews();
+        return;
       }
     } else {
-      this.trackedPending = null;
-      this.deadlineValue = null;
-      if (game.turnStep === "play" && game.players[game.currentTurn]) {
-        if (this.turnTrackedNum !== game.turnNumber) {
-          this.turnTrackedNum = game.turnNumber;
-          this.turnDeadlineValue = Date.now() + this.turnSeconds * 1000;
-          this.clearDeadlineTimer();
-          this.deadlineTimer = setTimeout(() => {
-            this.deadlineTimer = null;
-            this.onTurnTimeout();
-          }, this.turnSeconds * 1000);
-        }
-      } else {
-        this.turnDeadlineValue = null;
-      }
+      this.turnDeadlineValue = null;
+      this.clearDeadlineTimer();
     }
-    this.broadcastViews();
-  }
-
-  private syncAutoStep(seat: number): void {
-    if (!this.game) return;
-    const s = seat;
-    // 临时同步 autoPlay 状态给引擎 findAutoSeat 不需要，我们直接调 autoStepForSeat
-    // 但 autoStepForSeat 会检查 seat 传入位置，不检查 isBot，直接执行即可
-    const res = autoStepForSeat(this.game, s);
-    if (!res.acted) {
-      // 若该座位此刻并没有需要做的事，直接安排下一轮 pump 状态检查
-      advance(this.game);
-    }
-  }
-
-  private findControlledSeat(): number | null {
-    const game = this.game;
-    if (!game || game.phase === "over") return null;
-    if (game.phase === "choose") {
-      for (const p of game.players) {
-        if (!game.chooseSubmitted.includes(p.seat) && this.isSeatAutoControlled(p.seat)) return p.seat;
-      }
-      return null;
-    }
-    if (game.pending) {
-      const seat = game.pending.playerId;
-      if (this.isSeatAutoControlled(seat)) return seat;
-      return null;
-    }
-    if (game.turnStep === "play") {
-      const seat = game.currentTurn;
-      if (this.isSeatAutoControlled(seat)) return seat;
-    }
-    return null;
+    flush();
   }
 
   private onPendingTimeout(): void {
     if (this.destroyed || !this.game || !this.game.pending) return;
     const seat = this.game.pending.playerId;
     // 超时交给 AI 代答一次
-    autoAnswerForSeat(this.game, seat);
+    autoAnswerForSeat(this.game, seat, { autoAdvance: false });
+    this.markBeat("action");
     this.pump();
   }
 
@@ -555,8 +678,9 @@ export class Room {
     const seat = this.game.currentTurn;
     // 本回合剩余交给托管自动打完，下回合恢复玩家操作
     this.autoPilotSeats.add(seat);
+    this.clearStepTimer();
     this.pump();
-    // 在当前回合结束后清理 autoPilot 标记（在 pump 循环检测 currentTurn 变更时清）
+    // 在当前回合结束后清理 autoPilot 标记
     this.scheduleTurnAutoCleanup(seat, this.game.turnNumber);
   }
 
@@ -571,11 +695,18 @@ export class Room {
     }, 500).unref?.();
   }
 
-  clearBotTimer(): void {
-    if (this.botTimer) {
-      clearTimeout(this.botTimer);
-      this.botTimer = null;
+  clearStepTimer(): void {
+    if (this.stepTimer) {
+      clearTimeout(this.stepTimer);
+      this.stepTimer = null;
     }
+  }
+
+  // 无人观看时暂停推进定时器，避免空转
+  pauseTimers(): void {
+    this.clearStepTimer();
+    this.clearDeadlineTimer();
+    this.turnTimerArmed = false;
   }
 
   clearDeadlineTimer(): void {
@@ -583,11 +714,13 @@ export class Room {
       clearTimeout(this.deadlineTimer);
       this.deadlineTimer = null;
     }
+    this.turnTimerArmed = false;
   }
 
   clearTimers(): void {
-    this.clearBotTimer();
+    this.clearStepTimer();
     this.clearDeadlineTimer();
+    this.turnTimerArmed = false;
   }
 
   destroy(): void {
@@ -605,7 +738,7 @@ export class Room {
       this.game.players[i].connected = this.isSeatConnected(i);
     }
     // 若出现断线托管需求立即 pump；若重连回来也广播状态
-    this.pump();
+    this.pump(true);
   }
 }
 

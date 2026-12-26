@@ -98,7 +98,7 @@ export interface ShaContext {
   virtual: boolean;
   shaCardName: CardName;
   guanshiUsed?: boolean;
-  shaColorHint?: "red" | "black";
+  shaColorHint?: "red" | "black" | "none";
   flags_skipCixiong?: boolean;
   tiejiResolved?: boolean;
   liegongResolved?: boolean;

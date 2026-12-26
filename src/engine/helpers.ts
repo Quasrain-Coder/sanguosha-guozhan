@@ -104,6 +104,32 @@ export function playerSex(p: PlayerState): "male" | "female" {
   return "male";
 }
 
+// 公开性别：仅依据已明置的武将牌（主将优先，其次副将）；双将全暗时性别未知（null）
+export function shownSexOf(p: PlayerState): "male" | "female" | null {
+  if (p.shownMain && p.mainId) return GENERALS[p.mainId].sex;
+  if (p.shownVice && p.viceId) return GENERALS[p.viceId].sex;
+  return null;
+}
+
+// 转化延时锦囊离开判定区时还原其实体牌名，防止牌堆被改写
+export function restoreJudgeCard(card: Card): Card {
+  if (card.origName) {
+    card.name = card.origName;
+    delete card.origName;
+  }
+  return card;
+}
+
+// 计算一张（可能由多牌转化的）牌的颜色：同色多牌取该色，异色多牌或虚拟无牌为无色
+export function colorOfCards(state: EngineState, cards: Card[], owner?: PlayerState): "red" | "black" | "none" {
+  if (cards.length === 0) return "none";
+  const first = cardColor(state, cards[0], owner);
+  for (let i = 1; i < cards.length; i++) {
+    if (cardColor(state, cards[i], owner) !== first) return "none";
+  }
+  return first;
+}
+
 export function effectiveSuit(card: Card, owner?: PlayerState): Suit {
   if (owner && skillKindOf("hongyan") === "lock" && skillActiveOnPlayer(owner, "hongyan") && card.suit === "spade") {
     return "heart";
@@ -359,7 +385,7 @@ export function takeCardsFromPlayer(
     } else if (found.zone === "judge") {
       if (!opts?.allowJudge) continue;
       const idx = p.judge.findIndex(c => c.uid === uid);
-      if (idx >= 0) removed.push(...p.judge.splice(idx, 1));
+      if (idx >= 0) removed.push(...p.judge.splice(idx, 1).map(restoreJudgeCard));
     } else {
       const c = removeEquipCard(state, p, found.zone, { silent: opts?.silentEquip });
       if (c) { lostEquip = true; removed.push(c); }

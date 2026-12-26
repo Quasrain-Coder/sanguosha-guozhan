@@ -247,7 +247,7 @@ function botAnswerInner(state: EngineState, playerId: number): GameCommand {
           if (jiu) return { kind: "answer", cardUids: [jiu.uid] };
         }
         if (taoUids.length > 0 && (isMeOrFriend || nextRandom(state) < 0.6)) return { kind: "answer", cardUids: [taoUids[0]] };
-        if (me.marks.zhulian > 0 || me.marks.yexinjia > 0) return { kind: "answer", option: "mark_zhulian" };
+        if (dyingSeat === playerId && (me.marks.zhulian > 0 || me.marks.yexinjia > 0)) return { kind: "answer", option: "mark_zhulian" };
       }
       return { kind: "pass" };
     }
@@ -327,8 +327,16 @@ function botAnswerInner(state: EngineState, playerId: number): GameCommand {
         return { kind: "answer", targetSeats: [allowed.includes(playerId) ? playerId : allowed[0]] };
       }
       if (action === "yinghun_target") {
-        // 英魂补给友方，没有友方就不发动
-        const friend = allowed.map(s => state.players[s]).find(t => isFriendTo(state, me, t));
+        // X>=2 时优先压制牌多的敌人，否则补给缺牌的友方
+        const X = d.ctx?.lostHp ?? 1;
+        const others = allowed.map(s => state.players[s]).filter(Boolean);
+        if (X >= 2) {
+          const enemy = others
+            .filter(t => !isFriendTo(state, me, t))
+            .sort((a, b) => (b.hand.length + Object.keys(b.equip).length) - (a.hand.length + Object.keys(a.equip).length))[0];
+          if (enemy && enemy.hand.length + Object.keys(enemy.equip).length >= 2) return { kind: "answer", targetSeats: [enemy.seat] };
+        }
+        const friend = others.filter(t => isFriendTo(state, me, t)).sort((a, b) => a.hand.length - b.hand.length)[0];
         if (friend) return { kind: "answer", targetSeats: [friend.seat] };
         return { kind: "pass" };
       }
@@ -403,6 +411,12 @@ function botConfirm(state: EngineState, me: PlayerState, action: string, ctx: an
       return yes;
     case "duoshi":
       return me.hand.length >= 3 ? yes : yes; // 以逸待劳摸2弃2基本不亏
+    case "luoyi": {
+      // 有杀或决斗且手牌有富余时发动裸衣
+      const hasBurst = me.hand.some(c => c.name === "sha" || c.name === "juedou");
+      const total = me.hand.length + Object.keys(me.equip).length;
+      return hasBurst && total >= 3 ? yes : no;
+    }
     case "shensu_ask": {
       const stage = ctx.stage;
       if (stage === "judge") {
@@ -499,9 +513,14 @@ function botChoice(
       const idx = Math.floor(nextRandom(state) * options.length);
       return pick(options[idx].value);
     }
-    case "yinghun_mode":
-      // 目标为自己选最赚的：若 X 大摸X弃1，否则摸1弃X（若自己牌少摸1弃X可能弃空自己，比较：X>=2选摸X弃1，否则摸1弃X）
+    case "yinghun_mode": {
+      // 由孙坚本人选择：友方摸X弃1补给，敌方摸1弃X压制（X>=2时压制收益明显）
+      const target = state.players[ctx?.targetSeat];
+      const X = ctx?.X ?? 1;
+      const friendly = target && isFriendTo(state, me, target);
+      if (!friendly && X >= 2 && vals.includes("draw1discardX")) return pick("draw1discardX");
       return vals.includes("drawXdiscard1") ? pick("drawXdiscard1") : pick(options[0].value);
+    }
     case "tianxiang_mode":
       return vals.includes("2") ? pick("2") : pick(options[0].value);
     case "pre_reveal_damage":
@@ -693,11 +712,26 @@ export function botPlayStep(state: EngineState, seat: number): GameCommand | nul
     }
   }
 
-  // 马腾雄异（限定技）：缺牌或低血时给自己和友方大补
+  // 马腾雄异（限定技）：缺牌或低血时令同势力全体摸3
   if (isShownGeneralSkill(state, p, "xiongyi") && !p.limitedUsed.includes("xiongyi")) {
     if (p.hand.length <= 3 || p.hp <= 2) {
-      const targets = alivePlayers(state).filter(t => t.seat === seat || isFriendTo(state, p, t)).map(t => t.seat);
-      const cmd = trySkill("xiongyi", [], targets.length ? targets : [seat]);
+      const cmd = trySkill("xiongyi", [], []);
+      if (cmd) return cmd;
+    }
+  }
+
+  // 孙尚香结姻：治疗受伤的友方男性（自己受伤时更优先）
+  if (isShownGeneralSkill(state, p, "jieyin") && !(p.skillUseCounts.jieyin >= 1) && p.hand.length >= 2) {
+    const injuredAlly = alivePlayers(state)
+      .filter(t => t.hp < t.maxHp)
+      .filter(t => {
+        const sx = t.shownMain ? GENERALS[t.mainId!].sex : t.shownVice ? GENERALS[t.viceId!].sex : null;
+        return sx === "male" && (t.seat === seat || isFriendTo(state, p, t));
+      })
+      .sort((a, b) => a.hp - b.hp)[0];
+    if (injuredAlly && (p.hp < p.maxHp || p.hand.length >= 4)) {
+      const uids = pickLeastValuableUids(p, 2, p.hand.map(c => c.uid));
+      const cmd = trySkill("jieyin", uids, [injuredAlly.seat]);
       if (cmd) return cmd;
     }
   }

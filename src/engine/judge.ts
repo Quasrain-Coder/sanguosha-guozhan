@@ -12,6 +12,7 @@ import {
   log,
   playerLabel,
   publicFactionOf,
+  restoreJudgeCard,
 } from "./helpers";
 import { shuffle } from "./prng";
 import { getResponseAllowedUids } from "./query";
@@ -40,33 +41,39 @@ export function runJudgeEffect(
     pushNext(state, { type: "judge_apply", purpose, seat, sourceSeat: sourceSeat ?? null, extra, judgeCard: { uid: "none", name: "sha", suit: "club", rank: 3 } });
     return;
   }
-  // 寻找改判者（鬼才/鬼道），按座次从当前回合角色开始找第一位能改判的角色
+  askNextJudgeReplacer(state, purpose, seat, sourceSeat ?? null, extra, card, []);
+}
+
+// 按座次从当前回合角色开始，依次询问每位持有鬼才/鬼道的角色（每人每次判定限一次）
+export function askNextJudgeReplacer(
+  state: EngineState,
+  purpose: string,
+  seat: number,
+  sourceSeat: number | null,
+  extra: Record<string, any> | undefined,
+  card: Card,
+  askedSeats: number[]
+): void {
   const order = aliveSeatsFrom(state, state.currentTurn);
   for (const s of order) {
+    if (askedSeats.includes(s)) continue;
     const q = state.players[s];
-    const canGuicai = isShownGeneralSkill(state, q, "guicai") && getResponseAllowedUids(state, s, "guicai").length > 0;
-    const canGuidao = isShownGeneralSkill(state, q, "guidao") && getResponseAllowedUids(state, s, "guidao").length > 0;
-    if (canGuicai || canGuidao) {
-      const allowed = canGuicai
-        ? getResponseAllowedUids(state, s, "guicai")
-        : getResponseAllowedUids(state, s, "guidao");
-      // 装备区黑牌也可用于鬼道（合并进 allowedCardUids）
-      const allAllowed = [...allowed];
-      if (canGuidao) {
-        for (const eq of Object.values(q.equip).filter(Boolean) as Card[]) {
-          if (cardColor(state, eq, q) === "black" && !allAllowed.includes(eq.uid)) allAllowed.push(eq.uid);
-        }
-      }
+    const guicaiCards = isShownGeneralSkill(state, q, "guicai") ? getResponseAllowedUids(state, s, "guicai") : [];
+    const guidaoCards = isShownGeneralSkill(state, q, "guidao") ? getResponseAllowedUids(state, s, "guidao") : [];
+    // 官方规则：鬼才/鬼道均为“打出”一张手牌，不可使用装备区的牌
+    if (guicaiCards.length > 0 || guidaoCards.length > 0) {
+      const mode = guicaiCards.length > 0 ? "guicai" : "guidao";
+      const allAllowed = Array.from(new Set([...guicaiCards, ...guidaoCards]));
       setPending(state, {
         tag: "choose_cards",
         playerId: s,
-        title: canGuicai ? "鬼才/改判" : "鬼道/改判",
-        prompt: `判定牌即将生效：${cardFullLabel(card)}。是否打出一张牌替换它？（点击跳过则维持原判定）`,
+        title: mode === "guicai" ? "鬼才/改判" : "鬼道/改判",
+        prompt: `判定牌即将生效：${cardFullLabel(card)}。是否打出一张手牌替换它？（点击跳过则维持当前判定牌）`,
         canPass: true,
         timeoutMs: 20000,
         data: {
           action: "judge_replace",
-          ctx: { purpose, seat, sourceSeat: sourceSeat ?? null, extra, flippedCard: card, mode: canGuicai ? "guicai" : "guidao" },
+          ctx: { purpose, seat, sourceSeat, extra, flippedCard: card, mode, askedSeats: [...askedSeats, s] },
           minCards: 1,
           maxCards: 1,
           allowedCardUids: allAllowed,
@@ -75,7 +82,7 @@ export function runJudgeEffect(
       return;
     }
   }
-  runJudgeApply(state, purpose, seat, sourceSeat ?? null, extra, card);
+  runJudgeApply(state, purpose, seat, sourceSeat, extra, card);
 }
 
 export function runJudgeApply(
@@ -221,7 +228,7 @@ export function runJudgeApply(
       return;
     }
     case "leiji": {
-      finishJudgeCard(state, judgeCard, seat, false);
+      finishJudgeCard(state, judgeCard, seat, true);
       const zj = sourceSeat !== null ? state.players[sourceSeat] : undefined;
       const target = owner;
       if (suit === "spade" && zj && target) {
@@ -268,7 +275,7 @@ export function runJudgeApply(
       return;
     }
     case "beige": {
-      finishJudgeCard(state, judgeCard, seat, false);
+      finishJudgeCard(state, judgeCard, seat, true);
       const victim = extra?.victimSeat !== undefined ? state.players[extra.victimSeat] : owner;
       const src = sourceSeat !== null ? state.players[sourceSeat] : undefined;
       const beigeSeat = extra?.beigeSeat;
@@ -317,7 +324,7 @@ export function removeDelayCardFromJudge(state: EngineState, seat: number, delay
   const idx = p.judge.findIndex(c => c.uid === delayCardUid);
   if (idx < 0) return null;
   const card = p.judge.splice(idx, 1)[0];
-  if (toDiscard) addToDiscard(state, [card]);
+  if (toDiscard) addToDiscard(state, [restoreJudgeCard(card)]);
   bump(state);
   return card;
 }

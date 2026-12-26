@@ -49,7 +49,7 @@ export const SKILL_DEFS: Record<string, SkillDef> = {
   jizhi: sk("jizhi", "集智", "trigger", "当你使用非转化的普通锦囊牌时，你可以摸一张牌。"),
   qicai: sk("qicai", "奇才", "lock", "锁定技，你使用锦囊牌无距离限制。"),
   liegong: sk("liegong", "烈弓", "trigger", "①你对手牌数不大于你的角色使用【杀】不受距离限制；②当你使用【杀】指定目标后，若其体力值不小于你，你可以选择令其伤害基数+1，或令其不可响应此【杀】。"),
-  kuanggu: sk("kuanggu", "狂骨", "trigger", "当你造成伤害后，若受伤角色受到此伤害时你与其距离不大于1，你可以回复1点体力或摸一张牌（每次伤害结算一次）。"),
+  kuanggu: sk("kuanggu", "狂骨", "trigger", "当你对距离1以内的一名角色造成1点伤害后，你可以回复1点体力或摸一张牌（多点伤害逐点触发）。"),
   lianhuan: sk("lianhuan", "连环", "viewAs", "你可以将梅花手牌当作【铁索连环】使用或重铸。"),
   niepan: sk("niepan", "涅槃", "limit", "限定技，当你处于濒死状态时，你可以弃置你区域内所有牌（手牌、装备、判定区），复原你的武将牌（解除连环），摸三张牌并将体力回复至3点。", true),
 
@@ -78,11 +78,11 @@ export const SKILL_DEFS: Record<string, SkillDef> = {
   weimu: sk("weimu", "帷幕", "lock", "锁定技，当你成为黑色普通锦囊牌的目标时，或有黑色延时锦囊牌进入你的判定区时，取消之。"),
   wansha: sk("wansha", "完杀", "lock", "锁定技，你的回合内，除你以外，不处于濒死状态的角色不能使用【桃】（即只有你和濒死角色本人能用桃；酒自救不受限）。"),
   luanwu: sk("luanwu", "乱武", "limit", "限定技，出牌阶段，你可令除你外的所有角色依次对与其距离最近的另一名角色使用一张【杀】，否则失去1点体力。", true),
-  xiongyi: sk("xiongyi", "雄异", "limit", "限定技，出牌阶段，你可以选择任意名角色，这些角色各摸三张牌。然后若你的体力值为全场最小（含并列最小），你回复1点体力。", true),
+  xiongyi: sk("xiongyi", "雄异", "limit", "限定技，出牌阶段，你可以令与你势力相同的所有角色各摸三张牌。然后若你的体力值为全场最小（含并列最小），你回复1点体力。", true),
   mouduan: sk("mouduan", "谋断", "trigger", "结束阶段，若你于本回合出牌阶段内使用过四种花色或三种类别的牌，你可以移动场上的一张牌（装备区或判定区牌）。"),
   mengjin: sk("mengjin", "猛进", "trigger", "当你使用的【杀】被目标【闪】抵消时，你可以弃置目标角色的一张牌。"),
   leiji: sk("leiji", "雷击", "trigger", "当你使用或打出一张【闪】时，你可以令任意一名角色进行一次判定：若结果为黑桃，其受到2点雷电伤害。"),
-  guidao: sk("guidao", "鬼道", "trigger", "一名角色的判定牌生效前，你可以打出一张黑色牌（手牌或装备区）替换之（原判定牌进入弃牌堆）。"),
+  guidao: sk("guidao", "鬼道", "trigger", "一名角色的判定牌生效前，你可以打出一张黑色手牌替换之（原判定牌进入弃牌堆）。"),
   beige: sk("beige", "悲歌", "trigger", "当有角色受到【杀】造成的伤害后，你可以弃置一张牌并令该角色进行一次判定：♥该角色回复1点体力；♦该角色摸两张牌；♣伤害来源弃置两张牌；♠伤害来源将其武将牌翻面（跳过下一个回合后翻回）。"),
   mingshi: sk("mingshi", "名士", "lock", "锁定技，当你受到伤害时，若伤害来源有暗置的武将牌，此伤害-1。"),
 
@@ -214,6 +214,7 @@ export const ALL_GENERAL_IDS = Object.keys(GENERALS);
 export const ZHULIAN_PAIRS: [string, string][] = [
   ["zhugeliang", "huangyueying"],
   ["zhouyu", "xiaoqiao"],
+  ["lvbu", "diaochan"],
   ["liubei", "ganfuren"],
   ["caocao", "bianfuren"],
   ["caopi", "zhenji"],

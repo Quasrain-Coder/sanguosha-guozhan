@@ -148,7 +148,7 @@ describe("国战核心规则单元测试", () => {
     expect(p0.marks.zhulian).toBe(0);
     expect(p0.hand.length).toBe(handBefore + 2);
 
-    // 构造座位1受致命伤濒死（清空全场桃酒），座位0用珠联标记当桃救回
+    // 官方规则：珠联璧合标记只能在自己濒死时当【桃】使用，不能用于救援他人
     p0.marks.zhulian = 1;
     const t = state.players[1];
     for (const q of state.players) q.hand = q.hand.filter(c => c.name !== "tao" && c.name !== "jiu");
@@ -157,18 +157,28 @@ describe("国战核心规则单元测试", () => {
       ev: { sourceSeat: null, targetSeat: t.seat, amount: 4, nature: "normal", cardUids: [], cardNames: ["测试伤害"], channel: "other", chainDepth: 0 },
     });
     advance(state);
-    expect(state.pending?.tag).toBe("dying_save");
-    // 依次 pass 直到轮到座位0（先驱标记可用或珠联可用）
-    let g = 0;
-    while (state.pending && state.pending.playerId !== 0 && g++ < 10) {
-      dispatch(state, state.pending.playerId, { kind: "pass" });
-    }
+    // 他人濒死时，持有珠联标记的座位0不会被询问，座位1直接阵亡
+    expect(state.pending).toBeNull();
+    expect(p0.marks.zhulian).toBe(1);
+    expect(t.alive).toBe(false);
+
+    // 自己濒死时可以用珠联标记自救
+    state.phase = "playing";
+    state.winner = null;
+    t.alive = true;
+    t.hp = t.maxHp;
+    forcePlayPhaseFor(state, 1);
+    state.queue.push({
+      type: "damage",
+      ev: { sourceSeat: 1, targetSeat: 0, amount: p0.hp, nature: "normal", cardUids: [], cardNames: ["测试伤害"], channel: "other", chainDepth: 0 },
+    });
+    advance(state);
     expect(state.pending?.tag).toBe("dying_save");
     expect(state.pending?.playerId).toBe(0);
     expect(dispatch(state, 0, { kind: "answer", option: "mark_zhulian" }).ok).toBe(true);
     expect(p0.marks.zhulian).toBe(0);
-    expect(t.hp).toBe(1);
-    expect(t.alive).toBe(true);
+    expect(p0.hp).toBe(1);
+    expect(p0.alive).toBe(true);
   });
 
   it("武圣红牌转化杀可用，黑色牌不可冒充武圣杀；空城与帷幕/谦逊规则正确", () => {

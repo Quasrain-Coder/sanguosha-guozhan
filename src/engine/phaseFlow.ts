@@ -145,17 +145,17 @@ export function runPhaseDraw(state: EngineState, seat: number): void {
   state.turnStep = "draw";
   pushNext(state, { type: "skill_followup", action: "after_draw_phase", ctx: { seat } });
 
-  if (p.flags.skipDrawPhase) {
-    log(state, `${playerLabel(p)}跳过了摸牌阶段`, "skill");
-    return;
-  }
-
-  // 空城收回武将牌上的牌
+  // 空城收回武将牌上的牌（即使摸牌阶段被兵粮寸断/神速跳过也照常收回，避免牌永久滞留）
   if (p.overflow.length > 0) {
     const n = p.overflow.length;
     p.hand.push(...p.overflow.splice(0));
     log(state, `${playerLabel(p)}收回【空城】扣置的${n}张牌`, "skill");
     bump(state);
+  }
+
+  if (p.flags.skipDrawPhase) {
+    log(state, `${playerLabel(p)}跳过了摸牌阶段`, "skill");
+    return;
   }
 
   const baseDraw = 2 + (isShownGeneralSkill(state, p, "yingzi") ? 1 : 0);
@@ -178,7 +178,7 @@ export function runPhaseDraw(state: EngineState, seat: number): void {
 
 export function performNormalDraw(state: EngineState, p: PlayerState, count: number): void {
   drawCards(state, p, count);
-  log(state, `${playerLabel(p)}摸牌阶段摸了${count}张牌`, "play");
+  log(state, `${playerLabel(p)}摸牌阶段摸了${count}张牌`, "turn");
 }
 
 export function runAfterDrawPhase(state: EngineState, seat: number): void {
@@ -188,6 +188,22 @@ export function runAfterDrawPhase(state: EngineState, seat: number): void {
     return;
   }
   pushNext(state, { type: "phase_play", seat });
+  // 许褚【裸衣】：摸牌阶段结束时，可弃置一张牌令本回合【杀】/【决斗】伤害+1
+  if (
+    !p.flags.skipDrawPhase &&
+    isShownGeneralSkill(state, p, "luoyi") &&
+    (p.hand.length + Object.keys(p.equip).length) > 0
+  ) {
+    setPending(state, {
+      tag: "confirm",
+      playerId: seat,
+      title: "裸衣",
+      prompt: `摸牌阶段结束：是否发动【裸衣】弃置一张牌，令本回合你造成的【杀】或【决斗】伤害+1？`,
+      canPass: true,
+      timeoutMs: 20000,
+      data: { action: "luoyi", ctx: { seat } },
+    });
+  }
 }
 
 export function runPhasePlay(state: EngineState, seat: number): void {
@@ -328,6 +344,14 @@ export function runAfterTurn(state: EngineState, seat: number): void {
   if (state.ruleset === "v2") { runV2AfterTurn(state, seat); return; }
   const p = state.players[seat];
   if (p) resetTurnStats(p);
+  // 清理挂在非当前回合角色身上的“本回合”状态（铁骑封技、天香每回合限一次）
+  for (const q of state.players) {
+    if (q.seat !== seat) {
+      delete q.flags.disableMainNonLock;
+      delete q.flags.disableViceNonLock;
+      delete q.skillUseCounts.tianxiang;
+    }
+  }
   pushNext(state, { type: "next_turn" });
   bump(state);
 }

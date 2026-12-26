@@ -89,6 +89,9 @@ export class GameNetClient {
           case "error":
             if (msg.message.includes("口令") || msg.message.includes("Too many auth")) {
               this.autoAuthEnabled = false;
+              // 认证失败时清掉本地保存的旧口令，避免刷新后反复用错误口令自动认证
+              this.accessCode = "";
+              localStorage.removeItem(LS_PASS);
             }
             this.callbacks.onError(msg.message);
             break;
@@ -136,10 +139,11 @@ export class GameNetClient {
 
   authenticate(accessCode: string, nickname: string): void {
     const cleanNick = nickname.trim() || "无名玩家";
-    this.accessCode = accessCode;
+    const cleanPass = accessCode.trim();
+    this.accessCode = cleanPass;
     this.nickname = cleanNick;
     this.autoAuthEnabled = true;
-    localStorage.setItem(LS_PASS, accessCode);
+    localStorage.setItem(LS_PASS, cleanPass);
     localStorage.setItem(LS_NICK, cleanNick);
     if (!this.ws || this.ws.readyState !== WebSocket.OPEN) {
       // 当前连接已断开（例如刚才口令错误被关闭）：立即重新建立连接并在 open 时自动发认证

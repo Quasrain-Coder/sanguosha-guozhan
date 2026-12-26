@@ -220,19 +220,24 @@ describe("国战武将技能精确版与预明置专项测试", () => {
     expect(hua.hand.length).toBe(2);
   });
 
-  it("马腾雄异：选定角色各摸3张，体力最小者回复1点（限定一次）", () => {
-    const s = setup([["mateng", "pangde"], ["caocao", "xiahoudun"]]);
+  it("马腾雄异：同势力全体各摸3张、异势力不摸，体力最小者回复1点（限定一次）", () => {
+    const s = setup([["mateng", "pangde"], ["lvbu", "diaochan"], ["caocao", "xiahoudun"]]);
     setPlay(s, 0);
     s.players[0].shownMain = true;
+    s.players[1].shownMain = true; // 同为群势力
+    s.players[2].shownMain = true; // 魏势力
     s.players[0].hp = 2;
     s.players[1].hp = 4;
+    s.players[2].hp = 4;
     const h0 = s.players[0].hand.length;
     const h1 = s.players[1].hand.length;
-    dispatch(s, 0, { kind: "activate_skill", skillId: "xiongyi", targetSeats: [0, 1] });
+    const h2 = s.players[2].hand.length;
+    expect(dispatch(s, 0, { kind: "activate_skill", skillId: "xiongyi" }).ok).toBe(true);
     expect(s.players[0].hand.length).toBe(h0 + 3);
     expect(s.players[1].hand.length).toBe(h1 + 3);
+    expect(s.players[2].hand.length).toBe(h2);
     expect(s.players[0].hp).toBe(3);
-    expect(validateActiveSkill(s, 0, "xiongyi", [], [0]).ok).toBe(false);
+    expect(validateActiveSkill(s, 0, "xiongyi", [], []).ok).toBe(false);
   });
 
   it("吕蒙谋断：满足四花色/三类别条件后可将判定区乐不思蜀移给敌人", () => {

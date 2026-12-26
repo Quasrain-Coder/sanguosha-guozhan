@@ -19,6 +19,7 @@ import {
   playerLabel,
   publicFactionOf,
   removeEquipCard,
+  restoreJudgeCard,
   shaQuotaOf,
   takeCardsFromPlayer,
 } from "./helpers";
@@ -41,7 +42,7 @@ import {
   triggerMengjinIfAny,
 } from "./cardsFlow";
 import { advanceDyingAsk, applyDamageNumbers } from "./damageFlow";
-import { drawTopCardOnly, runJudgeApply } from "./judge";
+import { askNextJudgeReplacer, drawTopCardOnly } from "./judge";
 import { performFreeCard, shensuTargetSeats } from "./skillsActive";
 import { onShanUsedOrPlayed } from "./triggers";
 import { performNormalDraw } from "./phaseFlow";
@@ -406,11 +407,13 @@ export function answerPrompt(state: EngineState, playerId: number, cmd: PromptAn
         const allCards: Card[] = [
           ...me.hand.splice(0),
           ...(Object.values(me.equip).filter(Boolean) as Card[]),
-          ...me.judge.splice(0),
+          ...me.judge.splice(0).map(restoreJudgeCard),
           ...me.overflow.splice(0),
         ];
         me.equip = {};
+        // 复原武将牌：解除连环并翻回正面
         me.chained = false;
+        me.turnedOver = false;
         addToDiscard(state, allCards);
         me.hp = Math.min(me.maxHp, 3);
         drawCards(state, me, 3);
@@ -418,8 +421,11 @@ export function answerPrompt(state: EngineState, playerId: number, cmd: PromptAn
         advanceDyingAsk(state, dyingSeat, sourceSeat, [], ev);
         return { ok: true };
       }
-      // 珠联璧合标记当桃
+      // 珠联璧合标记当桃（官方规则：仅自己濒死时可用）
       if (answerCmd?.option === "mark_zhulian") {
+        if (me.seat !== dyingSeat) {
+          return { ok: false, reason: "珠联璧合标记只能在自己濒死时当【桃】使用" };
+        }
         if (isWanshaRestricted(state, playerId, dyingSeat)) {
           return { ok: false, reason: "完杀生效中，除贾诩与濒死者本人外不能使用【桃】（含标记视为桃）" };
         }
@@ -754,6 +760,22 @@ function handleGenericPrompt(
           startCardUse(state, playerId, "yiyi", [], [], "normal", true, undefined);
         }
         return { ok: true };
+      case "luoyi": {
+        state.pending = null;
+        if (!ok) return { ok: true };
+        const allOwn = [...me.hand.map(c => c.uid), ...(Object.values(me.equip).filter(Boolean) as Card[]).map(c => c.uid)];
+        if (allOwn.length === 0) return { ok: true };
+        setPending(state, {
+          tag: "choose_cards",
+          playerId,
+          title: "裸衣·弃牌",
+          prompt: `请选择一张牌弃置以发动【裸衣】（本回合【杀】/【决斗】伤害+1）：`,
+          canPass: true,
+          timeoutMs: 20000,
+          data: { action: "luoyi_pay", ctx: { seat: playerId }, minCards: 1, maxCards: 1, allowedCardUids: allOwn },
+        });
+        return { ok: true };
+      }
       case "shensu_ask": {
         state.pending = null;
         if (!ok) return { ok: true };
@@ -930,12 +952,12 @@ function handleGenericPrompt(
       case "leiji_ask": {
         state.pending = null;
         if (!ok) return { ok: true };
-        const seats = alivePlayers(state).map(q => q.seat);
+        const seats = alivePlayers(state).filter(q => q.seat !== playerId).map(q => q.seat);
         setPending(state, {
           tag: "choose_targets",
           playerId,
           title: "雷击·选目标",
-          prompt: `选择【雷击】判定目标（可任意一名角色）：`,
+          prompt: `选择【雷击】判定目标（一名其他角色）：`,
           canPass: true,
           timeoutMs: 15000,
           data: { action: "leiji_target", ctx: { seat: playerId }, minTargets: 1, maxTargets: 1, allowedTargetSeats: seats },
@@ -1028,9 +1050,13 @@ function handleGenericPrompt(
       case "mouduan_pick_card": {
         const found = findFieldCardByUid(state, val);
         if (!found) return { ok: true };
+        const cardIsBlack = found.zoneType === "judge" && cardColor(state, found.card) === "black";
         const allowedDest = state.players
           .filter(q => q.alive && q.seat !== found.owner.seat)
           .filter(q => found.zoneType === "equip" || !q.judge.some(c => c.name === found.card.name))
+          // 帷幕不能接收黑色延时锦囊，谦逊不能接收乐不思蜀
+          .filter(q => !(found.zoneType === "judge" && cardIsBlack && isShownGeneralSkill(state, q, "weimu")))
+          .filter(q => !(found.zoneType === "judge" && found.card.name === "lebu" && isShownGeneralSkill(state, q, "qianxun")))
           .map(q => q.seat);
         if (allowedDest.length === 0) return { ok: true };
         setPending(state, {
@@ -1158,10 +1184,10 @@ function handleGenericPrompt(
             addPeekNote(state, playerId, `知己知彼 · ${t.name}的手牌`, { cards: t.hand.slice() });
             what = "观看了其手牌";
           } else if (val === "main" && t.mainId) {
-            addPeekNote(state, playerId, `知己知彼 · ${t.name}的暗置主将`, { generals: [generalBrief(t.mainId)] });
+            addPeekNote(state, playerId, `知己知彼 · ${t.name}的暗置主将`, { text: `known:${t.seat}:main`, generals: [generalBrief(t.mainId)] });
             what = "观看了其主将";
           } else if (val === "vice" && t.viceId) {
-            addPeekNote(state, playerId, `知己知彼 · ${t.name}的暗置副将`, { generals: [generalBrief(t.viceId)] });
+            addPeekNote(state, playerId, `知己知彼 · ${t.name}的暗置副将`, { text: `known:${t.seat}:vice`, generals: [generalBrief(t.viceId)] });
             what = "观看了其副将";
           }
           log(state, `${playerLabel(me)}【知己知彼】${what}（${playerLabel(t)}）`, "play");
@@ -1186,8 +1212,10 @@ function handleGenericPrompt(
         return { ok: true };
       }
       case "yinghun_mode": {
-        const target = me;
+        const target = state.players[data.ctx.targetSeat];
         const X: number = data.ctx.X;
+        if (!target || !target.alive) return { ok: true };
+        log(state, `【英魂】${playerLabel(me)}选择令${playerLabel(target)}${val === "drawXdiscard1" ? `摸${X}张牌并弃置1张牌` : `摸1张牌并弃置${X}张牌`}`, "skill");
         if (val === "drawXdiscard1") {
           drawCards(state, target, X);
           const discardNeed = Math.min(1, target.hand.length + Object.keys(target.equip).length);
@@ -1247,14 +1275,19 @@ function handleGenericPrompt(
         const replaced = takeCardsFromPlayer(state, me, uids)[0];
         const orig: Card = ctx.flippedCard;
         if (!replaced) return { ok: false, reason: "替换牌不存在" };
-        if (ctx.mode === "guidao" || isShownGeneralSkill(state, me, "guidao")) {
-          addToDiscard(state, [orig]);
-          log(state, `${playerLabel(me)}发动【鬼道】，打出【${cardLabel(replaced)}】替换了判定牌`, "skill");
-        } else {
-          addToDiscard(state, [orig]);
-          log(state, `${playerLabel(me)}发动【鬼才】，打出【${cardLabel(replaced)}】替换判定牌`, "skill");
-        }
-        runJudgeApply(state, ctx.purpose, ctx.seat, ctx.sourceSeat ?? null, ctx.extra, replaced);
+        const isGuidao = ctx.mode === "guidao";
+        addToDiscard(state, [orig]);
+        log(state, `${playerLabel(me)}发动【${isGuidao ? "鬼道" : "鬼才"}】，打出【${cardLabel(replaced)}】替换判定牌`, "skill");
+        // 继续询问后续尚未表态的改判者（按座次每人一次），全部问完后才生效
+        askNextJudgeReplacer(state, ctx.purpose, ctx.seat, ctx.sourceSeat ?? null, ctx.extra, replaced, ctx.askedSeats ?? []);
+        return { ok: true };
+      }
+      case "luoyi_pay": {
+        if (isPass || uids.length === 0) return { ok: true };
+        const removed = takeCardsFromPlayer(state, me, uids);
+        addToDiscard(state, removed);
+        me.flags.luoyi = true;
+        log(state, `${playerLabel(me)}弃置【${removed.map(cardFullLabel).join("、")}】发动【裸衣】，本回合【杀】/【决斗】伤害+1！`, "skill");
         return { ok: true };
       }
       case "huogong_show": {
@@ -1514,20 +1547,21 @@ function handleGenericPrompt(
         const target = state.players[seats[0]];
         if (!target || !target.alive || X <= 0) return { ok: true };
         log(state, `${playerLabel(me)}对${playerLabel(target)}发动【英魂】（X=${X}）`, "skill");
+        // 官方规则：由孙坚本人选择执行哪一项
         setPending(state, {
           tag: "choice",
-          playerId: target.seat,
+          playerId: me.seat,
           title: "英魂·摸弃选择",
-          prompt: `孙坚对你发动【英魂】，请选择执行哪一项：`,
+          prompt: `你对${playerLabel(target)}发动【英魂】（X=${X}），请选择令对方执行哪一项：`,
           canPass: false,
           timeoutMs: 20000,
           data: {
             action: "yinghun_mode",
             options: [
-              { value: "drawXdiscard1", label: `摸${X}张牌，然后弃置1张牌` },
-              { value: "draw1discardX", label: `摸1张牌，然后弃置${X}张牌` },
+              { value: "drawXdiscard1", label: `令其摸${X}张牌，然后弃置1张牌（补给友方）` },
+              { value: "draw1discardX", label: `令其摸1张牌，然后弃置${X}张牌（压制敌方）` },
             ],
-            ctx: { X },
+            ctx: { X, targetSeat: target.seat },
           },
         });
         return { ok: true };
@@ -1605,7 +1639,8 @@ function handleChoicePass(state: EngineState, playerId: number, action: string, 
 
 function handleChooseCardsPass(state: EngineState, playerId: number, action: string, ctx: any): { ok: boolean } {
   if (action === "judge_replace") {
-    runJudgeApply(state, ctx.purpose, ctx.seat, ctx.sourceSeat ?? null, ctx.extra, ctx.flippedCard);
+    // 跳过改判：继续询问下一位尚未表态的改判者
+    askNextJudgeReplacer(state, ctx.purpose, ctx.seat, ctx.sourceSeat ?? null, ctx.extra, ctx.flippedCard, ctx.askedSeats ?? []);
     return { ok: true };
   }
   if (action === "tieji_discard") {
@@ -1770,7 +1805,7 @@ function handleRevealSlotRefresh(
     return { ok: true };
   }
   if (oldPending.tag === "aoe_response") {
-    data.preOpts = getPreRevealOptions(state, me, "sha");
+    data.preOpts = getPreRevealOptions(state, me, data.needed === "shan" ? "shan" : "sha");
     setPending(state, { ...oldPending, data });
     return { ok: true };
   }
