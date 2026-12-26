@@ -148,7 +148,23 @@ export default function App() {
       ) : room.status === "lobby" || !room.game ? (
         <LobbyScreen room={room} onSend={sendMsg} onToast={t => pushToast(t)} />
       ) : (
-        <GameScreen room={room} onGameCmd={handleGameCmd} onRoomCmd={sendMsg} onToast={t => pushToast(t)} />
+        <>
+          <div className="rotate-notice" role="status">
+            <svg width="88" height="88" viewBox="0 0 88 88" fill="none" stroke="currentColor"
+                 strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <rect x="10" y="38" width="68" height="38" rx="7" />
+              <path d="M70 53v8M23 29a24 24 0 0 1 43-5m-12-3 13 5 3-13" />
+            </svg>
+            <h2>请将手机横过来</h2>
+            <p>选将和对局使用横屏。若画面没有切换，请开启自动旋转。</p>
+            {room.game.phase === "playing" && (
+              <strong>{room.game.actionSeat === room.mySeat && room.mySeat !== null
+                ? "轮到你操作了，倒计时仍在继续"
+                : "对局仍在进行，旋转后即可继续"}</strong>
+            )}
+          </div>
+          <GameScreen room={room} onGameCmd={handleGameCmd} onRoomCmd={sendMsg} onToast={t => pushToast(t)} />
+        </>
       )}
 
       <div className="toast-stack">
