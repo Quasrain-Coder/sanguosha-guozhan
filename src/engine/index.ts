@@ -24,7 +24,9 @@ export function autoAnswerForSeat(state: EngineState, seat: number): { ok: boole
   if (view.pending?.canPass) candidates.push({ kind: "pass" });
   if (hints) {
     if (hints.cardChoices && hints.cardChoices.length > 0) {
-      for (const c of hints.cardChoices.slice(0, 3)) candidates.push({ kind: "answer", option: c.uid });
+      // 优先尝试装备(u:)/判定(j:)键再试手牌(h:)，兼容制蛮/调度等只能拿装备或特定区域的提示
+      const orderedChoices = hints.cardChoices.slice().sort((a, b) => (a.uid.startsWith("h:") ? 1 : 0) - (b.uid.startsWith("h:") ? 1 : 0));
+      for (const c of orderedChoices.slice(0, 20)) candidates.push({ kind: "answer", option: c.uid });
     }
     if (hints.choices && hints.choices.length > 0) {
       candidates.push({ kind: "answer", option: hints.choices[0].value });

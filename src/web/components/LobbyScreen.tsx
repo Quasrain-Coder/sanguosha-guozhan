@@ -41,6 +41,21 @@ export function LobbyScreen(props: {
           </div>
         </div>
         <div className="muted">邀请链接：<span style={{ color: "#e8d8b8", userSelect: "all" }}>{inviteUrl}</span></div>
+        <div className="row mt8 space-between" style={{ paddingTop: 8, borderTop: "1px solid rgba(212,175,55,0.15)" }}>
+          <div className="row" style={{ gap: 8 }}>
+            <span className="muted">规则包：</span>
+            <span className="badge badge-gold" style={{ fontSize: 13, padding: "3px 10px" }}>
+              {room.ruleset === "v2" ? "国战 V2 四包全扩（92将）" : "经典 V1（40将）"}
+            </span>
+            {room.ruleset === "v2" ? <span className="muted" style={{ fontSize: 11 }}>队列/围攻/阵法/军令/变更副将/鏖战已开启</span> : null}
+          </div>
+          {isHost ? (
+            <div className="row" style={{ gap: 6 }}>
+              <button className={`btn btn-sm ${room.ruleset === "v2" ? "btn-primary" : ""}`} onClick={() => props.onSend({ type: "set_room_config", ruleset: "v2" })}>V2 四包(92将)</button>
+              <button className={`btn btn-sm ${room.ruleset !== "v2" ? "btn-primary" : ""}`} onClick={() => props.onSend({ type: "set_room_config", ruleset: "classic" })}>经典(40将)</button>
+            </div>
+          ) : null}
+        </div>
       </div>
 
       <div className="panel">

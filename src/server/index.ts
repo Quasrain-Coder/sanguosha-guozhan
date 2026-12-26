@@ -93,7 +93,8 @@ export function startGameServer(options: ServerOptions = {}): Promise<RunningGam
       typeof msg.turnSeconds === "number" ? msg.turnSeconds : 90,
       typeof msg.actionSeconds === "number" ? msg.actionSeconds : 25,
       botDelayMs,
-      { getClientsInRoom, onChanged: () => {} }
+      { getClientsInRoom, onChanged: () => {} },
+      msg.ruleset === "classic" ? "classic" : "v2"
     );
     rooms.set(code, room);
     client.roomId = code;

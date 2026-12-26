@@ -12,9 +12,13 @@ import type {
 } from "../shared/types";
 import { CARD_INFO, cardLabel } from "./data/cards";
 import { FACTION_LABEL, GENERALS, SKILL_DEFS } from "./data/generals";
+import { isV2ActiveButton, V2_ACTIVE_BUTTONS, describeV2ActiveButton } from "./v2/activeSkillsV2";
+import { getAllQueues, getSiegeRelations } from "./v2/relations";
+import { canShaMultipleTargets } from "./v2/hooksV2";
 import {
   alivePlayers,
   attackRangeOf,
+  cardColor,
   cardSuitFor,
   distanceBetween,
   handLimitOf,
@@ -89,6 +93,18 @@ export function projectGameForPlayer(
       judge: p.judge.map(c => ({ ...c })),
       chained: p.chained,
       turnedOver: p.turnedOver,
+      removedMain: p.removedMain,
+      removedVice: p.removedVice,
+      viceChanged: p.viceChanged,
+      tianCount: p.tianCards.length,
+      qianhuanCount: p.qianhuanCards.length,
+      chuangRanks: p.chuang.map(c => c.rank),
+      soulsInfo: p.souls.map(sid => ({ id: sid, name: GENERALS[sid]?.name || sid, faction: GENERALS[sid]?.faction || "qun" })),
+      ownZiCards: meViewingSelf ? [...p.tianCards, ...p.qianhuanCards] : undefined,
+      ownTianCards: meViewingSelf ? p.tianCards.slice() : undefined,
+      ownQianhuanCards: meViewingSelf ? p.qianhuanCards.slice() : undefined,
+      grantedSkills: p.grantedSkills.slice(),
+      tempSkills: p.tempSkills.slice(),
       marks: { ...p.marks },
       lastAction: p.lastAction,
     };
@@ -132,6 +148,9 @@ export function projectGameForPlayer(
     winner: state.winner ? { faction: state.winner.faction as any, seats: state.winner.seats.slice() } : null,
     logs: state.logs.slice(-120),
     lastCardPlay: state.lastCardPlay ? { ...state.lastCardPlay } : null,
+    ruleset: state.ruleset,
+    aozhan: state.aozhan,
+    v2Relations: state.ruleset === "v2" ? { queues: getAllQueues(state), sieges: getSiegeRelations(state) } : undefined,
   };
 
   if (viewerSeat !== null && state.players[viewerSeat]) {
@@ -237,7 +256,7 @@ function buildPendingView(
         extra.dyingSeat = dyingSeat;
         extra.wansha = wanshaBlocked;
         extra.canJiuSelf = me.seat === dyingSeat && me.hand.some(c => c.name === "jiu");
-        extra.canMarkZhulian = (me.marks.zhulian > 0 || me.marks.yexinjia > 0) && !wanshaBlocked;
+        extra.canMarkZhulian = (me.marks.zhulian > 0 || me.marks.yexinjia > 0) && !wanshaBlocked && !state.aozhan;
         extra.canNiepan = me.seat === dyingSeat && isShownGeneralSkill(state, me, "niepan") && !me.limitedUsed.includes("niepan");
         break;
       }
@@ -275,7 +294,7 @@ function buildPendingView(
       case "choose_target_cards": {
         const target = state.players[d.targetSeat];
         if (target) {
-          const choices = buildTargetCardChoices(target, { filterZone: d.filterZone, allowJudgeZone: d.allowJudgeZone });
+          const choices = buildTargetCardChoices(target, { filterZone: d.onlyEquip ? "equip" : d.filterZone, allowJudgeZone: d.allowJudgeZone });
           hints.cardChoices = choices.map(c => ({ uid: c.key, label: c.label, hidden: c.key.startsWith("h:") }));
         }
         break;
@@ -297,8 +316,8 @@ function buildSelfControls(state: EngineState, seat: number) {
   const p = state.players[seat];
   const canEndPlay = state.phase === "playing" && !state.pending && state.turnStep === "play" && state.currentTurn === seat && p.alive;
   const canShow = [
-    canEndPlay && !p.shownMain && !!p.mainId,
-    canEndPlay && !p.shownVice && !!p.viceId,
+    canEndPlay && !p.shownMain && !p.removedMain && !!p.mainId,
+    canEndPlay && !p.shownVice && !p.removedVice && !!p.viceId,
   ];
 
   const activeSkills: ActiveSkillOption[] = [];
@@ -322,6 +341,18 @@ function buildSelfControls(state: EngineState, seat: number) {
       if (kind !== "active" && !isActiveLimit) continue;
       if (!isShownGeneralSkill(state, p, sid)) continue;
       activeSkills.push(describeActiveSkill(state, p, sid));
+    }
+    if (state.ruleset === "v2") {
+      const v2Set = new Set<string>();
+      if (p.shownMain && !p.removedMain && p.mainId) for (const s of GENERALS[p.mainId].skills) v2Set.add(s);
+      if (p.shownVice && !p.removedVice && p.viceId) for (const s of GENERALS[p.viceId].skills) v2Set.add(s);
+      for (const s of p.grantedSkills) v2Set.add(s);
+      for (const sid of v2Set) {
+        if (isV2ActiveButton(sid) && isShownGeneralSkill(state, p, sid)) {
+          activeSkills.push(describeV2ActiveButton(state, p, sid));
+        }
+      }
+      activeSkills.push(describeV2ActiveButton(state, p, "zhaohuan"));
     }
 
     // 出牌选项（playableCards）—— 驱动前端点击手牌后高亮合法目标
@@ -516,6 +547,29 @@ function buildPlayableOptions(state: EngineState, p: PlayerState, out: PlayableC
     });
   }
 
+  // V2 额外转化出牌选项
+  if (state.ruleset === "v2") {
+    const redHands = p.hand.filter(c => cardColor(state, c, p) === "red").map(c => c.uid);
+    if (isShownGeneralSkill(state, p, "huoji") && redHands.length >= 1) {
+      pushPlayOption(state, p, out, { cardName: "huogong", label: "火计·火攻", cardUids: [redHands[0]], allCompatibleUids: redHands, skillId: "huoji" });
+    }
+    if (isShownGeneralSkill(state, p, "jixi") && p.tianCards.length >= 1) {
+      const tUids = p.tianCards.map(c => c.uid);
+      pushPlayOption(state, p, out, { cardName: "shunshou", label: "急袭·顺手", cardUids: [tUids[0]], allCompatibleUids: tUids, skillId: "jixi" });
+    }
+    if (isShownGeneralSkill(state, p, "shuangxiong") && p.shuangxiongColor) {
+      const oppUids = p.hand.filter(c => cardColor(state, c, p) !== p.shuangxiongColor).map(c => c.uid);
+      if (oppUids.length > 0) {
+        pushPlayOption(state, p, out, { cardName: "juedou", label: "双雄·决斗", cardUids: [oppUids[0]], allCompatibleUids: oppUids, skillId: "shuangxiong" });
+      }
+    }
+  }
+  if (state.ruleset === "v2" && state.aozhan) {
+    const taoUids = p.hand.filter(c => c.name === "tao").map(c => c.uid);
+    if (taoUids.length > 0) {
+      pushPlayOption(state, p, out, { cardName: "sha", label: "鏖战·桃当杀", cardUids: [taoUids[0]], allCompatibleUids: taoUids, skillId: "aozhan_tao" });
+    }
+  }
   // 丈八蛇矛：两张手牌当杀
   if (p.equip.weapon?.name === "zhangba" && p.hand.length >= 2) {
     pushPlayOption(state, p, out, {
@@ -615,7 +669,9 @@ function pushPlayOption(
     return;
   }
 
-  const needsT = info.targetType === "other" || info.targetType === "any" ? { min: 1, max: 1 } : info.targetType === "oneOrTwo" ? { min: 1, max: 2 } : { min: 0, max: 0 };
+  const needsT = name === "sha" && state.ruleset === "v2" && canShaMultipleTargets(state, p)
+    ? { min: 1, max: 2 }
+    : info.targetType === "other" || info.targetType === "any" ? { min: 1, max: 1 } : info.targetType === "oneOrTwo" ? { min: 1, max: 2 } : { min: 0, max: 0 };
   let seats = item.targetSeats ?? computeValidTargets(state, p.seat, item.cardUids, name, item.skillId);
   // 对单张转化代表牌（如武圣红牌当杀）要计算全部兼容牌共同或各自目标：取所有兼容牌目标的并集（选具体哪张时再精确过滤也可由前端简单处理——为精准，当 allCompatibleUids 有多张时合并所有通过 validate 的目标并集，可能个别牌差1距离，玩家提交时后端兜底提示）
   if (info.targetType === "other" || info.targetType === "any") {

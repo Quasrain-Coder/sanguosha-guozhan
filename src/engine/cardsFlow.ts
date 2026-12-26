@@ -22,6 +22,11 @@ import {
   takeCardsFromPlayer,
 } from "./helpers";
 import { getResponseAllowedUids, canPlayerShaOther, canRepresentCard, getPreRevealOptions } from "./query";
+import { notifyEquipEntered, discardCardsWithHooks } from "./v2/activeSkillsV2";
+import { recordV2CardUsed } from "./v2/hooksV2";
+import { isNanmanImmune, adjustNanmanSource, isTargetBlockedByHuoshui, findQianhuanCancelHolder } from "./v2/hooksV2";
+import { isSiegeAttackerOf } from "./v2/relations";
+import { isShownGeneralSkill as _isGS } from "./helpers";
 import type { EngineState, PlayerState, QueueStep, ShaContext, WuxieContext } from "./types";
 
 export function shaEffectiveNature(ctx: ShaContext): Nature {
@@ -99,6 +104,7 @@ export function startCardUse(
 ): void {
   const p = state.players[sourceSeat];
   const info = CARD_INFO[cardName];
+  if (state.ruleset === "v2") recordV2CardUsed(state, p);
 
   if (!virtual) {
     // 装备牌：直接从手牌安装
@@ -114,6 +120,7 @@ export function startCardUse(
       }
       p.equip[info.slot] = card;
       log(state, `${playerLabel(p)}装备了【${cardLabel(card)}】`, "play");
+      notifyEquipEntered(state, p.seat);
       return;
     }
 
@@ -195,10 +202,22 @@ export function startCardUse(
       p.jiuBuffNextSha = false;
       log(state, `${playerLabel(p)}的酒劲发作，此【杀】伤害+1`, "skill");
     }
-    const t = state.players[targetSeats[0]];
-    if (!t || !t.alive) return;
-    const ctx = buildShaContext(state, p.seat, t.seat, cardUids, nature, virtual, bonus);
-    pushNext(state, { type: "sha_effect", ctx });
+    const shaSteps: QueueStep[] = [];
+    for (const tSeatSha of targetSeats) {
+      const t = state.players[tSeatSha];
+      if (!t || !t.alive) continue;
+      const ctx = buildShaContext(state, p.seat, t.seat, cardUids, nature, virtual, bonus);
+      // 短兵②：唯一目标需额外一张闪；鸟翔：围攻杀被围攻者需两张闪
+      if (state.ruleset === "v2") {
+        if (targetSeats.length === 1 && isShownGeneralSkill(state, p, "duanbing")) ctx.needShan += 1;
+        const zfOwners = state.players.filter(q => q.alive && isShownGeneralSkill(state, q, "niaoxiang"));
+        for (const zf of zfOwners) {
+          if (isSiegeAttackerOf(state, zf, t) && isSiegeAttackerOf(state, p, t)) ctx.needShan = Math.max(ctx.needShan, 2);
+        }
+      }
+      shaSteps.push({ type: "sha_effect", ctx });
+    }
+    if (shaSteps.length > 0) pushNext(state, ...shaSteps);
     bump(state);
     return;
   }
@@ -248,6 +267,9 @@ export function startCardUse(
   if (cardName === "wugu") {
     steps.push({ type: "wugu_open", sourceSeat: p.seat });
   }
+  if (state.ruleset === "v2" && cardName === "nanman" && !virtual) {
+    steps.push({ type: "skill_followup", action: "v2_juxiang_collect", ctx: { cardUids, sourceSeat: p.seat } });
+  }
   pushNext(state, ...steps);
   bump(state);
 }
@@ -260,6 +282,24 @@ function suitFromNature(nature?: Nature): Card["suit"] {
 export function beginWuxieForTrick(state: EngineState, step: {
   sourceSeat: number; targetSeat: number; cardName: CardName; cardUids: string[]; nature?: Nature; virtual: boolean; originalTargetCount: number; auxSeat?: number; fromLuanji?: boolean;
 }): void {
+  // v2_qianhuan_trick_check_gate：千幻②锦囊唯一目标取消
+  if (state.ruleset === "v2" && !(step as any)._qhAsked && !state.excludedTrickTargets.includes(step.targetSeat) && step.originalTargetCount === 1 && CARD_INFO[step.cardName]?.category === "trick") {
+    const qhSeat = findQianhuanCancelHolder(state, step.targetSeat);
+    if (qhSeat !== null) {
+      const yj = state.players[qhSeat];
+      setPending(state, {
+        tag: "choice", playerId: qhSeat, title: "千幻·取消锦囊",
+        prompt: `同势力角色成为【${CARD_INFO[step.cardName].label}】唯一目标，是否移去一张“千幻”牌取消之？（也可点取消不移去）`,
+        canPass: true, timeoutMs: 18000,
+        data: {
+          action: "v2_qianhuan_cancel_pick",
+          options: yj.qianhuanCards.map(c => ({ value: c.uid, label: `移去【${cardFullLabel(c)}】取消此锦囊` })),
+          ctx: { kind: "trick", targetSeat: step.targetSeat, resumeStep: { ...step, _qhAsked: true } },
+        },
+      });
+      return;
+    }
+  }
   if (state.excludedTrickTargets.includes(step.targetSeat)) {
     log(state, `${playerLabel(state.players[step.targetSeat])}已被排除在【${CARD_INFO[step.cardName].label}】结算之外`, "system");
     return;
@@ -504,13 +544,23 @@ export function startAoeResponse(
 ): void {
   const t = state.players[targetSeat];
   if (!t || !t.alive) return;
+  // startAoeResponseNanmanV2
+  if (state.ruleset === "v2" && trickName === "nanman") {
+    if (isNanmanImmune(state, t)) {
+      log(state, `${playerLabel(t)}的【祸首/巨象】使【南蛮入侵】对其无效！`, "skill");
+      return;
+    }
+    sourceSeat = adjustNanmanSource(state, sourceSeat);
+  }
   // 藤甲：南蛮入侵和万箭齐发对装备藤甲者无效（不可被青釭无视因为这不是杀！）
   if (t.equip.armor?.name === "tengjia") {
     log(state, `${playerLabel(t)}的【藤甲】挡住了【${CARD_INFO[trickName].label}】！`, "skill");
     return;
   }
-  const uids = getResponseAllowedUids(state, targetSeat, needed);
-  const preOpts = getPreRevealOptions(state, t, needed);
+  const uidsRaw = getResponseAllowedUids(state, targetSeat, needed);
+  const uids = (state.ruleset === "v2" && trickName === "wanjian" && isTargetBlockedByHuoshui(state, sourceSeat, targetSeat)) ? [] : uidsRaw;
+  if (uids.length === 0 && uidsRaw.length > 0) log(state, `${playerLabel(t)}受邹氏【祸水】限制不能使用【闪】！`, "skill");
+  const preOpts = uids.length === 0 && uidsRaw.length > 0 ? [] : getPreRevealOptions(state, t, needed);
   if (uids.length === 0 && preOpts.length === 0) {
     pushNext(
       state,
@@ -633,6 +683,16 @@ export function pushCardPick(state: EngineState, pool: Card[], remainingSeats: n
 
 // 决斗结算
 export function runStartDuel(state: EngineState, sourceSeat: number, targetSeat: number, cardUids: string[], _virtual: boolean): void {
+  // runStartDuelJiang：激昂决斗摸牌
+  if (state.ruleset === "v2") {
+    for (const s of [sourceSeat, targetSeat]) {
+      const q = state.players[s];
+      if (q && q.alive && isShownGeneralSkill(state, q, "jiang")) {
+        drawCards(state, q, 1);
+        log(state, `${playerLabel(q)}【激昂】触发，摸了1张牌`, "skill");
+      }
+    }
+  }
   const t = state.players[targetSeat];
   const s = state.players[sourceSeat];
   if (!t || !t.alive || !s || !s.alive) return;
@@ -711,6 +771,12 @@ export function getShaResponseCombos(state: EngineState, playerId: number, count
 
 // 杀流程核心：成为目标 → 铁骑/烈弓/雌雄/流离 → 防具/出闪 → 命中/闪避
 export function beginShaTarget(state: EngineState, ctx: ShaContext): void {
+  if ((ctx as any).cancelled) return;
+  if (state.ruleset === "v2" && !ctx.v2PreHooksDone) {
+    ctx.v2PreHooksDone = true;
+    pushNext(state, { type: "skill_followup", action: "v2_sha_target_hooks", ctx: { shaCtx: ctx } });
+    return;
+  }
   const t = state.players[ctx.targetSeat];
   const src = state.players[ctx.sourceSeat];
   if (!t || !t.alive || !src || !src.alive) return;
@@ -816,8 +882,13 @@ export function continueShaOnTargetHooks(state: EngineState, ctx: ShaContext): v
 export function checkShaArmorAndShan(state: EngineState, ctx: ShaContext): void {
   const t = state.players[ctx.targetSeat];
   const src = state.players[ctx.sourceSeat];
-  if (!t || !t.alive || !src || !src.alive) return;
+  if (!t || !t.alive || !src || !src.alive || (ctx as any).cancelled) return;
   const ignoreArmor = src.equip.weapon?.name === "qinggang";
+  if (state.ruleset === "v2" && isTargetBlockedByHuoshui(state, ctx.sourceSeat, t.seat)) {
+    log(state, `${playerLabel(t)}受【祸水】影响不能使用【闪】，【杀】直接命中！`, "skill");
+    pushNext(state, { type: "skill_followup", action: "sha_hit_now", ctx: { shaCtx: ctx } });
+    return;
+  }
 
   if (!ignoreArmor) {
     const { color } = shaCardColorAndSuit(state, ctx);
@@ -849,7 +920,8 @@ export function checkShaArmorAndShan(state: EngineState, ctx: ShaContext): void 
   }
 
   const canShanUids = getResponseAllowedUids(state, t.seat, "shan");
-  const canBagua = !ignoreArmor && t.equip.armor?.name === "bagua" && !ctx.flags_baguaFailed;
+  const hasBazhen = state.ruleset === "v2" && !t.equip.armor && isShownGeneralSkill(state, t, "bazhen");
+  const canBagua = !ignoreArmor && (t.equip.armor?.name === "bagua" || hasBazhen) && !ctx.flags_baguaFailed;
   const preOpts = getPreRevealOptions(state, t, "shan");
   if (canShanUids.length === 0 && !canBagua && preOpts.length === 0) {
     log(state, `${playerLabel(t)}没有【闪】可响应`, "play");

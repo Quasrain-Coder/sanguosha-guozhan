@@ -48,6 +48,9 @@ import { performNormalDraw } from "./phaseFlow";
 import { revealGeneral } from "./reveal";
 import { runAfterDamage } from "./damageFlow";
 import { continueLuanwuLoseHp } from "./followups";
+import { V2_ANSWER_ACTIONS, answerV2Prompt } from "./v2/answersV2";
+import { advanceV2DyingAsk } from "./v2/damageV2";
+import { recordV2CardUsed } from "./v2/hooksV2";
 import type { EngineState, PlayerState, ShaContext } from "./types";
 
 export type PromptAnswerCommand = Extract<GameCommand, { kind: "answer" }> | Extract<GameCommand, { kind: "pass" }>;
@@ -133,6 +136,16 @@ export function answerPrompt(state: EngineState, playerId: number, cmd: PromptAn
 
   const isPass = cmd.kind === "pass";
   const answerCmd = cmd.kind === "answer" ? cmd : null;
+  // V2 专属提示动作统一路由（清空 pending 后交由 V2 处理器执行，外层 dispatch 自动 advance）
+  const v2Act = (pending.data as any)?.action as string | undefined;
+  if (state.ruleset === "v2" && v2Act && V2_ANSWER_ACTIONS.has(v2Act)) {
+    if (isPass && !pending.canPass) {
+      // 部分选装备提示 AI/超时可能先尝试 pass：若 canPass=false 拒绝并允许重新作答
+      return { ok: false, reason: "此项为必选提示，请选择符合要求的选项" };
+    }
+    state.pending = null;
+    return answerV2Prompt(state, playerId, pending, cmd, isPass);
+  }
 
   // 统一：所有非 pass 必填校验通过后，先清空 pending，再执行分支（分支内可安全设置下一个 pending）
   switch (pending.tag) {
@@ -190,6 +203,7 @@ export function answerPrompt(state: EngineState, playerId: number, cmd: PromptAn
       const removed = takeCardsFromPlayer(state, me, uids);
       addToDiscard(state, removed);
       ctx.shanCount += 1;
+      if (state.ruleset === "v2") recordV2CardUsed(state, me);
       log(state, `${playerLabel(me)}打出【闪】（${rep.skillId && rep.skillId !== "" ? "技能转化" : "手牌"}），已出闪 ${ctx.shanCount}/${ctx.needShan}`, "play");
       // 先排杀的后续结算，再把闪后触发（如雷击）插到最前
       if (ctx.shanCount >= ctx.needShan) {
@@ -204,6 +218,35 @@ export function answerPrompt(state: EngineState, playerId: number, cmd: PromptAn
     case "aoe_response": {
       if (answerCmd?.option?.startsWith("reveal_slot:")) {
         return handleRevealSlotRefresh(state, playerId, pending, Number(answerCmd.option.split(":")[1]));
+      }
+      if (pending.data.mode === "tiaoxin") {
+        if (isPass) {
+          state.pending = null;
+          const jp = state.players[pending.data.jiangSeat];
+          if (jp && jp.alive && (me.hand.length + Object.keys(me.equip).length + me.judge.length) > 0) {
+            setPending(state, {
+              tag: "choose_target_cards", playerId: jp.seat, title: "挑衅·弃牌",
+              prompt: `对方未响应【挑衅】，选择弃置${playerLabel(me)}的一张牌：`,
+              canPass: false, timeoutMs: 20000,
+              data: { action: "guohe_discard", targetSeat: playerId, allowJudgeZone: false },
+            });
+          }
+          return { ok: true };
+        }
+        const uidsT = (answerCmd?.cardUids ?? []).slice();
+        const combosT = getShaResponseCombos(state, playerId, 1).map(c => c.uids);
+        const matchT = combosT.find(c => c.slice().sort().join(",") === uidsT.slice().sort().join(",")) || (uidsT.length === 1 && canRepresentCard(state, me, uidsT, "sha", { context: "response" }).ok ? uidsT : undefined);
+        if (!matchT) {
+          return { ok: false, reason: "请打出一张有效的【杀】响应挑衅（或点取消）" };
+        }
+        state.pending = null;
+        const rmT = takeCardsFromPlayer(state, me, matchT);
+        addToDiscard(state, rmT);
+        const natureT = rmT[0]?.nature ?? "normal";
+        const tCtx = buildShaContext(state, playerId, pending.data.jiangSeat, uidsT, natureT, false, 0);
+        log(state, `${playerLabel(me)}受【挑衅】对${playerLabel(state.players[pending.data.jiangSeat])}使用了一张【杀】！`, "play");
+        pushNext(state, { type: "sha_effect", ctx: tCtx });
+        return { ok: true };
       }
       if (pending.data.mode === "luanwu") {
         const actorSeat: number = pending.data.actorSeat;
@@ -276,6 +319,7 @@ export function answerPrompt(state: EngineState, playerId: number, cmd: PromptAn
         state.pending = null;
         const removed = takeCardsFromPlayer(state, me, uids);
         addToDiscard(state, removed);
+        if (state.ruleset === "v2") recordV2CardUsed(state, me);
         log(state, `${playerLabel(me)}打出【杀】响应【南蛮入侵】`, "play");
       } else {
         if (uids.length !== 1) return { ok: false, reason: "请选择一张【闪】" };
@@ -284,6 +328,7 @@ export function answerPrompt(state: EngineState, playerId: number, cmd: PromptAn
         state.pending = null;
         const removed = takeCardsFromPlayer(state, me, uids);
         addToDiscard(state, removed);
+        if (state.ruleset === "v2") recordV2CardUsed(state, me);
         log(state, `${playerLabel(me)}打出【闪】响应【万箭齐发】`, "play");
         if (pending.data.fromLuanji) {
           const srcP = state.players[pending.data.sourceSeat];
@@ -329,6 +374,7 @@ export function answerPrompt(state: EngineState, playerId: number, cmd: PromptAn
       const removed = takeCardsFromPlayer(state, me, matched);
       addToDiscard(state, removed);
       const oppSeat = me.seat === pending.data.sourceSeat ? pending.data.targetSeat : pending.data.sourceSeat;
+      if (state.ruleset === "v2") recordV2CardUsed(state, me);
       log(state, `${playerLabel(me)}在决斗中打出了${matched.length}张【杀】`, "play");
       pushNext(state, {
         type: "duel_next",
@@ -346,7 +392,8 @@ export function answerPrompt(state: EngineState, playerId: number, cmd: PromptAn
       const dyingP = state.players[dyingSeat];
       if (isPass) {
         state.pending = null;
-        advanceDyingAsk(state, dyingSeat, sourceSeat, askedSeats, ev);
+        if (state.ruleset === "v2") advanceV2DyingAsk(state, dyingSeat, sourceSeat, askedSeats, ev);
+        else advanceDyingAsk(state, dyingSeat, sourceSeat, askedSeats, ev);
         return { ok: true };
       }
       // 涅槃
@@ -376,13 +423,14 @@ export function answerPrompt(state: EngineState, playerId: number, cmd: PromptAn
         if (isWanshaRestricted(state, playerId, dyingSeat)) {
           return { ok: false, reason: "完杀生效中，除贾诩与濒死者本人外不能使用【桃】（含标记视为桃）" };
         }
+        if (state.aozhan) return { ok: false, reason: "鏖战模式下【桃】不能用来回复体力（标记当桃不可用）" };
         if (me.marks.zhulian <= 0 && me.marks.yexinjia <= 0) return { ok: false, reason: "没有可用的珠联璧合标记" };
         state.pending = null;
         if (me.marks.zhulian > 0) me.marks.zhulian -= 1;
         else me.marks.yexinjia -= 1;
         dyingP.hp += 1;
         log(state, `${playerLabel(me)}移去一枚【珠联璧合】标记视为【桃】，${playerLabel(dyingP)}回复1点体力（当前${dyingP.hp}）`, "skill");
-        advanceDyingAsk(state, dyingSeat, sourceSeat, [], ev);
+        if (state.ruleset === "v2") { if (me.seat !== dyingSeat && isShownGeneralSkill(state, dyingP, "enyuan") && me.alive) drawCards(state, me, 1); advanceV2DyingAsk(state, dyingSeat, sourceSeat, [], ev); } else advanceDyingAsk(state, dyingSeat, sourceSeat, [], ev);
         return { ok: true };
       }
       const uids = answerCmd?.cardUids ?? [];
@@ -400,7 +448,13 @@ export function answerPrompt(state: EngineState, playerId: number, cmd: PromptAn
       dyingP.hp += 1;
       const labelText = isJiuSelf ? "【酒】" : "【桃】";
       log(state, `${playerLabel(me)}打出${labelText}救援，${playerLabel(dyingP)}体力回复至 ${dyingP.hp}`, "skill");
-      advanceDyingAsk(state, dyingSeat, sourceSeat, [], ev);
+      if (state.ruleset === "v2") {
+        if (!isJiuSelf && me.seat !== dyingSeat && isShownGeneralSkill(state, dyingP, "enyuan") && me.alive) {
+          drawCards(state, me, 1);
+          log(state, `【恩怨】对你使用桃救援的角色摸了1张牌`, "skill");
+        }
+        advanceV2DyingAsk(state, dyingSeat, sourceSeat, [], ev);
+      } else advanceDyingAsk(state, dyingSeat, sourceSeat, [], ev);
       return { ok: true };
     }
 
@@ -421,7 +475,14 @@ export function answerPrompt(state: EngineState, playerId: number, cmd: PromptAn
       addToDiscard(state, removed);
       log(state, `${playerLabel(me)}弃置了${removed.length}张牌：${removed.map(cardFullLabel).join("、")}`, "play");
       if (pending.tag === "discard_phase") {
-        pushNext(state, { type: "phase_end", seat: playerId });
+        // 标记本阶段发生过弃牌（供臧霸横江判断）并记录进入弃牌堆的牌（供张昭张纮固政）
+        if (!me.flags.discardedInDiscardPhase) me.flags.discardedInDiscardPhase = true;
+        for (const rc of removed) state.phaseDiscardedUids.push(rc.uid);
+        if (state.ruleset === "v2" && pending.data.v2NextStep) {
+          pushNext(state, pending.data.v2NextStep);
+        } else {
+          pushNext(state, { type: "phase_end", seat: playerId });
+        }
       }
       return { ok: true };
     }
@@ -573,13 +634,27 @@ function handleGenericPrompt(
     const key = isPass ? autoChoices[0].key : (ans?.option ?? (ans?.cardUids && ans.cardUids[0] ? `u:${ans.cardUids[0]}` : undefined));
     const card = target ? resolveTargetCardFromKey(target, key, opts) : null;
     if (!target || !card) return { ok: false, reason: "所选牌无效，请重新选择" };
+    // 卞夫人【挽危】：被他人获得/弃置牌时改为自己选择失去的牌
+    if (state.ruleset === "v2" && target && me.seat !== target.seat && !data.wanweiRedirected && isShownGeneralSkill(state, target, "wanwei") && ["guohe_discard", "shunshou_gain", "fankui_take", "discard_target_card"].includes(data.action)) {
+      state.pending = {
+        tag: "choose_target_cards",
+        title: "挽危",
+        playerId: target.seat,
+        canPass: false,
+        timeoutMs: 20000,
+        prompt: `【挽危】对方要令你失去牌，由你自己选择要失去的哪一张牌：`,
+        data: { ...data, wanweiRedirected: true, wanweiForActor: playerId },
+      };
+      return { ok: true };
+    }
     state.pending = null;
 
     switch (data.action) {
       case "shunshou_gain": {
         const got = takeSpecificTargetCard(state, target, card, false);
         if (got) {
-          me.hand.push(got);
+          const recv = (data as any).wanweiForActor !== undefined ? state.players[(data as any).wanweiForActor] : me;
+          (recv || me).hand.push(got);
           const fromHand = got.name !== card.name ? true : key?.startsWith("h:");
           log(state, `${playerLabel(me)}顺手牵羊从${playerLabel(target)}处获得了${key?.startsWith("h:") ? "一张手牌" : `【${cardLabel(card)}】`}`, "play");
         }

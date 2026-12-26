@@ -14,6 +14,9 @@ import {
   shaQuotaOf,
   isWanshaRestricted,
 } from "./helpers";
+import { isHandCardBanned, canShaMultipleTargets, shaTargetDistanceOkV2 } from "./v2/hooksV2";
+import { canUseKanpo } from "./v2/relations";
+import { isV2ActiveButton, validateV2ActiveButton } from "./v2/activeSkillsV2";
 
 // 暗置武将可预明置用于响应出闪/出杀的候选（供引擎提示、AI、前端按钮共用）
 export function getPreRevealOptions(state: EngineState, p: PlayerState, mode: "shan" | "sha"): { slot: 0 | 1; label: string }[] {
@@ -82,9 +85,17 @@ export function canRepresentCard(
     if (!found || found.zone === "judge") return { ok: false, virtual: true, cards: [], reason: "所选的牌不在你的可控区域内" };
     cards.push(found.card);
   }
+  // V2：被军令四或潜袭禁用的手牌不能作为使用/打出的材料
+  if (state.ruleset === "v2") {
+    for (const c of cards) {
+      if (findCardInPlayer(p, c.uid)?.zone === "hand" && isHandCardBanned(state, p, c)) {
+        return { ok: false, virtual: true, cards: [], reason: "手牌受【军令四】或【潜袭】限制，本回合不能使用或打出" };
+      }
+    }
+  }
 
   // 1. 实体牌本身直接使用（单张且名字相同）
-  if (uids.length === 1 && !opts.skillId && cards[0].name === cardName) {
+  if (uids.length === 1 && !opts.skillId && cards[0].name === cardName && !(state.aozhan && cardName === "tao")) {
     // 出牌时装备牌走装备逻辑，名字不会与锦囊/基本牌冲突
     return { ok: true, virtual: false, cards };
   }
@@ -104,6 +115,9 @@ export function canRepresentCard(
       id: "longdan",
       allow: () => !!one && one.name === "shan" && !!oneInHand && isShownGeneralSkill(state, p, "longdan"),
     });
+    if (state.aozhan) {
+      skillChecks.push({ id: "aozhan_tao", allow: () => !!one && !!oneInHand && one.name === "tao" });
+    }
     if (p.equip.weapon?.name === "zhangba" && cards.length === 2 && cards.every(c => findCardInPlayer(p, c.uid)?.zone === "hand")) {
       skillChecks.push({ id: "zhangba_weapon", allow: () => true });
     }
@@ -117,6 +131,29 @@ export function canRepresentCard(
       id: "qingguo",
       allow: () => !!one && !!oneInHand && cardColor(state, one, p) === "black" && isShownGeneralSkill(state, p, "qingguo"),
     });
+    if (state.aozhan) {
+      skillChecks.push({ id: "aozhan_tao", allow: () => !!one && !!oneInHand && one.name === "tao" });
+    }
+  }
+  if (cardName === "wuxie") {
+    skillChecks.push({
+      id: "kanpo",
+      allow: () => !!one && !!oneInHand && cardColor(state, one, p) === "black" && canUseKanpo(state, p),
+    });
+  }
+  if (opts.context === "play" && state.ruleset === "v2") {
+    if (cardName === "huogong") {
+      skillChecks.push({ id: "huoji", allow: () => !!one && !!oneInHand && cardColor(state, one, p) === "red" && isShownGeneralSkill(state, p, "huoji") });
+    }
+    if (cardName === "shunshou") {
+      skillChecks.push({ id: "jixi", allow: () => !!one && isShownGeneralSkill(state, p, "jixi") && p.tianCards.some(c => c.uid === one.uid) });
+    }
+    if (cardName === "juedou") {
+      skillChecks.push({
+        id: "shuangxiong",
+        allow: () => !!one && !!oneInHand && !!p.shuangxiongColor && isShownGeneralSkill(state, p, "shuangxiong") && (cardColor(state, one, p) !== p.shuangxiongColor),
+      });
+    }
   }
   if (cardName === "tao" && opts.context === "response") {
     skillChecks.push({
@@ -217,6 +254,18 @@ export function validatePlayCard(
   if (state.pending) return { ok: false, virtual: true, reason: "当前有待处理的响应" };
   if (state.currentTurn !== playerId) return { ok: false, virtual: true, reason: "还没轮到你的回合" };
 
+  if (state.ruleset === "v2") {
+    if (p.flags.shuangrenNoPlay && targetSeats.some(s => s !== playerId)) {
+      return { ok: false, virtual: true, reason: "双刃拼点未赢，本回合不能对其他角色使用牌" };
+    }
+    if (cardName === "sha" && p.flags.tianyiNoSha) {
+      return { ok: false, virtual: true, reason: "天义拼点未赢，本回合不能使用【杀】" };
+    }
+    if (state.aozhan && cardName === "tao") {
+      return { ok: false, virtual: true, reason: "鏖战模式下【桃】只能当作【杀】或【闪】使用，不能用来回复体力" };
+    }
+  }
+
   if (cardName === "shan" || cardName === "wuxie") {
     return { ok: false, virtual: true, reason: "该牌不能在出牌阶段主动使用" };
   }
@@ -249,15 +298,24 @@ export function validatePlayCard(
   if (uniqueTargets.length !== targetSeats.length) return { ok: false, virtual: true, reason: "目标重复" };
 
   if (cardName === "sha") {
-    if (uniqueTargets.length !== 1) return { ok: false, virtual: true, reason: "杀需要且只能指定1名目标" };
-    const tSeat = uniqueTargets[0];
-    const t = state.players[tSeat];
-    if (!t || !t.alive || tSeat === playerId) return { ok: false, virtual: true, reason: "杀的目标不合法" };
-    if (isShownGeneralSkill(state, t, "kongcheng") && t.hand.length === 0) {
-      return { ok: false, virtual: true, reason: "目标空城，不能成为杀的目标" };
+    const multiOk = state.ruleset === "v2" && canShaMultipleTargets(state, p);
+    if (uniqueTargets.length !== 1 && !(multiOk && uniqueTargets.length === 2)) {
+      return { ok: false, virtual: true, reason: multiOk ? "杀需指定1至2名目标（短兵额外目标须距离≤1）" : "杀需要且只能指定1名目标" };
     }
-    if (suit !== "diamond" && !shaTargetDistanceOk(state, p, t, rep.cards, effectiveSkill)) {
-      return { ok: false, virtual: true, reason: "目标不在攻击范围内" };
+    for (let ti = 0; ti < uniqueTargets.length; ti++) {
+      const tSeat = uniqueTargets[ti];
+      const t = state.players[tSeat];
+      if (!t || !t.alive || tSeat === playerId) return { ok: false, virtual: true, reason: "杀的目标不合法" };
+      if (isShownGeneralSkill(state, t, "kongcheng") && t.hand.length === 0) {
+        return { ok: false, virtual: true, reason: "目标空城，不能成为杀的目标" };
+      }
+      if (state.ruleset === "v2") {
+        if (!shaTargetDistanceOkV2(state, p, t, rep.cards, effectiveSkill, ti === 1)) {
+          return { ok: false, virtual: true, reason: ti === 1 ? "短兵/双目标的额外目标须距离≤1" : "目标不在攻击范围内" };
+        }
+      } else if (suit !== "diamond" && !shaTargetDistanceOk(state, p, t, rep.cards, effectiveSkill)) {
+        return { ok: false, virtual: true, reason: "目标不在攻击范围内" };
+      }
     }
     if (!isShownGeneralSkill(state, p, "paoxiao") && p.equip.weapon?.name !== "zhuge" && p.shaUsed >= shaQuotaOf(state, playerId)) {
       return { ok: false, virtual: true, reason: "本回合使用【杀】次数已达上限（可用酒/苦肉/连弩突破）" };
@@ -394,6 +452,7 @@ export function validateActiveSkill(
   targetSeats: number[] = [],
   option?: string
 ): ActiveSkillCheck {
+  if (isV2ActiveButton(skillId)) return validateV2ActiveButton(state, playerId, skillId, cardUids, targetSeats);
   const p = state.players[playerId];
   if (!p || !p.alive) return { ok: false, reason: "你已阵亡" };
   if (state.phase !== "playing" || state.turnStep !== "play" || state.pending) return { ok: false, reason: "当前不在可主动发动技能的时机" };
@@ -508,8 +567,13 @@ export function getResponseAllowedUids(
     // 完杀：除完杀持有者本人与濒死者本人外不能用桃
     return [];
   }
+  if (mode === "tao" && state.aozhan) {
+    // 鏖战模式：【桃】不能用来回复体力
+    return [];
+  }
   const out: string[] = [];
-  for (const c of p.hand) {
+  for (const c of (p.flags.noHandUntilTurnEnd ? [] : p.hand)) {
+    if (state.ruleset === "v2" && isHandCardBanned(state, p, c)) continue;
     let ok = false;
     switch (mode) {
       case "shan":
@@ -525,6 +589,7 @@ export function getResponseAllowedUids(
         break;
       case "wuxie":
         ok = c.name === "wuxie";
+        if (!ok && state.ruleset === "v2" && canUseKanpo(state, p) && cardColor(state, c, p) === "black") ok = true;
         break;
       case "guicai":
         ok = true; // 鬼才任意手牌

@@ -1,4 +1,5 @@
 import type { Card, CardName, GameCommand, PublicFaction } from "../shared/types";
+import { botAnswerV2, botPlayV2Active } from "./v2/aiV2";
 import { CARD_INFO } from "./data/cards";
 import { GENERALS, SKILL_DEFS } from "./data/generals";
 import {
@@ -123,6 +124,11 @@ function targetPriority(state: EngineState, me: PlayerState, target: PlayerState
 export function botAnswer(state: EngineState, playerId: number): GameCommand {
   const pending = state.pending;
   if (!pending) return { kind: "pass" };
+  const v2Ans = botAnswerV2(state, playerId);
+  if (v2Ans) {
+    if (v2Ans.kind === "pass" && !pending.canPass) return guaranteedAnswerForPending(state, playerId);
+    return v2Ans;
+  }
   const inner = botAnswerInner(state, playerId);
   if (inner.kind === "pass" && !pending.canPass) {
     return guaranteedAnswerForPending(state, playerId);
@@ -569,6 +575,8 @@ function botJudgeReplace(state: EngineState, me: PlayerState, allowed: string[],
 // ---------------- 主动出牌阶段一步决策 ----------------
 // 返回 null 表示不再出牌（调用方发送 end_play）
 export function botPlayStep(state: EngineState, seat: number): GameCommand | null {
+  const v2Play = botPlayV2Active(state, seat);
+  if (v2Play) return v2Play;
   const p = state.players[seat];
   if (!p || !p.alive || state.phase !== "playing" || state.pending || state.turnStep !== "play" || state.currentTurn !== seat) return null;
 

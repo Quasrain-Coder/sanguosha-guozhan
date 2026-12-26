@@ -95,6 +95,7 @@ export const CARD_INFO: Record<CardName, CardInfo> = {
   dawan: info("dawan", "大宛", "equip", "self", 0, "-1坐骑：你计算与其他角色的距离时-1。", { slot: "horseMinus" }),
   chitu: info("chitu", "赤兔", "equip", "self", 0, "-1坐骑：你计算与其他角色的距离时-1。", { slot: "horseMinus" }),
   zixin: info("zixin", "紫骍", "equip", "self", 0, "-1坐骑：你计算与其他角色的距离时-1。", { slot: "horseMinus" }),
+  xietianzi: info("xietianzi", "挟天子以令诸侯", "trick", "self", 0, "出牌阶段对自己使用：结束你的出牌阶段；本回合结束时你可以弃置一张手牌，获得一个额外的回合（崔琰毛玠奉迎转化专用）。", { trick: true, normalTrick: true }),
 };
 
 export const ALL_CARD_NAMES = Object.keys(CARD_INFO) as CardName[];

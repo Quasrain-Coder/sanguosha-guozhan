@@ -48,12 +48,13 @@ export function AuthGate(props: {
 }
 
 export function HomeScreen(props: {
-  onCreate: (playerCount: number, turnSeconds: number) => void;
+  onCreate: (playerCount: number, turnSeconds: number, ruleset: "classic" | "v2") => void;
   onJoin: (roomId: string) => void;
   initialRoomCode?: string;
 }) {
   const [playerCount, setPlayerCount] = useState(8);
   const [turnSeconds, setTurnSeconds] = useState(90);
+  const [ruleset, setRuleset] = useState<"classic" | "v2">("v2");
   const [roomCode, setRoomCode] = useState((props.initialRoomCode || "").toUpperCase());
 
   return (
@@ -70,6 +71,13 @@ export function HomeScreen(props: {
         <div className="panel home-panel">
           <h3 className="panel-title">创建国战房间</h3>
           <div className="form-row">
+            <label>规则包版本</label>
+            <select value={ruleset} onChange={e => setRuleset(e.target.value === "classic" ? "classic" : "v2")}>
+              <option value="v2">国战 V2 四包全扩（92将·阵法/军令/变更副将/鏖战）★推荐</option>
+              <option value="classic">经典 V1（40将·经典规则）</option>
+            </select>
+          </div>
+          <div className="form-row">
             <label>开局人数（朋友不够时可用 AI 补满）</label>
             <select value={playerCount} onChange={e => setPlayerCount(Number(e.target.value))}>
               {[2, 3, 4, 5, 6, 7, 8].map(n => <option key={n} value={n}>{n} 人局{n === 8 ? "（经典标准）" : ""}</option>)}
@@ -85,8 +93,12 @@ export function HomeScreen(props: {
               <option value={180}>180 秒（休闲）</option>
             </select>
           </div>
-          <div className="muted mb8">规则包：经典国战 40 将（含除疠、完杀乱武、谋断、雄异）+ 经典 108 牌堆，支持暗将预明置与首亮先驱。</div>
-          <button data-testid="create-room" className="btn btn-primary" style={{ width: "100%", padding: 13, fontSize: 17 }} onClick={() => props.onCreate(playerCount, turnSeconds)}>
+          <div className="muted mb8">
+            {ruleset === "v2"
+              ? "V2 规则包：标包完整60将 + 阵/势/权/变四包32将 = 92将全池！含队列/围攻/阵法技与阵法召唤、主副将技与减鱼、变更副将、军令、鏖战，并支持暗将预明置。"
+              : "经典 V1 规则包：40 名经典国战武将 + 经典 108 牌堆，含除疠、完杀乱武、谋断、雄异与暗将预明置。"}
+          </div>
+          <button data-testid="create-room" className="btn btn-primary" style={{ width: "100%", padding: 13, fontSize: 17 }} onClick={() => props.onCreate(playerCount, turnSeconds, ruleset)}>
             开 设 牌 局
           </button>
         </div>

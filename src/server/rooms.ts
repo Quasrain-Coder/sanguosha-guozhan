@@ -40,6 +40,7 @@ export class Room {
   status: "lobby" | "playing" | "over" = "lobby";
   hostToken: string;
   playerCount: number;
+  ruleset: "classic" | "v2";
   turnSeconds: number;
   actionSeconds: number;
   seats: (SeatInfo | null)[];
@@ -62,9 +63,10 @@ export class Room {
   readonly botDelayMs: number;
   readonly callbacks: RoomCallbacks;
 
-  constructor(roomId: string, hostToken: string, playerCount: number, turnSeconds: number, actionSeconds: number, botDelayMs: number, callbacks: RoomCallbacks) {
+  constructor(roomId: string, hostToken: string, playerCount: number, turnSeconds: number, actionSeconds: number, botDelayMs: number, callbacks: RoomCallbacks, ruleset: "classic" | "v2" = "v2") {
     this.roomId = roomId;
     this.hostToken = hostToken;
+    this.ruleset = ruleset === "classic" ? "classic" : "v2";
     this.playerCount = clampInt(playerCount, 2, 8, 8);
     this.turnSeconds = clampInt(turnSeconds, 15, 600, 90);
     this.actionSeconds = clampInt(actionSeconds, 8, 120, 25);
@@ -154,6 +156,7 @@ export class Room {
         hostSeat: this.getHostSeat(),
         mySeat,
         playerCount: this.playerCount,
+        ruleset: this.ruleset,
         turnSeconds: this.turnSeconds,
         actionSeconds: this.actionSeconds,
         seats: seatViewsFor(mySeat),
@@ -300,6 +303,7 @@ export class Room {
         }
         if (typeof msg.turnSeconds === "number") this.turnSeconds = clampInt(msg.turnSeconds, 15, 600, this.turnSeconds);
         if (typeof msg.actionSeconds === "number") this.actionSeconds = clampInt(msg.actionSeconds, 8, 120, this.actionSeconds);
+        if (msg.ruleset === "classic" || msg.ruleset === "v2") this.ruleset = msg.ruleset;
         this.broadcastNow();
         return null;
       }
@@ -372,7 +376,7 @@ export class Room {
     this.autoPilotSeats.clear();
     this.game = createGame(
       this.seats.map(s => ({ name: s!.nickname, isBot: s!.isBot })),
-      { seed: (Date.now() ^ Math.floor(Math.random() * 0xffffffff)) >>> 0, initShowDraw: "mark" }
+      { seed: (Date.now() ^ Math.floor(Math.random() * 0xffffffff)) >>> 0, initShowDraw: "mark", ruleset: this.ruleset }
     );
     for (let i = 0; i < this.game.players.length; i++) {
       const s = this.seats[i]!;

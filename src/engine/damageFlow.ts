@@ -19,6 +19,7 @@ import {
   takeCardsFromPlayer,
 } from "./helpers";
 import { getResponseAllowedUids } from "./query";
+import { runV2DamageStep, applyV2DamageNumbers, runV2Dying, runV2Death } from "./v2/damageV2";
 import type { DamageEvent, EngineState, PlayerState, QueueStep } from "./types";
 
 // 判断某玩家是否能为 dyingSeat 提供救援（桃/酒自救/急救/珠联标记）
@@ -26,11 +27,12 @@ export function canPlayerHelpDying(state: EngineState, helper: PlayerState, dyin
   if (!helper.alive) return false;
   if (!isWanshaRestricted(state, helper.seat, dyingSeat) && getResponseAllowedUids(state, helper.seat, "tao", { dyingSeat }).length > 0) return true;
   if (helper.seat === dyingSeat && helper.hand.some(c => c.name === "jiu")) return true;
-  if (!isWanshaRestricted(state, helper.seat, dyingSeat) && (helper.marks.zhulian > 0 || helper.marks.yexinjia > 0)) return true;
+  if (!state.aozhan && !isWanshaRestricted(state, helper.seat, dyingSeat) && (helper.marks.zhulian > 0 || helper.marks.yexinjia > 0)) return true;
   return false;
 }
 
 export function runDamageStep(state: EngineState, inputEv: DamageEvent): void {
+  if (state.ruleset === "v2") { runV2DamageStep(state, inputEv); return; }
   const t = state.players[inputEv.targetSeat];
   if (!t || !t.alive || state.phase === "over") return;
   const src = inputEv.sourceSeat !== null ? state.players[inputEv.sourceSeat] : undefined;
@@ -58,6 +60,7 @@ export function runDamageStep(state: EngineState, inputEv: DamageEvent): void {
 }
 
 export function applyDamageNumbers(state: EngineState, inputEv: DamageEvent): void {
+  if (state.ruleset === "v2") { applyV2DamageNumbers(state, inputEv); return; }
   const t = state.players[inputEv.targetSeat];
   if (!t || !t.alive || state.phase === "over") return;
   const src = inputEv.sourceSeat !== null ? state.players[inputEv.sourceSeat] : undefined;
@@ -184,6 +187,7 @@ export function runAfterDamage(state: EngineState, ev: DamageEvent): void {
 }
 
 export function runDying(state: EngineState, ev: DamageEvent): void {
+  if (state.ruleset === "v2") { runV2Dying(state, ev); return; }
   const dyingP = state.players[ev.targetSeat];
   if (!dyingP || !dyingP.alive || dyingP.hp > 0 || state.phase === "over") return;
   log(state, `${playerLabel(dyingP)}进入濒死状态（体力 ${dyingP.hp}），开始求桃！`, "damage");
@@ -236,6 +240,7 @@ export function advanceDyingAsk(
 }
 
 export function runDeath(state: EngineState, ev: DamageEvent): void {
+  if (state.ruleset === "v2") { runV2Death(state, ev); return; }
   const p = state.players[ev.targetSeat];
   if (!p || !p.alive || state.phase === "over") return;
   p.alive = false;
