@@ -156,7 +156,7 @@ export function validateV2ActiveButton(
   cardUids: string[],
   targetSeats: number[]
 ): { ok: boolean; reason?: string } {
-  if (state.ruleset !== "v2") return { ok: false, reason: "该技能需在 V2 规则包下使用" };
+  if (!isV2Engine(state)) return { ok: false, reason: "该技能需在 V2 规则包下使用" };
   const p = state.players[playerId];
   if (!p || !p.alive) return { ok: false, reason: "你已阵亡" };
   if (skillId !== "zhaohuan") {
@@ -683,7 +683,7 @@ export function skipCurrentPlayPhaseClean(state: EngineState, seat: number, labe
 }
 
 export function notifyEquipEntered(state: EngineState, seat: number): void {
-  if (state.ruleset !== "v2") return;
+  if (!isV2Engine(state)) return;
   state.queue.unshift({ type: "skill_followup", action: "v2_equip_entered_check", ctx: { seat } });
 }
 
@@ -776,7 +776,7 @@ export function promptYongjinPick(state: EngineState, seat: number, remainingCou
   });
 }
 
-import { JUNLING_LIST } from "./meta";
+import { isV2Engine, JUNLING_LIST } from "./meta";
 import { shuffle } from "../prng";
 export function startJianglueMasterPick(state: EngineState, playerId: number): void {
   const nos = shuffle(state, [1, 2, 3, 4, 5, 6]).slice(0, 2);

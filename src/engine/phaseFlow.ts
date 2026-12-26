@@ -14,11 +14,12 @@ import {
 import type { EngineState, PlayerState, QueueStep } from "./types";
 import { shuffle } from "./prng";
 import { runV2StartTurn, runV2PhaseStep, runV2AfterTurn } from "./v2/phaseV2";
+import { isV2Engine } from "./v2/meta";
 
 export function runStartTurn(state: EngineState, seat: number): void {
   state.lastCardPlay = null;
   state.responseCard = null;
-  if (state.ruleset === "v2") { runV2StartTurn(state, seat); return; }
+  if (isV2Engine(state)) { runV2StartTurn(state, seat); return; }
   const p = state.players[seat];
   if (!p || !p.alive || state.phase === "over") return;
   state.currentTurn = seat;
@@ -40,7 +41,7 @@ export function runStartTurn(state: EngineState, seat: number): void {
 }
 
 export function runPhasePrepare(state: EngineState, seat: number): void {
-  if (state.ruleset === "v2") { runV2PhaseStep(state, "prepare", seat); return; }
+  if (isV2Engine(state)) { runV2PhaseStep(state, "prepare", seat); return; }
   const p = state.players[seat];
   if (!p || !p.alive) {
     pushNext(state, { type: "phase_judge", seat });
@@ -105,7 +106,7 @@ export function runPhasePrepare(state: EngineState, seat: number): void {
 }
 
 export function runPhaseJudge(state: EngineState, seat: number): void {
-  if (state.ruleset === "v2") { runV2PhaseStep(state, "judge", seat); return; }
+  if (isV2Engine(state)) { runV2PhaseStep(state, "judge", seat); return; }
   const p = state.players[seat];
   if (!p || !p.alive) {
     pushNext(state, { type: "phase_draw", seat });
@@ -138,7 +139,7 @@ export function runPhaseJudge(state: EngineState, seat: number): void {
 }
 
 export function runPhaseDraw(state: EngineState, seat: number): void {
-  if (state.ruleset === "v2") { runV2PhaseStep(state, "draw", seat); return; }
+  if (isV2Engine(state)) { runV2PhaseStep(state, "draw", seat); return; }
   const p = state.players[seat];
   if (!p || !p.alive) {
     pushNext(state, { type: "phase_play", seat });
@@ -209,7 +210,7 @@ export function runAfterDrawPhase(state: EngineState, seat: number): void {
 }
 
 export function runPhasePlay(state: EngineState, seat: number): void {
-  if (state.ruleset === "v2") { runV2PhaseStep(state, "play", seat); return; }
+  if (isV2Engine(state)) { runV2PhaseStep(state, "play", seat); return; }
   const p = state.players[seat];
   if (!p || !p.alive) {
     pushNext(state, { type: "phase_discard", seat });
@@ -264,7 +265,7 @@ export function enterPlayStep(state: EngineState, seat: number): void {
 }
 
 export function runPhaseDiscard(state: EngineState, seat: number): void {
-  if (state.ruleset === "v2") { runV2PhaseStep(state, "discard", seat); return; }
+  if (isV2Engine(state)) { runV2PhaseStep(state, "discard", seat); return; }
   const p = state.players[seat];
   if (!p || !p.alive) {
     pushNext(state, { type: "phase_end", seat });
@@ -318,7 +319,7 @@ export function runDiscardPhaseBody(state: EngineState, seat: number): void {
 }
 
 export function runPhaseEnd(state: EngineState, seat: number): void {
-  if (state.ruleset === "v2") { runV2PhaseStep(state, "end", seat); return; }
+  if (isV2Engine(state)) { runV2PhaseStep(state, "end", seat); return; }
   const p = state.players[seat];
   state.turnStep = "end";
   if (!p || !p.alive) {
@@ -343,7 +344,7 @@ export function runPhaseEnd(state: EngineState, seat: number): void {
 }
 
 export function runAfterTurn(state: EngineState, seat: number): void {
-  if (state.ruleset === "v2") { runV2AfterTurn(state, seat); return; }
+  if (isV2Engine(state)) { runV2AfterTurn(state, seat); return; }
   const p = state.players[seat];
   if (p) resetTurnStats(p);
   // 清理挂在非当前回合角色身上的“本回合”状态（铁骑封技、天香每回合限一次）

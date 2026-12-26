@@ -98,9 +98,10 @@ export function startGameServer(options: ServerOptions = {}): Promise<RunningGam
       typeof msg.actionSeconds === "number" ? msg.actionSeconds : 25,
       botDelayMs,
       { getClientsInRoom, onChanged: () => {} },
-      msg.ruleset === "classic" ? "classic" : "v2",
+      msg.ruleset === "classic" ? "classic" : msg.ruleset === "gz2027" ? "gz2027" : "v2",
       { actionDwellMs, phaseDwellMs }
     );
+    if (typeof msg.allowFiveFactions === "boolean") room.allowFiveFactions = msg.allowFiveFactions;
     rooms.set(code, room);
     client.roomId = code;
     room.addPlayer(client, true);

@@ -45,14 +45,20 @@ export function LobbyScreen(props: {
           <div className="row" style={{ gap: 8 }}>
             <span className="muted">规则包：</span>
             <span className="badge badge-gold" style={{ fontSize: 13, padding: "3px 10px" }}>
-              {room.ruleset === "v2" ? "国战 V2 四包全扩（92将）" : "经典 V1（40将）"}
+              {room.ruleset === "gz2027" ? "三国杀·国战典藏2027版（156将池·晋·双势力·君主）" : room.ruleset === "v2" ? "国战 V2 四包全扩（92将）" : "经典 V1（40将）"}
             </span>
-            {room.ruleset === "v2" ? <span className="muted" style={{ fontSize: 11 }}>队列/围攻/阵法/军令/变更副将/鏖战已开启</span> : null}
+            {room.ruleset === "gz2027" ? <span className="muted" style={{ fontSize: 11 }}>{room.allowFiveFactions ? "五势力全上阵" : "官方默认每局随机禁 1 势力"}</span> : room.ruleset === "v2" ? <span className="muted" style={{ fontSize: 11 }}>队列/围攻/阵法/军令/变更副将/鏖战已开启</span> : null}
           </div>
           {isHost ? (
-            <div className="row" style={{ gap: 6 }}>
+            <div className="row" style={{ gap: 6, flexWrap: "wrap" }}>
+              <button className={`btn btn-sm ${room.ruleset === "gz2027" ? "btn-primary" : ""}`} onClick={() => props.onSend({ type: "set_room_config", ruleset: "gz2027" })}>2027典藏版</button>
               <button className={`btn btn-sm ${room.ruleset === "v2" ? "btn-primary" : ""}`} onClick={() => props.onSend({ type: "set_room_config", ruleset: "v2" })}>V2 四包(92将)</button>
-              <button className={`btn btn-sm ${room.ruleset !== "v2" ? "btn-primary" : ""}`} onClick={() => props.onSend({ type: "set_room_config", ruleset: "classic" })}>经典(40将)</button>
+              <button className={`btn btn-sm ${room.ruleset === "classic" ? "btn-primary" : ""}`} onClick={() => props.onSend({ type: "set_room_config", ruleset: "classic" })}>经典(40将)</button>
+              {room.ruleset === "gz2027" ? (
+                <button className={`btn btn-sm ${room.allowFiveFactions ? "btn-primary" : ""}`} onClick={() => props.onSend({ type: "set_room_config", allowFiveFactions: !room.allowFiveFactions })}>
+                  {room.allowFiveFactions ? "✓ 五势力全开" : "启用五势力全开"}
+                </button>
+              ) : null}
             </div>
           ) : null}
         </div>

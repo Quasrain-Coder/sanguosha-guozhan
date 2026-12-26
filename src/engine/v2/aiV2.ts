@@ -1,4 +1,5 @@
 // V2 AI 决策：新提示作答兜底安全合法 + 新主动技能合理发动
+import { campIdOf2027 } from "../gz2027/state2027";
 import type { Card, CardName, GameCommand } from "../../shared/types";
 import { CARD_INFO } from "../data/cards";
 import { GENERALS, SKILL_DEFS } from "../data/generals";
@@ -16,6 +17,7 @@ import { canPindian } from "./pindian";
 import type { EngineState, PlayerState } from "../types";
 
 function isFriend(state: EngineState, me: PlayerState, t: PlayerState): boolean {
+  if (state.ruleset === "gz2027") { if (me.seat === t.seat) return true; if (campIdOf2027(state, me).startsWith("camp_unknown_") || campIdOf2027(state, t).startsWith("camp_unknown_")) return false; return campIdOf2027(state, me) === campIdOf2027(state, t); }
   const mf = publicFactionOf(state, me);
   const tf = publicFactionOf(state, t);
   return mf !== "unknown" && mf === tf;
@@ -203,6 +205,7 @@ export function botAnswerV2(state: EngineState, playerId: number): GameCommand |
 }
 
 import { getShaResponseCombos } from "../cardsFlow";
+import { isV2Engine } from "./meta";
 function getShaCombosSafe(state: EngineState, playerId: number): string[][] {
   return getShaResponseCombos(state, playerId, 1).map(c => c.uids);
 }
@@ -230,7 +233,7 @@ const KNOWN_V2_EXPLICIT = new Set(["guohe_discard"]);
 
 // ---------------- AI 主动发动 V2 技能 ----------------
 export function botPlayV2Active(state: EngineState, seat: number): GameCommand | null {
-  if (state.ruleset !== "v2") return null;
+  if (!isV2Engine(state)) return null;
   const p = state.players[seat];
   if (!p || !p.alive || state.turnStep !== "play" || state.currentTurn !== seat || state.pending) return null;
 

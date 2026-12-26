@@ -3,12 +3,15 @@ import { GENERALS, isPerfectPair } from "./data/generals";
 import { bump, checkVictory, factionText, isShownGeneralSkill, log, playerLabel, publicFactionOf } from "./helpers";
 import { pushNext } from "./flow";
 import type { EngineState } from "./types";
+import { isV2Engine } from "./v2/meta";
 
+import { revealGeneral2027 } from "./gz2027/reveal2027";
 export function revealGeneral(state: EngineState, seat: number, slot: 0 | 1): boolean {
+  if (state.ruleset === "gz2027") return revealGeneral2027(state, seat, slot);
   const p = state.players[seat];
   if (!p || !p.alive) return false;
   // 邹氏【祸水】：邹氏的回合内其他角色不能明置武将牌
-  if (state.ruleset === "v2") {
+  if (isV2Engine(state)) {
     for (const q of state.players) {
       if (q.alive && q.seat !== seat && state.currentTurn === q.seat && isShownGeneralSkill(state, q, "huoshui")) {
         log(state, `${playerLabel(q)}的【祸水】生效：其回合内其他角色不能明置武将牌！`, "skill");
@@ -62,7 +65,7 @@ export function revealGeneral(state: EngineState, seat: number, slot: 0 | 1): bo
   }
 
   // V2 明置后技能钩子（闺秀、役鬼首次魂等）入队尾，避免打断当前正在结算的响应队列
-  if (state.ruleset === "v2") {
+  if (isV2Engine(state)) {
     state.queue.push({ type: "skill_followup", action: "v2_on_general_revealed", ctx: { seat, slot } });
   }
 

@@ -48,7 +48,8 @@ export class Room {
   status: "lobby" | "playing" | "over" = "lobby";
   hostToken: string;
   playerCount: number;
-  ruleset: "classic" | "v2";
+  ruleset: "classic" | "v2" | "gz2027";
+  allowFiveFactions = false;
   turnSeconds: number;
   actionSeconds: number;
   seats: (SeatInfo | null)[];
@@ -84,12 +85,12 @@ export class Room {
     actionSeconds: number,
     botDelayMs: number,
     callbacks: RoomCallbacks,
-    ruleset: "classic" | "v2" = "v2",
+    ruleset: "classic" | "v2" | "gz2027" = "v2",
     pacing?: Partial<RoomPacing>
   ) {
     this.roomId = roomId;
     this.hostToken = hostToken;
-    this.ruleset = ruleset === "classic" ? "classic" : "v2";
+    this.ruleset = ruleset === "classic" ? "classic" : ruleset === "gz2027" ? "gz2027" : "v2";
     this.playerCount = clampInt(playerCount, 2, 8, 8);
     this.turnSeconds = clampInt(turnSeconds, 15, 600, 90);
     this.actionSeconds = clampInt(actionSeconds, 8, 120, 25);
@@ -184,6 +185,7 @@ export class Room {
         mySeat,
         playerCount: this.playerCount,
         ruleset: this.ruleset,
+        allowFiveFactions: this.allowFiveFactions,
         turnSeconds: this.turnSeconds,
         actionSeconds: this.actionSeconds,
         seats: seatViewsFor(mySeat),
@@ -330,7 +332,8 @@ export class Room {
         }
         if (typeof msg.turnSeconds === "number") this.turnSeconds = clampInt(msg.turnSeconds, 15, 600, this.turnSeconds);
         if (typeof msg.actionSeconds === "number") this.actionSeconds = clampInt(msg.actionSeconds, 8, 120, this.actionSeconds);
-        if (msg.ruleset === "classic" || msg.ruleset === "v2") this.ruleset = msg.ruleset;
+        if (msg.ruleset === "classic" || msg.ruleset === "v2" || msg.ruleset === "gz2027") this.ruleset = msg.ruleset;
+        if (typeof msg.allowFiveFactions === "boolean") this.allowFiveFactions = msg.allowFiveFactions;
         this.broadcastNow();
         return null;
       }
@@ -403,7 +406,7 @@ export class Room {
     this.autoPilotSeats.clear();
     this.game = createGame(
       this.seats.map(s => ({ name: s!.nickname, isBot: s!.isBot })),
-      { seed: (Date.now() ^ Math.floor(Math.random() * 0xffffffff)) >>> 0, initShowDraw: "mark", ruleset: this.ruleset }
+      { seed: (Date.now() ^ Math.floor(Math.random() * 0xffffffff)) >>> 0, initShowDraw: "mark", ruleset: this.ruleset, allowFiveFactions: this.allowFiveFactions }
     );
     for (let i = 0; i < this.game.players.length; i++) {
       const s = this.seats[i]!;

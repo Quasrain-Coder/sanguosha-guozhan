@@ -27,10 +27,14 @@ import { startJunlingFlow } from "./junling";
 import { nextRandom } from "../prng";
 import { advanceV2PreDamageChain, applyV2DamageNumbers } from "./damageV2";
 import { runV2PhaseChain } from "./phaseV2";
-import { JUNLING_LIST } from "./meta";
+import { isV2Engine, JUNLING_LIST } from "./meta";
+
+import { runGz2027Followup } from "../gz2027/bridge2027";
+import { AFTER_DMG_TASKS_2027, runGz2027AfterDmgTask } from "../gz2027/damage2027";
 
 export function runV2Followup(state: EngineState, action: string, ctx: Record<string, any>): boolean {
   if (typeof action !== "string") return false;
+  if (action.startsWith("g27_")) return runGz2027Followup(state, action, ctx);
   switch (action) {
     case "ask_jili_draw": {
       const p = state.players[ctx.seat];
@@ -72,7 +76,7 @@ export function runV2Followup(state: EngineState, action: string, ctx: Record<st
 
     // ===== 失去牌延迟检查（屯田/死谏/守成/旋略） =====
     case "v2_lost_cards_check": {
-      if (state.ruleset !== "v2") return true;
+      if (!isV2Engine(state)) return true;
       const p = state.players[ctx.seat];
       if (!p || !p.alive) return true;
       const outsideTurn = state.currentTurn !== p.seat;
@@ -90,6 +94,9 @@ export function runV2Followup(state: EngineState, action: string, ctx: Record<st
       }
       if (ctx.lostEquip && isShownGeneralSkill(state, p, "xuanlve") && alivePlayers(state).some(q => q.seat !== p.seat && (q.hand.length + Object.keys(q.equip).length) > 0)) {
         subSteps.push({ type: "skill_followup", action: "v2_xuanlve_entry", ctx: { seat: p.seat } });
+      }
+      if (state.ruleset === "gz2027") {
+        subSteps.push({ type: "skill_followup", action: "g27_lost_cards_extra_check", ctx: { ...ctx } });
       }
       if (subSteps.length > 0) pushNext(state, ...subSteps);
       return true;
@@ -138,7 +145,7 @@ export function runV2Followup(state: EngineState, action: string, ctx: Record<st
 
     // ===== 弃置牌后（礼让 / 恪守②） =====
     case "v2_after_discard_hook": {
-      if (state.ruleset !== "v2") return true;
+      if (!isV2Engine(state)) return true;
       const p = state.players[ctx.seat];
       if (!p || !p.alive) return true;
       const subSteps: QueueStep[] = [];
@@ -181,7 +188,7 @@ export function runV2Followup(state: EngineState, action: string, ctx: Record<st
 
     // ===== 装备进入装备区（调度① / 护援①） =====
     case "v2_equip_entered_check": {
-      if (state.ruleset !== "v2") return true;
+      if (!isV2Engine(state)) return true;
       const user = state.players[ctx.seat];
       if (!user || !user.alive) return true;
       const subSteps: QueueStep[] = [];
@@ -225,7 +232,7 @@ export function runV2Followup(state: EngineState, action: string, ctx: Record<st
 
     // ===== 明置后钩子（役鬼初始魂 / 闺秀摸2） =====
     case "v2_on_general_revealed": {
-      if (state.ruleset !== "v2") return true;
+      if (!isV2Engine(state)) return true;
       const p = state.players[ctx.seat];
       if (!p || !p.alive) return true;
       const gid = ctx.slot === 0 ? p.mainId : p.viceId;
@@ -258,7 +265,7 @@ export function runV2Followup(state: EngineState, action: string, ctx: Record<st
     }
 
     case "offer_change_vice_simple": {
-      if (state.ruleset !== "v2") return true;
+      if (!isV2Engine(state)) return true;
       const p = state.players[ctx.seat];
       if (p && p.alive && canOfferChangeVice(state, p.seat)) {
         offerChangeVice(state, p.seat, { reasonLabel: ctx.reasonLabel || "技能效果：你可以变更副将" });
@@ -530,12 +537,13 @@ const AFTER_DMG_TASKS = [
 
 export function runV2AfterDamageChain(state: EngineState, ev: any, hpBefore: number, taskIndex: number): void {
   if (state.phase === "over") return;
+  const taskList = state.ruleset === "gz2027" ? AFTER_DMG_TASKS_2027 : AFTER_DMG_TASKS;
   let idx = taskIndex;
-  while (idx < AFTER_DMG_TASKS.length) {
+  while (idx < taskList.length) {
     const marker: QueueStep = { type: "skill_followup", action: "v2_after_damage_chain", ctx: { ev, hpBefore, taskIndex: idx + 1 } };
     pushNext(state, marker);
     const qAfter = state.queue.length;
-    runAfterDmgTask(state, AFTER_DMG_TASKS[idx], ev);
+    runAfterDmgTask(state, taskList[idx], ev);
     if (!state.pending && state.queue.length === qAfter && state.queue[0] === marker) {
       state.queue.shift();
       idx++;
@@ -546,6 +554,7 @@ export function runV2AfterDamageChain(state: EngineState, ev: any, hpBefore: num
 }
 
 function runAfterDmgTask(state: EngineState, task: string, ev: any): void {
+  if (task.startsWith("g27_")) { runGz2027AfterDmgTask(state, task, ev); return; }
   const victim = state.players[ev.targetSeat];
   const src = ev.sourceSeat !== null ? state.players[ev.sourceSeat] : undefined;
   const pushSub = (action: string, ctx: any) => pushNext(state, { type: "skill_followup", action, ctx });

@@ -1,3 +1,4 @@
+import { campIdOf2027, isYexinjiaCamp2027, pubFaction2027 } from "./gz2027/state2027";
 import type { Card, CardName, GameCommand, PublicFaction } from "../shared/types";
 import { botAnswerV2, botPlayV2Active } from "./v2/aiV2";
 import { CARD_INFO } from "./data/cards";
@@ -26,7 +27,10 @@ import { pickAutoDiscardUids } from "./prompts";
 import { nextRandom } from "./prng";
 import type { EngineState, PlayerState, ShaContext } from "./types";
 
+import { botChooseGenerals2027, botAnswerGz2027, botTryGz2027Active, botTryGz2027NewTrick } from "./gz2027/ai2027";
+
 export function botChooseGenerals(state: EngineState, seat: number): GameCommand {
+  if (state.ruleset === "gz2027") return botChooseGenerals2027(state, seat);
   const taken = new Set<string>();
   for (const p of state.players) {
     if (p.seat !== seat && state.chooseSubmitted.includes(p.seat)) {
@@ -74,6 +78,18 @@ function myPublicFaction(state: EngineState, p: PlayerState): PublicFaction {
 }
 
 function isFriendTo(state: EngineState, me: PlayerState, other: PlayerState): boolean {
+  if (state.ruleset === "gz2027") {
+    if (me.seat === other.seat) return true;
+    if (isYexinjiaCamp2027(me)) {
+      // 野心家只认“拉拢人心同团伙”（camp_ye_<boss> 相同且非自身独立 camp）的同伴为友
+      const mc = campIdOf2027(state, me), oc = campIdOf2027(state, other);
+      return mc.startsWith("camp_ye_") && mc === oc;
+    }
+    if (isYexinjiaCamp2027(other)) return false;
+    // 普通势力按公开势力名称判断（副将明主将暗按副将势力公开归属）
+    const mpf = pubFaction2027(state, me), opf = pubFaction2027(state, other);
+    return mpf !== "unknown" && mpf !== "ye" && mpf === opf;
+  }
   const mf = myPublicFaction(state, me);
   const of = publicFactionOf(state, other);
   if (mf === "unknown" || of === "unknown") return false;
@@ -82,10 +98,18 @@ function isFriendTo(state: EngineState, me: PlayerState, other: PlayerState): bo
 
 function isEnemyTo(state: EngineState, me: PlayerState, other: PlayerState): boolean {
   if (other.seat === me.seat) return false;
+  if (state.ruleset === "gz2027") {
+    if (isFriendTo(state, me, other)) return false;
+    // 我是野心家：目标是消灭所有其他角色（暗将也打，减少潜在竞争者，优先打明势力者）
+    if (isYexinjiaCamp2027(me)) return true;
+    // 普通角色：对方公开势力明确且与我不同时是敌人；双方均暗将时不盲目视为铁敌
+    const opf = pubFaction2027(state, other);
+    if (opf !== "unknown") return true; // 我自己势力未明时对方势力明，试探性敌对但优先打明确敌人由评分控制
+    return false;
+  }
   const mf = myPublicFaction(state, me);
   const of = publicFactionOf(state, other);
   if (of !== "unknown" && mf !== "unknown") return of !== mf;
-  // 若一方暗置，另一方已明置：未知按低优先试探（不是铁敌）
   return false;
 }
 
@@ -129,6 +153,7 @@ function targetPriority(state: EngineState, me: PlayerState, target: PlayerState
 
 // ---------------- 提示作答 ----------------
 export function botAnswer(state: EngineState, playerId: number): GameCommand {
+  if (state.ruleset === "gz2027" && state.pending?.data?.gz2027) return botAnswerGz2027(state, playerId);
   const pending = state.pending;
   if (!pending) return { kind: "pass" };
   const v2Ans = botAnswerV2(state, playerId);
@@ -601,17 +626,47 @@ function botJudgeReplace(state: EngineState, me: PlayerState, allowed: string[],
 // ---------------- 主动出牌阶段一步决策 ----------------
 // 返回 null 表示不再出牌（调用方发送 end_play）
 export function botPlayStep(state: EngineState, seat: number): GameCommand | null {
+  if (state.ruleset === "gz2027") {
+    const act = botTryGz2027Active(state, seat);
+    if (act) return act;
+    const nt = botTryGz2027NewTrick(state, seat);
+    if (nt) return nt;
+  }
   const v2Play = botPlayV2Active(state, seat);
   if (v2Play) return v2Play;
   const p = state.players[seat];
   if (!p || !p.alive || state.phase !== "playing" || state.pending || state.turnStep !== "play" || state.currentTurn !== seat) return null;
 
   // 0. 开局或时机成熟时明置一张武将（亮主将明确势力，避免误伤队友并拿首亮/珠联/阴阳鱼）
-  if (!p.shownMain) {
-    return { kind: "show_general", slot: 0 };
-  }
-  if (!p.shownVice && p.hp <= 2 && nextRandom(state) < 0.6) {
-    return { kind: "show_general", slot: 1 };
+  const aiCanReveal = (slot: 0 | 1): boolean => {
+    if (slot === 0) {
+      if (p.shownMain || !p.mainId || p.removedMain) return false;
+      if (state.ruleset === "gz2027" && (p.noRevealMain || p.flags.noRevealMainUntilTurnEnd)) return false;
+    } else {
+      if (p.shownVice || !p.viceId || p.removedVice) return false;
+      if (state.ruleset === "gz2027" && (p.noRevealVice || p.flags.noRevealViceUntilTurnEnd)) return false;
+    }
+    for (const q of state.players) {
+      if (q.alive && q.seat !== p.seat && state.currentTurn === q.seat && isShownGeneralSkill(state, q, "huoshui")) return false;
+    }
+    return true;
+  };
+  if (state.ruleset === "gz2027" && p.mainId && GENERALS[p.mainId]?.isYexinjiaGeneral && !p.shownMain) {
+    // 野心家专属主将：先亮副将伪装势力，保留主将暗置直到暴露野心或残局收割时机
+    if (!p.shownVice && aiCanReveal(1)) return { kind: "show_general", slot: 1 };
+    const aliveN = alivePlayers(state).length;
+    if (aliveN > 3 && p.hp > 2) {
+      // 不急亮野心主将，继续往下走正常出牌（跳过下方立即亮主将的分支）
+    } else if (aiCanReveal(0)) {
+      return { kind: "show_general", slot: 0 };
+    }
+  } else {
+    if (!p.shownMain && aiCanReveal(0)) {
+      return { kind: "show_general", slot: 0 };
+    }
+    if (!p.shownVice && p.hp <= 2 && nextRandom(state) < 0.6 && aiCanReveal(1)) {
+      return { kind: "show_general", slot: 1 };
+    }
   }
 
   // 1. 使用标记
@@ -782,7 +837,7 @@ export function botPlayStep(state: EngineState, seat: number): GameCommand | nul
   {
     const u = firstHand("yuanjiao");
     if (u) {
-      const enemies = alivePlayers(state).filter(t => t.seat !== seat && publicFactionOf(state, t) !== "unknown" && publicFactionOf(state, p) !== "unknown" && publicFactionOf(state, t) !== publicFactionOf(state, p));
+      const enemies = alivePlayers(state).filter(t => t.seat !== seat && (state.ruleset === "gz2027" ? isEnemyTo(state, p, t) : (publicFactionOf(state, t) !== "unknown" && publicFactionOf(state, p) !== "unknown" && publicFactionOf(state, t) !== publicFactionOf(state, p))));
       for (const e of enemies) { const cmd = tryPlay([u], "yuanjiao", [e.seat]); if (cmd) return cmd; }
     }
   }
@@ -1015,7 +1070,13 @@ export function botPlayStep(state: EngineState, seat: number): GameCommand | nul
 
   // 9. 开副将（若主将亮了且还没亮副将，半体力阴阳鱼/珠联合触发收益）
   if (!p.shownVice && p.mainId && p.viceId) {
-    return { kind: "show_general", slot: 1 };
+    if (state.ruleset === "gz2027") {
+      if (!p.noRevealVice && !p.flags.noRevealViceUntilTurnEnd && !state.players.some(q => q.alive && q.seat !== p.seat && state.currentTurn === q.seat && isShownGeneralSkill(state, q, "huoshui"))) {
+        return { kind: "show_general", slot: 1 };
+      }
+    } else {
+      return { kind: "show_general", slot: 1 };
+    }
   }
 
   return null;

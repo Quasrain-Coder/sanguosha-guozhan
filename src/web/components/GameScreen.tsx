@@ -1,6 +1,8 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import type { ActiveSkillOption, GameCommand, GameView, PlayableCardOption, PlayerView, RoomView } from "../../shared/types";
 import { isPerfectPair } from "../../engine/data/generals";
+import { validatePair2027 } from "../../engine/gz2027/choose2027";
+import { GENERALS as GENERALS_MAP } from "../util";
 import {
   SKILL_DEFS,
   CARD_INFO,
@@ -288,7 +290,14 @@ export function GameScreen(props: {
           <span className="board-seal">国</span>
           {game.phase === "playing" ? <span className="board-round">第 {game.turnNumber} 回合</span> : null}
           <span className="board-phase">{game.phaseLabel}</span>
-          {game.ruleset === "v2" ? <span className="badge badge-gold" style={{ fontSize: 10 }}>V2四包</span> : null}
+          {game.ruleset === "gz2027" ? <span className="badge badge-gold" style={{ fontSize: 11 }}>2027国战典藏版</span> : game.ruleset === "v2" ? <span className="badge badge-gold" style={{ fontSize: 10 }}>V2四包</span> : null}
+          {game.ruleset === "gz2027" ? (
+            game.bannedFaction ? (
+              <span className="badge" style={{ fontSize: 11, background: "rgba(139, 30, 30, 0.85)", color: "#ffe6c4", border: "1px solid #e5b26a" }}>本局禁用：{FACTION_LABEL[game.bannedFaction]}势力</span>
+            ) : (
+              <span className="badge badge-green" style={{ fontSize: 11 }}>五势力全上阵</span>
+            )
+          ) : null}
           {game.aozhan ? <span className="badge badge-red" style={{ fontSize: 11, background: "#b91c1c", color: "#fff" }}>鏖战</span> : null}
           <span className="muted">牌堆余 {game.deckCount}</span>
         </div>
@@ -332,7 +341,20 @@ export function GameScreen(props: {
           ) : null}
 
           {game.aozhan ? (
-            <div className="aozhan-banner">⚔ 鏖战模式进行中：【桃】只能当作【杀】或【闪】使用或打出，不可用来回复体力！（酒自救不受限）</div>
+            <div className="aozhan-banner">
+              {game.ruleset === "gz2027"
+                ? "⚔ 鏖战模式进行中：【桃】只能当作【酒】使用（不可用来回复体力！濒死时本人可将桃当酒自救）！"
+                : "⚔ 鏖战模式进行中：【桃】只能当作【杀】或【闪】使用或打出，不可用来回复体力！（酒自救不受限）"}
+            </div>
+          ) : null}
+          {game.ruleset === "gz2027" && game.aozhanEvent ? (
+            <div className="aozhan-event-banner" title={game.aozhanEvent.desc}>
+              <img src={`./art/events/${game.aozhanEvent.id}.webp`} alt={game.aozhanEvent.name} className="aozhan-event-art" />
+              <div className="aozhan-event-body">
+                <div className="aozhan-event-title">🎴 本轮鏖战事件 · 【{game.aozhanEvent.name}】</div>
+                <div className="aozhan-event-desc">{game.aozhanEvent.desc}</div>
+              </div>
+            </div>
           ) : null}
 
           {/* 选目标 / 等待提示 */}
@@ -435,7 +457,23 @@ export function GameScreen(props: {
                     {myPlayer.judge.map(c => <span key={c.uid} className="chip chip-judge" title={CARD_INFO[c.name].desc}>{cardLabel(c)}</span>)}
                     {myPlayer.chuangRanks.length > 0 ? <span className="chip chip-zi" title="周泰创牌点数">创（{myPlayer.chuangRanks.join("/")}）</span> : null}
                   </div>
-                  {game.ruleset === "v2" && (myPlayer.tianCount > 0 || myPlayer.qianhuanCount > 0 || myPlayer.soulsInfo.length > 0 || myPlayer.grantedSkills.length > 0 || myPlayer.tempSkills.length > 0 || relationBadgesForSeat(game, myPlayer.seat).length > 0) ? (
+                  {game.ruleset === "gz2027" ? (
+                    <div className="self-v2-extras mt8" style={{ flexWrap: "wrap" }}>
+                      {relationBadgesForSeat(game, myPlayer.seat)}
+                      {myPlayer.isYexinjia ? <span className="badge" style={{ fontSize: 11, background: "#7c2d12", color: "#fde68a" }}>野心家阵营</span> : null}
+                      {(myPlayer.yeTokens || 0) > 0 ? <span className="badge badge-gold" style={{ fontSize: 11 }} title="野心家标记：可当珠联璧合、阴阳鱼、先驱标记使用">野标记×{myPlayer.yeTokens}</span> : null}
+                      {myPlayer.luCount ? <span className="badge badge-gray" style={{ fontSize: 11 }}>戮×{myPlayer.luCount}</span> : null}
+                      {myPlayer.zhongCount ? <span className="badge badge-gray" style={{ fontSize: 11 }}>权×{myPlayer.zhongCount}</span> : null}
+                      {(myPlayer.muniuCount || 0) > 0 ? <span className="badge badge-green" style={{ fontSize: 11 }} title={(myPlayer.ownMuniuCards || []).map(c => cardLabel(c)).join("、")}>木牛粮牌×{myPlayer.muniuCount}</span> : null}
+                      {(myPlayer.ownZiCards && myPlayer.zhaoshuCardsCount) ? null : null}
+                      {(myPlayer as any).ownZhaoshuCards?.length || myPlayer.zhaoshuCardsCount ? (
+                        <span className="badge badge-gold" style={{ fontSize: 11 }} title="诏书置牌进度：凑齐四种花色即可亮主公开">
+                          诏书牌×{myPlayer.zhaoshuCardsCount || (myPlayer as any).ownZhaoshuCards?.length || 0}
+                        </span>
+                      ) : null}
+                    </div>
+                  ) : null}
+                  {(game.ruleset === "v2" || game.ruleset === "gz2027") && (myPlayer.tianCount > 0 || myPlayer.qianhuanCount > 0 || myPlayer.soulsInfo.length > 0 || myPlayer.grantedSkills.length > 0 || myPlayer.tempSkills.length > 0 || relationBadgesForSeat(game, myPlayer.seat).length > 0) ? (
                     <div className="self-v2-extras mt8">
                       {relationBadgesForSeat(game, myPlayer.seat)}
                       {myPlayer.tianCount > 0 ? <span className="mini-zi-line" title={myPlayer.ownTianCards?.map(c => cardLabel(c)).join("、")}>田：{myPlayer.ownTianCards?.map(c => cardLabel(c)).join("、") || `×${myPlayer.tianCount}`}</span> : null}
@@ -653,10 +691,55 @@ function ChoosePhaseView(props: {
 
   const takenSet = new Set(game.chosenGeneralIds || []);
 
+  const isGz2027 = game.ruleset === "gz2027";
   const handleClickCand = (id: string) => {
     setError("");
     if (takenSet.has(id)) {
       setError(`【${nameOf(id)}】已被其他玩家选用，请选择其他武将`);
+      return;
+    }
+    if (isGz2027) {
+      const g = GENERALS_MAP[id];
+      setSel(prev => {
+        // 已选位置点击取消
+        if (id === prev.main) return { ...prev, main: null };
+        if (id === prev.vice) return { ...prev, vice: null };
+        // 野心家专属：只能作主动将
+        if (g?.isYexinjiaGeneral) {
+          if (prev.main && prev.main !== id) {
+            // 主将被替换为野心家专属；若原副将不兼容野心家（如双势力副将不可与野心家搭）则清掉不兼容副将
+            const vOk = prev.vice ? validatePair2027(id, prev.vice).ok : true;
+            return { main: id, vice: vOk ? prev.vice : null };
+          }
+          return { main: id, vice: prev.vice };
+        }
+        // 双势力：只能作副将，势力随主将声明
+        if (g?.isDouble) {
+          if (!prev.main) {
+            setError(`双势力武将【${g.name}】只能放在副将槽！请先点选一张普通武将作为主将`);
+            return prev;
+          }
+          return { main: prev.main, vice: id };
+        }
+        // 普通武将：优先填主将（若主将已占用则尝试副将）
+        if (!prev.main) return { main: id, vice: prev.vice };
+        if (!prev.vice) {
+          const chk = validatePair2027(prev.main, id);
+          if (!chk.ok) {
+            // 当前主将与之不配，询问式默认把新选的作为主将（除非它不能作主将），同时检查原主将能否当副将
+            setError(chk.reason || "这两名武将不能按当前主副位置搭配，已替换主将请重配副将");
+            const canOldBeVice = prev.vice ? validatePair2027(id, prev.vice).ok : validatePair2027(id, prev.main).ok;
+            return { main: id, vice: canOldBeVice ? prev.main : null };
+          }
+          return { main: prev.main, vice: id };
+        }
+        // 两个槽都满：替换能兼容的那一格
+        const okKeepMain = validatePair2027(prev.main, id).ok;
+        if (okKeepMain) return { main: prev.main, vice: id };
+        const okKeepVice = validatePair2027(id, prev.vice).ok;
+        if (okKeepVice) return { main: id, vice: prev.vice };
+        return { main: id, vice: null };
+      });
       return;
     }
     setSel(prev => {
@@ -680,14 +763,20 @@ function ChoosePhaseView(props: {
     return undefined;
   };
 
-  const validPair = !!sel.main && !!sel.vice && factionOf(sel.main) === factionOf(sel.vice);
+  const pairChk2027 = isGz2027 && sel.main && sel.vice ? validatePair2027(sel.main, sel.vice) : null;
+  const validPair = isGz2027 ? (!!sel.main && !!sel.vice && !!pairChk2027?.ok) : (!!sel.main && !!sel.vice && factionOf(sel.main) === factionOf(sel.vice));
 
   return (
     <div className="choose-stage">
       <div className="choose-header-bar">
         <div>
           <div className="choose-title">择 将 出 战</div>
-          <div className="muted">点选 2 名同势力武将（点选顺序自动入主/副将槽，可交换）· 房间 {props.roomId}</div>
+          <div className="muted">
+            {isGz2027
+              ? "2027典藏选将：普通将作主副将、双势力将仅入副将（势力随主将）、野心家专属仅入主将（点选后可在提示中明确定位）· 房间 "
+              : "点选 2 名同势力武将（点选顺序自动入主/副将槽，可交换）· 房间 "}
+            {props.roomId}
+          </div>
         </div>
         <div className="choose-progress">
           <span className="badge badge-gold">已选 {game.chooseReadySeats.length}/{game.players.length}</span>
@@ -701,7 +790,7 @@ function ChoosePhaseView(props: {
         <>
           <div className="choose-dock">
             <div className="choose-slot">
-              <span className="muted">主将</span>
+              <span className="muted">{isGz2027 && sel.vice && GENERALS_MAP[sel.vice]?.isDouble ? "主将（势力将声明给双势力副将）" : "主将"}</span>
               {sel.main ? (
                 <div className="choose-slot-card"><img src={generalArtUrl(sel.main)} alt="" /><span>{nameOf(sel.main)}</span></div>
               ) : <div className="choose-slot-empty">未选</div>}

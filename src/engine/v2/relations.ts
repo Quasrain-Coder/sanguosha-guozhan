@@ -3,7 +3,7 @@ import { GENERALS } from "../data/generals";
 import { setPending } from "../flow";
 import { alivePlayers, bump, getQueueMembers, isBesieged, isShownGeneralSkill, log, playerLabel, publicFactionOf } from "../helpers";
 import type { EngineState, PlayerState } from "../types";
-import { ZHENFA_SKILL_TYPES } from "./meta";
+import { isV2Engine, ZHENFA_SKILL_TYPES } from "./meta";
 
 export { getQueueMembers, isBesieged };
 
@@ -34,7 +34,7 @@ function aliveSeatsFromList(state: EngineState): number[] {
 
 // 围攻关系列表（供前端高亮与技能查询）
 export function getSiegeRelations(state: EngineState): { victim: number; attackers: number[] }[] {
-  if (state.ruleset !== "v2") return [];
+  if (!isV2Engine(state)) return [];
   const out: { victim: number; attackers: number[] }[] = [];
   for (const v of state.players) {
     if (!v.alive || !isBesieged(state, v)) continue;
@@ -45,7 +45,7 @@ export function getSiegeRelations(state: EngineState): { victim: number; attacke
 }
 
 export function getAllQueues(state: EngineState): number[][] {
-  if (state.ruleset !== "v2") return [];
+  if (!isV2Engine(state)) return [];
   const seen = new Set<string>();
   const out: number[][] = [];
   for (const p of state.players) {
@@ -62,7 +62,7 @@ export function getAllQueues(state: EngineState): number[][] {
 // 看破可用性（卧龙诸葛看破 / 姜维天覆队列看破）
 export function canUseKanpo(state: EngineState, p: PlayerState): boolean {
   if (isShownGeneralSkill(state, p, "kanpo")) return true;
-  if (state.ruleset === "v2" && isShownGeneralSkill(state, p, "tianfu")) {
+  if (isV2Engine(state) && isShownGeneralSkill(state, p, "tianfu")) {
     const cur = state.players[state.currentTurn];
     if (cur && getQueueMembers(state, p).includes(cur.seat)) return true;
   }
@@ -108,7 +108,7 @@ export function canRespondToZhenfaZhaohuan(state: EngineState, owner: PlayerStat
 }
 
 export function canInitiateZhenfaZhaohuan(state: EngineState, p: PlayerState): { ok: boolean; targets: number[]; reason?: string } {
-  if (state.ruleset !== "v2") return { ok: false, targets: [], reason: "当前规则包未开启阵法召唤" };
+  if (!isV2Engine(state)) return { ok: false, targets: [], reason: "当前规则包未开启阵法召唤" };
   if (!p || !p.alive) return { ok: false, targets: [] };
   const f = publicFactionOf(state, p);
   if (f === "unknown") return { ok: false, targets: [], reason: "发动阵法召唤需先明置势力" };

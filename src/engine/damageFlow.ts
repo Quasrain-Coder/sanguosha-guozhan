@@ -35,8 +35,13 @@ export function canPlayerHelpDying(state: EngineState, helper: PlayerState, dyin
   return false;
 }
 
+import { runGz2027DamageStep, applyGz2027DamageNumbers } from "./gz2027/damage2027";
+import { runDying2027 } from "./gz2027/dying2027";
+import { runDeath2027 } from "./gz2027/dying2027";
+
 export function runDamageStep(state: EngineState, inputEv: DamageEvent): void {
-  if (state.ruleset === "v2") { runV2DamageStep(state, inputEv); return; }
+  if (state.ruleset === "gz2027") { runGz2027DamageStep(state, inputEv); return; }
+  if (isV2Engine(state)) { runV2DamageStep(state, inputEv); return; }
   const t = state.players[inputEv.targetSeat];
   if (!t || !t.alive || state.phase === "over") return;
   const src = inputEv.sourceSeat !== null ? state.players[inputEv.sourceSeat] : undefined;
@@ -64,7 +69,8 @@ export function runDamageStep(state: EngineState, inputEv: DamageEvent): void {
 }
 
 export function applyDamageNumbers(state: EngineState, inputEv: DamageEvent): void {
-  if (state.ruleset === "v2") { applyV2DamageNumbers(state, inputEv); return; }
+  if (state.ruleset === "gz2027") { applyGz2027DamageNumbers(state, inputEv); return; }
+  if (isV2Engine(state)) { applyV2DamageNumbers(state, inputEv); return; }
   const t = state.players[inputEv.targetSeat];
   if (!t || !t.alive || state.phase === "over") return;
   const src = inputEv.sourceSeat !== null ? state.players[inputEv.sourceSeat] : undefined;
@@ -197,7 +203,8 @@ export function runAfterDamage(state: EngineState, ev: DamageEvent): void {
 }
 
 export function runDying(state: EngineState, ev: DamageEvent): void {
-  if (state.ruleset === "v2") { runV2Dying(state, ev); return; }
+  if (state.ruleset === "gz2027") { runDying2027(state, ev); return; }
+  if (isV2Engine(state)) { runV2Dying(state, ev); return; }
   const dyingP = state.players[ev.targetSeat];
   if (!dyingP || !dyingP.alive || dyingP.hp > 0 || state.phase === "over") return;
   log(state, `${playerLabel(dyingP)}进入濒死状态（体力 ${dyingP.hp}），开始求桃！`, "damage");
@@ -250,7 +257,8 @@ export function advanceDyingAsk(
 }
 
 export function runDeath(state: EngineState, ev: DamageEvent): void {
-  if (state.ruleset === "v2") { runV2Death(state, ev); return; }
+  if (state.ruleset === "gz2027") { runDeath2027(state, ev); return; }
+  if (isV2Engine(state)) { runV2Death(state, ev); return; }
   const p = state.players[ev.targetSeat];
   if (!p || !p.alive || state.phase === "over") return;
   p.alive = false;
@@ -300,6 +308,7 @@ export function runDeath(state: EngineState, ev: DamageEvent): void {
 }
 
 import { GENERALS } from "./data/generals";
+import { isV2Engine } from "./v2/meta";
 function nameOf(id: string): string {
   return GENERALS[id]?.name ?? id;
 }

@@ -26,13 +26,17 @@ export function alivePlayers(state: EngineState): PlayerState[] {
   return state.players.filter(p => p.alive);
 }
 
+import { pubFaction2027, trueFaction2027, skillActive2027, checkVictory2027, handLimit2027, distance2027, attackRange2027, shaQuota2027, hasFeiying2027 } from "./gz2027/state2027";
+
 export function publicFactionOf(state: EngineState, p: PlayerState): PublicFaction {
+  if (state.ruleset === "gz2027") return pubFaction2027(state, p);
   if (p.shownMain && p.mainId) return GENERALS[p.mainId].faction;
   if (p.shownVice && p.viceId) return GENERALS[p.viceId].faction;
   return "unknown";
 }
 
-export function trueFactionOf(p: PlayerState): Faction {
+export function trueFactionOf(p: PlayerState, state?: EngineState): Faction {
+  if (state?.ruleset === "gz2027") return trueFaction2027(state, p);
   if (p.mainId) return GENERALS[p.mainId].faction;
   if (p.viceId) return GENERALS[p.viceId].faction;
   return "qun";
@@ -47,12 +51,16 @@ export function playerLabel(p: PlayerState): string {
 }
 
 export function isShownGeneralSkill(state: EngineState, p: PlayerState, skillId: string): boolean {
+  if (state.ruleset === "gz2027") return skillActive2027(state, p, skillId);
   return skillActiveOnPlayer(p, skillId);
 }
 
 // 纯玩家级技能生效判断（不依赖全局 state，供 effectiveSuit 等底层工具安全调用）
 // 统一处理：主将技/副将技位置限制、移除武将牌槽位、暗置不生效、临时/永久获得技能、非锁定技失效
 export function skillActiveOnPlayer(p: PlayerState, skillId: string): boolean {
+  if (p.flags?.gz2027Player || skillId.startsWith("g27_")) {
+    return skillActive2027(undefined, p, skillId);
+  }
   if (p.lostSkills.includes(skillId)) return false;
   const kind = skillKindOf(skillId);
   const isLock = kind === "lock";
@@ -86,7 +94,7 @@ export function skillActiveOnPlayer(p: PlayerState, skillId: string): boolean {
   return false;
 }
 
-import { MAIN_ONLY_SKILLS, VICE_ONLY_SKILLS } from "./v2/meta";
+import { isV2Engine, MAIN_ONLY_SKILLS, VICE_ONLY_SKILLS } from "./v2/meta";
 
 // Imported lazily via data/generals SKILL_DEFS to avoid cycle
 import { SKILL_DEFS } from "./data/generals";
@@ -222,6 +230,7 @@ export function distanceBetween(state: EngineState, fromSeat: number, toSeat: nu
   const dst = state.players[toSeat];
   if (!src || !dst) return 99;
   // 奋迅：本回合至目标距离视为 1
+  if (state.ruleset === "gz2027") return distance2027(state, fromSeat, toSeat);
   if (src.fenxunSeat === toSeat) return 1;
   let d = seatSteps(state, fromSeat, toSeat);
   if (dst.equip.horsePlus) d += 1;
@@ -240,7 +249,8 @@ export function distanceBetween(state: EngineState, fromSeat: number, toSeat: nu
 
 // 鹤翼阵法光环：若场上有明置鹤翼的角色与 dst 处于同一队列，则 dst 视为拥有飞影
 export function hasFeiyingAura(state: EngineState, dst: PlayerState): boolean {
-  if (!dst || !dst.alive || state.ruleset !== "v2") return false;
+  if (!dst || !dst.alive || !isV2Engine(state)) return false;
+  if (state.ruleset === "gz2027") return hasFeiying2027(state, dst);
   for (const c of state.players) {
     if (!c.alive) continue;
     if (isShownGeneralSkill(state, c, "heyi")) {
@@ -252,6 +262,7 @@ export function hasFeiyingAura(state: EngineState, dst: PlayerState): boolean {
 }
 
 export function attackRangeOf(state: EngineState, seat: number): number {
+  if (state.ruleset === "gz2027") return attackRange2027(state, seat);
   const p = state.players[seat];
   const w = p?.equip.weapon;
   if (!w) return 1;
@@ -259,6 +270,7 @@ export function attackRangeOf(state: EngineState, seat: number): number {
 }
 
 export function shaQuotaOf(state: EngineState, seat: number): number {
+  if (state.ruleset === "gz2027") return shaQuota2027(state, seat);
   const p = state.players[seat];
   if (!p) return 1;
   if (p.equip.weapon?.name === "zhuge") return 99;
@@ -267,6 +279,7 @@ export function shaQuotaOf(state: EngineState, seat: number): number {
 }
 
 export function handLimitOf(state: EngineState, seat: number): number {
+  if (state.ruleset === "gz2027") return handLimit2027(state, seat);
   const p = state.players[seat];
   if (!p) return 0;
   // 周泰不屈：只要武将牌上有“创”，手牌上限与“创”的数量相等
@@ -279,7 +292,7 @@ export function handLimitOf(state: EngineState, seat: number): number {
   if (p.jueyanZone === "equip") limit += 3;
   limit += p.handLimitDelta || 0;
   // 卞夫人约俭：同公开势力角色未指定过异势力目标时手牌上限 + 已损失体力
-  if (state.ruleset === "v2" && !p.targetedDiffFactionInPlay) {
+  if (isV2Engine(state) && !p.targetedDiffFactionInPlay) {
     const pf = publicFactionOf(state, p);
     if (pf !== "unknown") {
       for (const q of state.players) {
@@ -315,6 +328,27 @@ export function drawCards(state: EngineState, p: PlayerState, count: number): Ca
   }
   p.hand.push(...drawn);
   p.drewFromDeckThisTurn = (p.drewFromDeckThisTurn || 0) + drawn.length;
+  if (state.ruleset === "gz2027" && drawn.length > 0 && p.alive) {
+    // 石苞擢升：得到牌后，本回合下一张牌伤害+1（不可叠加）
+    if (isShownGeneralSkill(state, p, "g27_j_zhuosheng")) {
+      p.counters = p.counters || {};
+      p.counters.zhuoshengReady = 1;
+    }
+    // 淑慎②：得到至少两张牌时可令一名其他角色回复1点体力（每回合一次，自动给已受伤同阵营优先）
+    if (drawn.length >= 2 && isShownGeneralSkill(state, p, "g27_shushen")) {
+      p.counters = p.counters || {};
+      if ((p.counters.shushenGainTurn || 0) !== state.turnNumber) {
+        p.counters.shushenGainTurn = state.turnNumber;
+        const others = state.players.filter(q => q.alive && q.seat !== p.seat && q.hp < q.maxHp);
+        const pick = others.find(q => publicFactionOf(state, q) === publicFactionOf(state, p)) || others[0];
+        if (pick) {
+          pick.hp = Math.min(pick.maxHp, pick.hp + 1);
+          log(state, `${playerLabel(p)}【淑慎】得到多张牌，令${playerLabel(pick)}回复1点体力！`, "skill");
+          // 若回体力触发淑慎①不在这里递归（counters 已标限次）
+        }
+      }
+    }
+  }
   bump(state);
   return drawn;
 }
@@ -322,9 +356,30 @@ export function drawCards(state: EngineState, p: PlayerState, count: number): Ca
 export function addToDiscard(state: EngineState, cards: Card[]): void {
   const existing = new Set(state.discard.map(c => c.uid));
   for (const c of cards) {
+    if (state.ruleset === "gz2027" && c.name === "feilongduofeng" && (c as any).zhangwuBottomDeck) {
+      delete (c as any).zhangwuBottomDeck;
+      state.deck.push(c);
+      const lord = state.players.find(q => q.alive && q.mainId === "g27_jun_liubei");
+      if (lord) { drawCards(state, lord, 2); log(state, `【章武】君刘备失去【飞龙夺凤】前展示并置于牌堆底，摸两张牌！`, "skill"); }
+      bump(state);
+      continue;
+    }
+    // 2027 势力锦囊使用或弃置后移出游戏（不进弃牌堆循环）
+    if (state.ruleset === "gz2027" && (c.name === "haolingtianxia" || c.name === "kefuzhongyuan" || c.name === "guoguobang" || c.name === "wenheluanwu")) {
+      state.removedFromGameCards = state.removedFromGameCards || [];
+      if (!state.removedFromGameCards.some(x => x.uid === c.uid)) state.removedFromGameCards.push(c);
+      bump(state);
+      continue;
+    }
     if (!existing.has(c.uid)) {
       state.discard.push(c);
       existing.add(c.uid);
+      if (state.ruleset === "gz2027") {
+        const st = state as any;
+        st.discardUidsThisTurn = st.discardUidsThisTurn || [];
+        st.discardUidsThisTurn.push(c.uid);
+        if (cardSuitFor(state, c) === "heart" || c.suit === "heart") st.heartsDiscardThisTurn = (st.heartsDiscardThisTurn || 0) + 1;
+      }
     }
   }
   bump(state);
@@ -349,16 +404,47 @@ export function removeEquipCard(state: EngineState, p: PlayerState, slot: EquipS
   const c = p.equip[slot];
   if (!c) return null;
   delete p.equip[slot];
+  if (state.ruleset === "gz2027" && c.name === "feilongduofeng" && p.mainId === "g27_jun_liubei" && isShownGeneralSkill(state, p, "g27_zhangwu_liu")) {
+    (c as any).zhangwuBottomDeck = true;
+  }
   let xiaojiDraw = 0;
   if (c.name === "baiyin" && p.alive) {
     const before = p.hp;
     p.hp = Math.min(p.maxHp, p.hp + 1);
     if (p.hp > before) log(state, `${playerLabel(p)}失去【白银狮子】，回复1点体力`, "skill");
   }
-  if (!opts?.silent && isShownGeneralSkill(state, p, "xiaoji")) {
+  if (!opts?.silent && isShownGeneralSkill(state, p, "xiaoji") && state.ruleset !== "gz2027") {
     xiaojiDraw = state.currentTurn !== p.seat ? 3 : 1;
     drawCards(state, p, xiaojiDraw);
     log(state, `${playerLabel(p)}发动【枭姬】，摸了${xiaojiDraw}张牌`, "skill");
+  }
+  if (state.ruleset === "gz2027") {
+    // 2027 孙尚香枭姬：失去装备区牌摸2张
+    if (!opts?.silent && p.alive && isShownGeneralSkill(state, p, "g27_xiaoji")) {
+      drawCards(state, p, 2);
+      log(state, `${playerLabel(p)}发动【枭姬】，摸了2张牌`, "skill");
+    }
+    // 太平要术：失去此装备后摸2，若体力>1失去1体力
+    if (c.name === "taipingyaoshu" && p.alive) {
+      drawCards(state, p, 2);
+      log(state, `${playerLabel(p)}失去【太平要术】，摸两张牌`, "skill");
+      if (p.hp > 1) {
+        p.hp -= 1;
+        log(state, `${playerLabel(p)}因失去【太平要术】体力大于1，失去1点体力（当前${p.hp}）`, "damage");
+        if (p.hp <= 0) state.queue.unshift({ type: "dying", ev: { sourceSeat: null, targetSeat: p.seat, amount: 0, nature: "normal", cardUids: [], cardNames: ["太平要术"], channel: "other", chainDepth: 0 } });
+      }
+    }
+    // 司命：失去装备区的司命后失去所有体力！
+    if (c.name === "siming" && p.alive) {
+      p.hp = 0;
+      log(state, `☠ ${playerLabel(p)}失去装备区里的【司命】，司命离身——失去所有体力！`, "damage");
+      state.queue.unshift({ type: "dying", ev: { sourceSeat: null, targetSeat: p.seat, amount: 0, nature: "normal", cardUids: [], cardNames: ["司命"], channel: "other", chainDepth: 0 } });
+    }
+    // 木牛流马离开装备区：木牛下的牌置入弃牌堆
+    if (c.name === "muniu" && p.muniuCards && p.muniuCards.length > 0) {
+      addToDiscard(state, p.muniuCards.splice(0));
+      log(state, `【木牛流马】离开装备区，扣置于其下的粮牌被置入弃牌堆`, "system");
+    }
   }
   return c;
 }
@@ -393,8 +479,11 @@ export function takeCardsFromPlayer(
   }
   // 修正上面 hand splice 的索引推入（使用 splice 返回值保持准确）
   bump(state);
+  if (state.ruleset === "gz2027" && lostEquip) {
+    state.queue.push({ type: "skill_followup", action: "g27_special_equip_watch", ctx: {} });
+  }
   // 队列钩子延迟检查：回合外失去牌（屯田/死谏/守成/旋略），不立即弹窗绝不打断当前 pending
-  if (state.ruleset === "v2" && removed.length > 0) {
+  if (isV2Engine(state) && removed.length > 0) {
     if (state.turnStep === "play" && state.currentTurn !== p.seat) {
       p.lostInCurrentPlayPhase = (p.lostInCurrentPlayPhase || 0) + removed.length;
     }
@@ -484,6 +573,7 @@ export function addPeekNote(
 
 export function checkVictory(state: EngineState): boolean {
   if (state.phase === "over") return true;
+  if (state.ruleset === "gz2027") return checkVictory2027(state);
   const alive = alivePlayers(state);
   if (alive.length === 0) {
     state.phase = "over";

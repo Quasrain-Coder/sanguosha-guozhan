@@ -1,3 +1,4 @@
+import { G27_MAIN_ONLY_SKILLS, G27_VICE_ONLY_SKILLS, G27_HALF_FISH_MAIN_SKILLS, G27_HALF_FISH_VICE_SKILLS } from "../gz2027/data2027";
 // V2（阵 / 势 / 权 / 变）纯常量元数据：不引用任何引擎模块，避免循环依赖
 
 export const MAIN_ONLY_SKILLS = new Set(["jixi", "tianfu", "baoling", "jueyan"]);
@@ -38,3 +39,11 @@ export const V1_CLASSIC_POOL_IDS: string[] = [
   "sunquan", "ganning", "lvmeng", "huanggai", "zhouyu", "daqiao", "luxun", "sunshangxiang", "sunjian", "xiaoqiao",
   "huatuo", "lvbu", "diaochan", "yuanshao", "jiaxu", "pangde", "zhangjiao", "caiwenji", "mateng", "kongrong",
 ];
+
+export function isV2Engine(state: { ruleset?: string }): boolean {
+  return state.ruleset === "v2" || state.ruleset === "gz2027";
+}
+for (const s of G27_MAIN_ONLY_SKILLS) MAIN_ONLY_SKILLS.add(s);
+for (const s of G27_VICE_ONLY_SKILLS) VICE_ONLY_SKILLS.add(s);
+for (const s of G27_HALF_FISH_MAIN_SKILLS) HALF_YINYANG_MAIN_SKILLS.add(s);
+for (const s of G27_HALF_FISH_VICE_SKILLS) HALF_YINYANG_VICE_SKILLS.add(s);

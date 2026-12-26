@@ -50,6 +50,8 @@ import { revealGeneral } from "./reveal";
 import { runAfterDamage } from "./damageFlow";
 import { continueLuanwuLoseHp } from "./followups";
 import { V2_ANSWER_ACTIONS, answerV2Prompt } from "./v2/answersV2";
+import { answerGz2027Prompt } from "./gz2027/bridge2027";
+import { handleAocaiAction2027, handleBingxinAction2027 } from "./gz2027/passiveExtra2027";
 import { advanceV2DyingAsk } from "./v2/damageV2";
 import { recordV2CardUsed } from "./v2/hooksV2";
 import type { EngineState, PlayerState, ShaContext } from "./types";
@@ -65,9 +67,12 @@ const SLOT_LABEL: Record<EquipSlot, string> = {
 };
 
 // 为目标玩家的牌构建可选按钮列表（手牌只给盲位序号，绝不泄露牌面）
+import { isEquipProtectedByFengyang2027 } from "./gz2027/specialSkills2027";
+let currentPromptStateForFengyang: EngineState | null = null;
+export function setCurrentPromptStateForFengyang(s: EngineState | null) { currentPromptStateForFengyang = s; }
 export function buildTargetCardChoices(
   target: PlayerState,
-  opts?: { filterZone?: string; allowJudgeZone?: boolean }
+  opts?: { filterZone?: string; allowJudgeZone?: boolean; actorSeat?: number }
 ): { key: string; label: string }[] {
   const out: { key: string; label: string }[] = [];
   const filterZone = opts?.filterZone || "any";
@@ -79,6 +84,11 @@ export function buildTargetCardChoices(
   if (filterZone !== "hand") {
     for (const [slotKey, c] of Object.entries(target.equip)) {
       if (!c) continue;
+      if (opts?.actorSeat !== undefined) {
+        const st = currentPromptStateForFengyang;
+        const actorP = st?.players[opts.actorSeat];
+        if (st && actorP && isEquipProtectedByFengyang2027(st, target, actorP)) continue;
+      }
       if (filterZone === "horse" && slotKey !== "horsePlus" && slotKey !== "horseMinus") continue;
       out.push({ key: `u:${c.uid}`, label: `${SLOT_LABEL[slotKey as EquipSlot]}：${cardFullLabel(c)}` });
     }
@@ -98,6 +108,7 @@ function resolveTargetCardFromKey(
 ): Card | null {
   if (!key) return null;
   const choices = buildTargetCardChoices(target, opts);
+  void 0;
   if (!choices.some(c => c.key === key)) return null;
   if (key.startsWith("h:")) {
     const idx = Number(key.slice(2));
@@ -139,6 +150,7 @@ function showResponse(state: EngineState, player: PlayerState, cardName: CardNam
 }
 
 export function answerPrompt(state: EngineState, playerId: number, cmd: PromptAnswerCommand): { ok: boolean; reason?: string } {
+  currentPromptStateForFengyang = state;
   const pending = state.pending;
   if (!pending) return { ok: false, reason: "当前没有待响应的提示" };
   if (pending.playerId !== playerId) return { ok: false, reason: "现在不需要你作答" };
@@ -152,7 +164,11 @@ export function answerPrompt(state: EngineState, playerId: number, cmd: PromptAn
   const answerCmd = cmd.kind === "answer" ? cmd : null;
   // V2 专属提示动作统一路由（清空 pending 后交由 V2 处理器执行，外层 dispatch 自动 advance）
   const v2Act = (pending.data as any)?.action as string | undefined;
-  if (state.ruleset === "v2" && v2Act && V2_ANSWER_ACTIONS.has(v2Act)) {
+  if (isV2Engine(state) && v2Act && v2Act.startsWith("g27_")) {
+    if (isPass && !pending.canPass) return { ok: false, reason: "此提示不能取消，请选择一项执行" };
+    return answerGz2027Prompt(state, playerId, pending, cmd, isPass);
+  }
+  if (isV2Engine(state) && v2Act && V2_ANSWER_ACTIONS.has(v2Act)) {
     if (isPass && !pending.canPass) {
       // 部分选装备提示 AI/超时可能先尝试 pass：若 canPass=false 拒绝并允许重新作答
       return { ok: false, reason: "此项为必选提示，请选择符合要求的选项" };
@@ -194,6 +210,12 @@ export function answerPrompt(state: EngineState, playerId: number, cmd: PromptAn
     }
 
     case "sha_response": {
+      if (state.ruleset === "gz2027" && answerCmd?.option === "aocai") {
+        return handleAocaiAction2027(state, playerId, pending, (s, pid, c) => answerPrompt(s, pid, c));
+      }
+      if (state.ruleset === "gz2027" && answerCmd?.option === "bingxin") {
+        return handleBingxinAction2027(state, playerId, pending, (s, pid, c) => answerPrompt(s, pid, c));
+      }
       const ctx: ShaContext = pending.data.ctx;
       if (answerCmd?.option?.startsWith("reveal_slot:")) {
         return handleRevealSlotRefresh(state, playerId, pending, Number(answerCmd.option.split(":")[1]));
@@ -219,7 +241,7 @@ export function answerPrompt(state: EngineState, playerId: number, cmd: PromptAn
       addToDiscard(state, removed);
       showResponse(state, me, "shan", removed);
       ctx.shanCount += 1;
-      if (state.ruleset === "v2") recordV2CardUsed(state, me);
+      if (isV2Engine(state)) recordV2CardUsed(state, me);
       log(state, `${playerLabel(me)}打出【闪】（${rep.skillId && rep.skillId !== "" ? "技能转化" : "手牌"}），已出闪 ${ctx.shanCount}/${ctx.needShan}`, "play");
       // 先排杀的后续结算，再把闪后触发（如雷击）插到最前
       if (ctx.shanCount >= ctx.needShan) {
@@ -232,6 +254,12 @@ export function answerPrompt(state: EngineState, playerId: number, cmd: PromptAn
     }
 
     case "aoe_response": {
+      if (state.ruleset === "gz2027" && answerCmd?.option === "aocai") {
+        return handleAocaiAction2027(state, playerId, pending, (s, pid, c) => answerPrompt(s, pid, c));
+      }
+      if (state.ruleset === "gz2027" && answerCmd?.option === "bingxin") {
+        return handleBingxinAction2027(state, playerId, pending, (s, pid, c) => answerPrompt(s, pid, c));
+      }
       if (answerCmd?.option?.startsWith("reveal_slot:")) {
         return handleRevealSlotRefresh(state, playerId, pending, Number(answerCmd.option.split(":")[1]));
       }
@@ -296,7 +324,7 @@ export function answerPrompt(state: EngineState, playerId: number, cmd: PromptAn
         const src = state.players[pending.data.sourceSeat];
         if (isPass) {
           state.pending = null;
-          giveWeaponTo(state, w, src);
+          giveWeaponTo(state, w, src, pending.data.targetSeat);
           return { ok: true };
         }
         const uids = answerCmd?.cardUids ?? [];
@@ -335,7 +363,7 @@ export function answerPrompt(state: EngineState, playerId: number, cmd: PromptAn
         state.pending = null;
         const removed = takeCardsFromPlayer(state, me, uids);
         addToDiscard(state, removed);
-        if (state.ruleset === "v2") recordV2CardUsed(state, me);
+        if (isV2Engine(state)) recordV2CardUsed(state, me);
         showResponse(state, me, "sha", removed);
         log(state, `${playerLabel(me)}打出【杀】响应【南蛮入侵】`, "play");
       } else {
@@ -345,7 +373,7 @@ export function answerPrompt(state: EngineState, playerId: number, cmd: PromptAn
         state.pending = null;
         const removed = takeCardsFromPlayer(state, me, uids);
         addToDiscard(state, removed);
-        if (state.ruleset === "v2") recordV2CardUsed(state, me);
+        if (isV2Engine(state)) recordV2CardUsed(state, me);
         showResponse(state, me, "shan", removed);
         log(state, `${playerLabel(me)}打出【闪】响应【万箭齐发】`, "play");
         if (pending.data.fromLuanji) {
@@ -363,6 +391,12 @@ export function answerPrompt(state: EngineState, playerId: number, cmd: PromptAn
     }
 
     case "duel_response": {
+      if (state.ruleset === "gz2027" && answerCmd?.option === "aocai") {
+        return handleAocaiAction2027(state, playerId, pending, (s, pid, c) => answerPrompt(s, pid, c));
+      }
+      if (state.ruleset === "gz2027" && answerCmd?.option === "bingxin") {
+        return handleBingxinAction2027(state, playerId, pending, (s, pid, c) => answerPrompt(s, pid, c));
+      }
       if (answerCmd?.option?.startsWith("reveal_slot:")) {
         return handleRevealSlotRefresh(state, playerId, pending, Number(answerCmd.option.split(":")[1]));
       }
@@ -393,7 +427,7 @@ export function answerPrompt(state: EngineState, playerId: number, cmd: PromptAn
       addToDiscard(state, removed);
       showResponse(state, me, "sha", removed);
       const oppSeat = me.seat === pending.data.sourceSeat ? pending.data.targetSeat : pending.data.sourceSeat;
-      if (state.ruleset === "v2") recordV2CardUsed(state, me);
+      if (isV2Engine(state)) recordV2CardUsed(state, me);
       log(state, `${playerLabel(me)}在决斗中打出了${matched.length}张【杀】`, "play");
       pushNext(state, {
         type: "duel_next",
@@ -411,7 +445,7 @@ export function answerPrompt(state: EngineState, playerId: number, cmd: PromptAn
       const dyingP = state.players[dyingSeat];
       if (isPass) {
         state.pending = null;
-        if (state.ruleset === "v2") advanceV2DyingAsk(state, dyingSeat, sourceSeat, askedSeats, ev);
+        if (isV2Engine(state)) advanceV2DyingAsk(state, dyingSeat, sourceSeat, askedSeats, ev);
         else advanceDyingAsk(state, dyingSeat, sourceSeat, askedSeats, ev);
         return { ok: true };
       }
@@ -454,7 +488,7 @@ export function answerPrompt(state: EngineState, playerId: number, cmd: PromptAn
         else me.marks.yexinjia -= 1;
         dyingP.hp += 1;
         log(state, `${playerLabel(me)}移去一枚【珠联璧合】标记视为【桃】，${playerLabel(dyingP)}回复1点体力（当前${dyingP.hp}）`, "skill");
-        if (state.ruleset === "v2") { if (me.seat !== dyingSeat && isShownGeneralSkill(state, dyingP, "enyuan") && me.alive) drawCards(state, me, 1); advanceV2DyingAsk(state, dyingSeat, sourceSeat, [], ev); } else advanceDyingAsk(state, dyingSeat, sourceSeat, [], ev);
+        if (isV2Engine(state)) { if (me.seat !== dyingSeat && isShownGeneralSkill(state, dyingP, "enyuan") && me.alive) drawCards(state, me, 1); advanceV2DyingAsk(state, dyingSeat, sourceSeat, [], ev); } else advanceDyingAsk(state, dyingSeat, sourceSeat, [], ev);
         return { ok: true };
       }
       const uids = answerCmd?.cardUids ?? [];
@@ -473,7 +507,7 @@ export function answerPrompt(state: EngineState, playerId: number, cmd: PromptAn
       showResponse(state, me, isJiuSelf ? "jiu" : "tao", removed);
       const labelText = isJiuSelf ? "【酒】" : "【桃】";
       log(state, `${playerLabel(me)}打出${labelText}救援，${playerLabel(dyingP)}体力回复至 ${dyingP.hp}`, "skill");
-      if (state.ruleset === "v2") {
+      if (isV2Engine(state)) {
         if (!isJiuSelf && me.seat !== dyingSeat && isShownGeneralSkill(state, dyingP, "enyuan") && me.alive) {
           drawCards(state, me, 1);
           log(state, `【恩怨】对你使用桃救援的角色摸了1张牌`, "skill");
@@ -503,7 +537,7 @@ export function answerPrompt(state: EngineState, playerId: number, cmd: PromptAn
         // 标记本阶段发生过弃牌（供臧霸横江判断）并记录进入弃牌堆的牌（供张昭张纮固政）
         if (!me.flags.discardedInDiscardPhase) me.flags.discardedInDiscardPhase = true;
         for (const rc of removed) state.phaseDiscardedUids.push(rc.uid);
-        if (state.ruleset === "v2" && pending.data.v2NextStep) {
+        if (isV2Engine(state) && pending.data.v2NextStep) {
           pushNext(state, pending.data.v2NextStep);
         } else {
           pushNext(state, { type: "phase_end", seat: playerId });
@@ -660,7 +694,7 @@ function handleGenericPrompt(
     const card = target ? resolveTargetCardFromKey(target, key, opts) : null;
     if (!target || !card) return { ok: false, reason: "所选牌无效，请重新选择" };
     // 卞夫人【挽危】：被他人获得/弃置牌时改为自己选择失去的牌
-    if (state.ruleset === "v2" && target && me.seat !== target.seat && !data.wanweiRedirected && isShownGeneralSkill(state, target, "wanwei") && ["guohe_discard", "shunshou_gain", "fankui_take", "discard_target_card"].includes(data.action)) {
+    if (isV2Engine(state) && target && me.seat !== target.seat && !data.wanweiRedirected && isShownGeneralSkill(state, target, "wanwei") && ["guohe_discard", "shunshou_gain", "fankui_take", "discard_target_card"].includes(data.action)) {
       state.pending = {
         tag: "choose_target_cards",
         title: "挽危",
@@ -1791,6 +1825,7 @@ function getShaResponseCombos(state: EngineState, playerId: number, count: numbe
   return getShaCombosImpl(state, playerId, count);
 }
 import { getShaResponseCombos as getShaCombosImpl } from "./cardsFlow";
+import { isV2Engine } from "./v2/meta";
 
 function handleRevealSlotRefresh(
   state: EngineState,

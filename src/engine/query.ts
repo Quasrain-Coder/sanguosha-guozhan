@@ -18,6 +18,9 @@ import {
 import { isHandCardBanned, canShaMultipleTargets, shaTargetDistanceOkV2 } from "./v2/hooksV2";
 import { canUseKanpo } from "./v2/relations";
 import { isV2ActiveButton, validateV2ActiveButton } from "./v2/activeSkillsV2";
+import { isGz2027ActiveSkill, validateActiveGz2027 } from "./gz2027/active2027";
+import { canRepresentCard2027, extraValidatePlayCard2027 } from "./gz2027/play2027";
+import { canXiaoceAsWuxie2027, appendXiaoceWuxieUids2027, canUseYinsha2027 } from "./gz2027/specialSkills2027";
 
 // 暗置武将可预明置用于响应出闪/出杀的候选（供引擎提示、AI、前端按钮共用）
 export function getPreRevealOptions(state: EngineState, p: PlayerState, mode: "shan" | "sha"): { slot: 0 | 1; label: string }[] {
@@ -62,6 +65,7 @@ export function shownSex(p: PlayerState): "male" | "female" | null {
 }
 
 import { GENERALS } from "./data/generals";
+import { isV2Engine } from "./v2/meta";
 
 export function isTrickColorBlocked(state: EngineState, target: PlayerState, card: Card, virtualCard?: Card): boolean {
   // 帷幕：黑色普通锦囊不能成为目标；黑色延时锦囊不能进判定区（调用方区分）
@@ -75,6 +79,27 @@ export function canRepresentCard(
   cardName: CardName,
   opts: { context: "play" | "response"; skillId?: string; option?: string }
 ): { ok: boolean; skillId?: string; virtual: boolean; cards: Card[]; reason?: string } {
+  if (state.ruleset === "gz2027") {
+    const r27 = canRepresentCard2027(state, p, uids, cardName, opts);
+    if (r27) return r27;
+    if (cardName === "wuxie" && opts.context === "response") {
+      const rx = canXiaoceAsWuxie2027(state, p, uids);
+      if (rx) return rx;
+    }
+    if (cardName === "jiedao" && opts.context === "play") {
+      const ry = canUseYinsha2027(state, p, uids, cardName, opts);
+      if (ry) return ry;
+    }
+    if (cardName === "wuxie" && opts.context === "response") {
+      const rx = canXiaoceAsWuxie2027(state, p, uids);
+      if (rx) return rx;
+    }
+    if (cardName === "jiedao" && opts.context === "play") {
+      const ry = canUseYinsha2027(state, p, uids, cardName, opts);
+      if (ry) return ry;
+    }
+    // 木牛/天兵牌在区域查找前兼容：若非天兵转化走木牛里基本牌直接同名由上面处理；下面 findCardInPlayer 若找不到且是木牛牌由 2027 覆盖
+  }
   const cards: Card[] = [];
   for (const uid of uids) {
     const found = findCardInPlayer(p, uid);
@@ -82,7 +107,7 @@ export function canRepresentCard(
     cards.push(found.card);
   }
   // V2：被军令四或潜袭禁用的手牌不能作为使用/打出的材料
-  if (state.ruleset === "v2") {
+  if (isV2Engine(state)) {
     for (const c of cards) {
       if (findCardInPlayer(p, c.uid)?.zone === "hand" && isHandCardBanned(state, p, c)) {
         return { ok: false, virtual: true, cards: [], reason: "手牌受【军令四】或【潜袭】限制，本回合不能使用或打出" };
@@ -111,7 +136,7 @@ export function canRepresentCard(
       id: "longdan",
       allow: () => !!one && one.name === "shan" && !!oneInHand && isShownGeneralSkill(state, p, "longdan"),
     });
-    if (state.aozhan) {
+    if (state.aozhan && state.ruleset !== "gz2027") {
       skillChecks.push({ id: "aozhan_tao", allow: () => !!one && !!oneInHand && one.name === "tao" });
     }
     if (p.equip.weapon?.name === "zhangba" && cards.length === 2 && cards.every(c => findCardInPlayer(p, c.uid)?.zone === "hand")) {
@@ -127,7 +152,7 @@ export function canRepresentCard(
       id: "qingguo",
       allow: () => !!one && !!oneInHand && cardColor(state, one, p) === "black" && isShownGeneralSkill(state, p, "qingguo"),
     });
-    if (state.aozhan) {
+    if (state.aozhan && state.ruleset !== "gz2027") {
       skillChecks.push({ id: "aozhan_tao", allow: () => !!one && !!oneInHand && one.name === "tao" });
     }
   }
@@ -137,7 +162,12 @@ export function canRepresentCard(
       allow: () => !!one && !!oneInHand && cardColor(state, one, p) === "black" && canUseKanpo(state, p),
     });
   }
-  if (opts.context === "play" && state.ruleset === "v2") {
+  if (cardName === "jiu") {
+    if (state.ruleset === "gz2027" && state.aozhan && !!one && !!oneInHand && one.name === "tao") {
+      return { ok: true, skillId: "aozhan_tao_jiu", virtual: true, cards: [one] };
+    }
+  }
+  if (opts.context === "play" && isV2Engine(state)) {
     if (cardName === "huogong") {
       skillChecks.push({ id: "huoji", allow: () => !!one && !!oneInHand && cardColor(state, one, p) === "red" && isShownGeneralSkill(state, p, "huoji") });
     }
@@ -245,13 +275,80 @@ export function validatePlayCard(
   skillId?: string,
   option?: string
 ): ValidationResult {
+  if (state.ruleset === "gz2027") {
+    const p = state.players[playerId];
+    if (!p || !p.alive || state.phase !== "playing" || state.turnStep !== "play" || state.pending || state.currentTurn !== playerId) {
+      return validatePlayCardInner(state, playerId, cardUids, cardName, targetSeats, skillId, option);
+    }
+    // 木牛/天兵牌优先判断（因不在手牌中内层校验会拦）
+    const isSpecialCard = cardUids.length === 1 && (p.muniuCards || []).some(c => c.uid === cardUids[0] || state.tianbingCards?.some(t => t.uid === cardUids[0]));
+    const extra = extraValidatePlayCard2027(state, p, cardName, targetSeats, cardUids, skillId);
+    if (!extra.ok) return { ok: false, virtual: true, reason: extra.reason };
+
+    // 吕布 2027 非转化决斗多目标（最多3个目标）
+    if (cardName === "juedou" && !skillId && isShownGeneralSkill(state, p, "g27_wushuang") && targetSeats.length >= 1 && targetSeats.length <= 3) {
+      const base0 = validatePlayCardInner(state, playerId, cardUids, cardName, [targetSeats[0]], skillId, option);
+      if (base0.ok && targetSeats.every(s => state.players[s]?.alive && s !== playerId && !isShownGeneralSkill(state, state.players[s], "kongcheng"))) {
+        return { ok: true, virtual: false, nature: "normal" };
+      }
+    }
+
+    const base = validatePlayCardInner(state, playerId, cardUids, cardName, targetSeats, skillId, option);
+    if (base.ok) return base;
+
+    // 若 2027 豁免距离/次数限制（问计/激励/转战/豹烈/除绝/征辟/调虎/水淹/势力锦囊等），则允许通过转化校验与基本目标合法性覆盖 base
+    if (skillId === "g27_yinsha" && cardName === "jiedao") {
+      const allHand = p.hand.map(c => c.uid);
+      if (cardUids.length !== allHand.length) return { ok: false, virtual: true, reason: "引杀需全选所有手牌" };
+      if (targetSeats.length !== 2 || targetSeats[0] === targetSeats[1]) return { ok: false, virtual: true, reason: "引杀借刀需依次指定武器主与被杀目标两名角色" };
+      const wOwner = state.players[targetSeats[0]], vTarget = state.players[targetSeats[1]];
+      if (!wOwner?.alive || !vTarget?.alive || !wOwner.equip.weapon) return { ok: false, virtual: true, reason: "第一名目标须为装备武器的其他角色" };
+      return { ok: true, virtual: true, nature: "normal" } as any;
+    }
+    if (skillId === "g27_yinsha" && cardName === "jiedao") {
+      const allHand = p.hand.map(c => c.uid);
+      if (cardUids.length !== allHand.length) return { ok: false, virtual: true, reason: "引杀需全选所有手牌" };
+      if (targetSeats.length !== 2 || targetSeats[0] === targetSeats[1]) return { ok: false, virtual: true, reason: "引杀借刀需依次指定武器主与被杀目标两名角色" };
+      const wOwner = state.players[targetSeats[0]], vTarget = state.players[targetSeats[1]];
+      if (!wOwner?.alive || !vTarget?.alive || !wOwner.equip.weapon) return { ok: false, virtual: true, reason: "第一名目标须为装备武器的其他角色" };
+      return { ok: true, virtual: true, nature: "normal" } as any;
+    }
+    if (extra.overrideBase) {
+      if (isSpecialCard) {
+        const repS = canRepresentCard2027(state, p, cardUids, cardName, { context: "play", skillId, option });
+        if (!repS || !repS.ok) return { ok: false, virtual: true, reason: repS?.reason || "特殊材料不能这样使用" };
+        return { ok: true, nature: repS.cards[0]?.nature || "normal", virtual: !!repS.virtual, skillId: repS.skillId } as any;
+      }
+      const rep = canRepresentCard(state, p, cardUids, cardName, { context: "play", skillId, option });
+      if (!rep.ok) return { ok: false, virtual: true, reason: rep.reason };
+      // 若目标槽要求基本合法（杀1人目标存在且非空城）：补基础目标存活检查
+      for (const s of targetSeats) {
+        const t = state.players[s];
+        if (!t || !t.alive) return { ok: false, virtual: true, reason: "目标不存在或已阵亡" };
+        if (t.flags.removedUntilTurnEnd) return { ok: false, virtual: true, reason: "目标已移出游戏" };
+      }
+      return { ok: true, nature: rep.cards.length === 1 ? (rep.cards[0].nature || "normal") : "normal", virtual: !!rep.virtual, skillId: rep.skillId } as any;
+    }
+  }
+  return validatePlayCardInner(state, playerId, cardUids, cardName, targetSeats, skillId, option);
+}
+
+function validatePlayCardInner(
+  state: EngineState,
+  playerId: number,
+  cardUids: string[],
+  cardName: CardName,
+  targetSeats: number[],
+  skillId?: string,
+  option?: string
+): ValidationResult {
   const p = state.players[playerId];
   if (!p || !p.alive) return { ok: false, virtual: true, reason: "你不在对局中或已阵亡" };
   if (state.phase !== "playing" || state.turnStep !== "play") return { ok: false, virtual: true, reason: "当前不是出牌阶段" };
   if (state.pending) return { ok: false, virtual: true, reason: "当前有待处理的响应" };
   if (state.currentTurn !== playerId) return { ok: false, virtual: true, reason: "还没轮到你的回合" };
 
-  if (state.ruleset === "v2") {
+  if (isV2Engine(state)) {
     if (p.flags.shuangrenNoPlay && targetSeats.some(s => s !== playerId)) {
       return { ok: false, virtual: true, reason: "双刃拼点未赢，本回合不能对其他角色使用牌" };
     }
@@ -259,7 +356,7 @@ export function validatePlayCard(
       return { ok: false, virtual: true, reason: "天义拼点未赢，本回合不能使用【杀】" };
     }
     if (state.aozhan && cardName === "tao") {
-      return { ok: false, virtual: true, reason: "鏖战模式下【桃】只能当作【杀】或【闪】使用，不能用来回复体力" };
+      return { ok: false, virtual: true, reason: state.ruleset === "gz2027" ? "2027鏖战规则：【桃】只能当作【酒】使用，不能用来回复体力（可在出牌阶段当酒使用）" : "鏖战模式下【桃】只能当作【杀】或【闪】使用，不能用来回复体力" };
     }
   }
 
@@ -295,7 +392,7 @@ export function validatePlayCard(
   if (uniqueTargets.length !== targetSeats.length) return { ok: false, virtual: true, reason: "目标重复" };
 
   if (cardName === "sha") {
-    const multiOk = state.ruleset === "v2" && canShaMultipleTargets(state, p);
+    const multiOk = isV2Engine(state) && canShaMultipleTargets(state, p);
     if (uniqueTargets.length !== 1 && !(multiOk && uniqueTargets.length === 2)) {
       return { ok: false, virtual: true, reason: multiOk ? "杀需指定1至2名目标（短兵额外目标须距离≤1）" : "杀需要且只能指定1名目标" };
     }
@@ -307,7 +404,7 @@ export function validatePlayCard(
       if (isShownGeneralSkill(state, t, "kongcheng") && t.hand.length === 0) {
         return { ok: false, virtual: true, reason: "目标空城，不能成为杀的目标" };
       }
-      if (state.ruleset === "v2") {
+      if (isV2Engine(state)) {
         if (!shaTargetDistanceOkV2(state, p, t, rep.cards, effectiveSkill, ti === 1)) {
           return { ok: false, virtual: true, reason: ti === 1 ? "短兵/双目标的额外目标须距离≤1" : "目标不在攻击范围内" };
         }
@@ -455,6 +552,7 @@ export function validateActiveSkill(
   targetSeats: number[] = [],
   option?: string
 ): ActiveSkillCheck {
+  if (state.ruleset === "gz2027" && isGz2027ActiveSkill(skillId)) return validateActiveGz2027(state, playerId, skillId, cardUids, targetSeats, option);
   if (isV2ActiveButton(skillId)) return validateV2ActiveButton(state, playerId, skillId, cardUids, targetSeats);
   const p = state.players[playerId];
   if (!p || !p.alive) return { ok: false, reason: "你已阵亡" };
@@ -586,7 +684,7 @@ export function getResponseAllowedUids(
   }
   const out: string[] = [];
   for (const c of (p.flags.noHandUntilTurnEnd ? [] : p.hand)) {
-    if (state.ruleset === "v2" && isHandCardBanned(state, p, c)) continue;
+    if (isV2Engine(state) && isHandCardBanned(state, p, c)) continue;
     let ok = false;
     switch (mode) {
       case "shan":
@@ -602,7 +700,7 @@ export function getResponseAllowedUids(
         break;
       case "wuxie":
         ok = c.name === "wuxie";
-        if (!ok && state.ruleset === "v2" && canUseKanpo(state, p) && cardColor(state, c, p) === "black") ok = true;
+        if (!ok && isV2Engine(state) && canUseKanpo(state, p) && cardColor(state, c, p) === "black") ok = true;
         break;
       case "guicai":
         ok = true; // 鬼才任意手牌
@@ -627,6 +725,12 @@ export function getResponseAllowedUids(
         if (c && cardColor(state, c, p) === "red" && !out.includes(c.uid)) out.push(c.uid);
       }
     }
+  }
+  if (mode === "wuxie" && state.ruleset === "gz2027") {
+    appendXiaoceWuxieUids2027(state, p, out);
+  }
+  if (mode === "wuxie" && state.ruleset === "gz2027") {
+    appendXiaoceWuxieUids2027(state, p, out);
   }
   if (mode === "tao" && state.currentTurn !== playerId && isShownGeneralSkill(state, p, "jijiu") && !(opts?.dyingSeat !== undefined && isWanshaRestricted(state, playerId, opts.dyingSeat))) {
     for (const key of Object.keys(p.equip) as EquipSlot[]) {
