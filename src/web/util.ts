@@ -57,6 +57,14 @@ export function cardBackUrl(): string {
   return "./art/ui/card-back.webp";
 }
 
+export function cardArtUrl(name: string): string {
+  return `./art/cards/${name}.webp`;
+}
+
+export function hpIconUrl(kind: "full" | "mid" | "low" | "empty"): string {
+  return `./art/ui/hp-${kind}.webp`;
+}
+
 export function tableBgUrl(): string {
   return "./art/ui/table-bg.jpg";
 }
