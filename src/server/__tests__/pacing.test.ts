@@ -36,13 +36,17 @@ function setupRoom(opts: { bots: boolean[]; actionDwellMs: number; phaseDwellMs:
   });
   room.startGame();
   const g = room.game!;
+  const chosenIds = new Set<string>();
   for (let i = 0; i < opts.bots.length; i++) {
     const byFaction = new Map<string, string[]>();
     for (const id of g.candidates[i]) {
+      if (chosenIds.has(id)) continue;
       const f = GENERALS[id].faction;
       byFaction.set(f, [...(byFaction.get(f) ?? []), id]);
     }
     const pair = [...byFaction.values()].find(arr => arr.length >= 2)!;
+    chosenIds.add(pair[0]);
+    chosenIds.add(pair[1]);
     room.handleGameCommand(fakeClient(`tok${i}`, `P${i}`, roomId), { kind: "choose_generals", mainId: pair[0], viceId: pair[1] });
   }
   return { room, clients };

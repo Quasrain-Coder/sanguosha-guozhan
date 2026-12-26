@@ -651,8 +651,14 @@ function ChoosePhaseView(props: {
   const candidates = game.candidates || [];
   const hasChosen = game.viewerSeat !== null && game.chooseReadySeats.includes(game.viewerSeat);
 
+  const takenSet = new Set(game.chosenGeneralIds || []);
+
   const handleClickCand = (id: string) => {
     setError("");
+    if (takenSet.has(id)) {
+      setError(`【${nameOf(id)}】已被其他玩家选用，请选择其他武将`);
+      return;
+    }
     setSel(prev => {
       if (id === prev.main) return { ...prev, main: null };
       if (id === prev.vice) return { ...prev, vice: null };
@@ -726,6 +732,8 @@ function ChoosePhaseView(props: {
                 key={id}
                 id={id}
                 selectedRole={sel.main === id ? "main" : sel.vice === id ? "vice" : null}
+                disabled={takenSet.has(id)}
+                takenLabel={takenSet.has(id)}
                 pairHint={pairHintFor(id)}
                 onClick={() => handleClickCand(id)}
                 onInspect={() => onInspect(id)}

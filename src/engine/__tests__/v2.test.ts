@@ -75,7 +75,7 @@ describe("V2 四包规则包与核心机制专项测试", () => {
   });
 
   it("队列与围攻判定：按公开势力与存活相邻关系精确计算", () => {
-    const s = setupV2([["caocao", "simayi"], ["guanyu", "zhangfei"], ["xuhuang", "zhangliao"], ["lvbu", "huatuo"], ["zhanghe", "xuhuang"]]);
+    const s = setupV2([["caocao", "simayi"], ["guanyu", "zhangfei"], ["xuhuang", "zhangliao"], ["lvbu", "huatuo"], ["zhanghe", "caoren"]]);
     revealSlots(s, 0, "both"); // 魏
     revealSlots(s, 1, 0);      // 蜀（关羽主将）
     revealSlots(s, 2, 0);      // 魏
@@ -140,7 +140,7 @@ describe("V2 四包规则包与核心机制专项测试", () => {
   });
 
   it("阵法召唤：队列类阵法召唤邻位暗将亮同势力将加入，异势力暗将不被强亮", () => {
-    const s = setupV2([["caohong", "xuhuang"], ["zhanghe", "zhangliao"], ["lvbu", "huatuo"], ["guanyu", "zhangfei"], ["xuhuang", "zhanghe"]]);
+    const s = setupV2([["caohong", "xuhuang"], ["zhanghe", "zhangliao"], ["lvbu", "huatuo"], ["guanyu", "zhangfei"], ["caoren", "caopi"]]);
     // 保证夹具邻位暗将（座位1）至少主将是魏势力可响应
     s.players[1].mainId = "xuhuang";
     s.players[1].viceId = "zhangliao";

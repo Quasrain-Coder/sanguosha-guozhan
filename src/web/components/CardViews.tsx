@@ -129,6 +129,7 @@ export function GeneralCandidateCard(props: {
   id: string;
   selectedRole?: "main" | "vice" | null;
   disabled?: boolean;
+  takenLabel?: boolean;
   onClick?: () => void;
   onInspect?: () => void;
   pairHint?: string;
@@ -137,12 +138,13 @@ export function GeneralCandidateCard(props: {
   if (!g) return null;
   return (
     <div
-      className={`hero-cand-card ${props.selectedRole ? "is-selected" : ""}`}
-      style={{ opacity: props.disabled ? 0.45 : 1 }}
+      className={`hero-cand-card ${props.selectedRole ? "is-selected" : ""} ${props.disabled ? "is-cand-disabled" : ""}`}
+      style={{ opacity: props.disabled ? 0.55 : 1 }}
       onClick={props.onClick}
     >
       <div className={`hero-cand-art fc-frame-${g.faction}`}>
-        <img src={generalArtUrl(g.id)} alt={g.name} draggable={false} />
+        <img src={generalArtUrl(g.id)} alt={g.name} draggable={false} style={props.disabled ? { filter: "grayscale(0.85)" } : undefined} />
+        {props.takenLabel ? <div className="hero-cand-taken-stamp">已被选</div> : null}
         <div className={`hero-cand-faction faction-${g.faction}`}>{FACTION_LABEL[g.faction]}势力</div>
         <div className="hero-cand-pack">{packLabelOf(g.pack)}</div>
         <div className="hero-cand-hp">

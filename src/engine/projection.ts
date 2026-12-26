@@ -143,6 +143,7 @@ export function projectGameForPlayer(
     players,
     candidates: state.phase === "choose" && viewerSeat !== null ? (state.candidates[viewerSeat] ?? []).slice() : undefined,
     chooseReadySeats: state.chooseSubmitted.slice(),
+    chosenGeneralIds: Array.from(new Set(state.players.filter(p => state.chooseSubmitted.includes(p.seat)).flatMap(p => [p.mainId, p.viceId].filter(Boolean) as string[]))),
     deckCount: state.deck.length,
     discard: state.discard.map(c => ({ ...c })),
     viewerSeat,

@@ -1,6 +1,7 @@
 // V2 规则包高强度 AI 模拟压测（非测试文件，开发验证工具：记录一切 AI 指令被拒、卡死与未处理提示）
 import { createGame, advance, dispatch } from "../src/engine/runner";
 import { botAnswer, botPlayStep } from "../src/engine/ai";
+import { autoStepForSeat } from "../src/engine/index";
 import { GENERALS } from "../src/engine/data/generals";
 
 const total = Number(process.argv[2] || 200);
@@ -26,21 +27,15 @@ for (let g = 0; g < total; g++) {
   const state = createGame(infos, { seed, ruleset: "v2" });
   for (const p of state.players) for (const sk of (p.mainId ? GENERALS[p.mainId].skills : [])) skillSeen.add(sk);
 
-  // 选将阶段
+  // 选将阶段（使用引擎统一 AI 选将：自动避开已被他人选用的武将、候选被抢空时自动补新）
   let chooseGuard = 0;
-  while (state.phase === "choose" && chooseGuard++ < 50) {
+  while (state.phase === "choose" && chooseGuard++ < 100) {
     for (let i = 0; i < n; i++) {
+      if (state.phase !== "choose") break;
       if (state.chooseSubmitted.includes(i)) continue;
-      const cands = state.candidates[i];
-      // 按势力分组选2张同势力
-      const byF: Record<string, string[]> = {};
-      for (const id of cands) {
-        const f = GENERALS[id].faction;
-        (byF[f] || (byF[f] = [])).push(id);
-      }
-      const facPair = Object.values(byF).find(arr => arr.length >= 2)!;
-      dispatch(state, i, { kind: "choose_generals", mainId: facPair[0], viceId: facPair[1] });
+      autoStepForSeat(state, i);
     }
+    if (state.phase === "choose") advance(state);
   }
 
   let iter = 0;
