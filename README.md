@@ -178,6 +178,8 @@ https://your-domain.example.com {
 
 欢迎通过 Issue 或 Pull Request 参与规则补全、技能测试用例编写和界面优化！
 
+> **贡献规则提示**：本仓库 `main` 分支已启用 GitHub 分支保护，**不接受直接 push 到 `main`**。所有代码或文档修改都请先切功能/修复分支（`feat/...`、`fix/...`、`chore/...`），推送后通过 Pull Request 合入 `main`。详细协作规范与测试要求见 [AGENTS.md](AGENTS.md)。
+
 ## License
 
 代码采用 [MIT License](LICENSE) 开源。
