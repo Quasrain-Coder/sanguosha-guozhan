@@ -91,6 +91,18 @@ async function waitEval(expr, timeoutMs = 15000, label = expr) {
   throw new Error(`waitEval timeout: ${label}`);
 }
 
+async function viewport(width, height, touch = true) {
+  await cdp("Emulation.setTouchEmulationEnabled", { enabled: touch });
+  await cdp("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: touch });
+  await evalJs("window.scrollTo(0, 0)");
+  await sleep(220);
+}
+
+async function checkOrientation(portrait) {
+  const visible = await evalJs(`[".rotate-notice", ".board-page"].map(s => !!document.querySelector(s)?.getClientRects().length)`);
+  if (visible[0] !== portrait || visible[1] === portrait) throw new Error("Incorrect orientation visibility " + visible);
+}
+
 async function screenshot(name) {
   const r = await cdp("Page.captureScreenshot", { format: "png" });
   const file = path.join(outDir, name);
@@ -167,12 +179,29 @@ try {
   await screenshot("lobby.png");
   console.log("[browser] Room Lobby rendered OK");
 
+  await viewport(390, 844);
+  await waitEval(`document.querySelector('[data-testid="start-game"]')?.getClientRects().length > 0`, 3000, "portrait lobby");
+
   // 点击开始国战（空位自动补 AI）→ 进入选将
   if (!(await clickByTestId("start-game"))) await clickButtonByText("开始国战");
+  await waitEval(`!!document.querySelector(".choose-stage")`, 15000, "choose phase mounted");
+  await checkOrientation(true);
+  await screenshot("mobile-rotate.png");
+  await viewport(1440, 900, false);
   await waitEval(`document.body.innerText.includes("择 将 出 战") && document.querySelectorAll(".hero-cand-card").length === 8`, 15000, "8 candidate cards rendered");
   await sleep(800);
   await screenshot("choose.png");
-  console.log("[browser] Choose-General phase rendered 5 candidates OK");
+  console.log("[browser] Choose-General phase rendered 8 candidates OK");
+  for (const [w, h] of [[568, 320], [667, 375], [844, 390]]) {
+    await viewport(w, h);
+    await checkOrientation(false);
+    const fits = await evalJs(`[...document.querySelectorAll(".hero-cand-card, .choose-confirm-btn")].every(el => {
+      const r = el.getBoundingClientRect();
+      return r.width && r.left >= 0 && r.right <= innerWidth && r.bottom <= innerHeight;
+    })`);
+    await screenshot("mobile-choose-" + w + ".png");
+    if (!fits) throw new Error("Candidates outside viewport at " + w);
+  }
 
   // 智能点选两张同势力候选（根据卡片上 .badge.faction-xxx 的势力标签）
   const picked = await evalJs(`(() => {
@@ -183,7 +212,7 @@ try {
     });
     for (let i = 0; i < info.length; i++) {
       for (let j = i + 1; j < info.length; j++) {
-        if (info[i].fac === info[j].fac) {
+        if (info[i].fac === info[j].fac && !cards[i].classList.contains("is-cand-disabled") && !cards[j].classList.contains("is-cand-disabled")) {
           cards[i].click();
           setTimeout(() => cards[j] && cards[j].click(), 60);
           return { i, j, fac: info[i].fac };
@@ -194,6 +223,13 @@ try {
   })()`);
   console.log("[browser] clicked same-faction pair:", JSON.stringify(picked));
   await sleep(300);
+  await viewport(390, 844);
+  await checkOrientation(true);
+  await viewport(844, 390);
+  await checkOrientation(false);
+  await waitEval('document.querySelectorAll(".hero-cand-card.is-selected").length === 2', 2000, "selection persisted");
+  await screenshot("mobile-pair.png");
+  await viewport(1440, 900, false);
   const confirmed = (await clickByTestId("confirm-choose")) || (await clickButtonByText("确认出战"));
   if (!confirmed) throw new Error("确认出战 button disabled or not found after picking pair");
 
@@ -213,7 +249,7 @@ try {
     return {
       textSample: document.body.innerText.slice(0, 350),
       handCards: document.querySelectorAll(".self-dais .sgs-card").length,
-      seatCards: document.querySelectorAll(".seat-card").length,
+      seatCards: document.querySelectorAll(".opp-card").length,
     };
   })()`);
   console.log("[browser] Board summary:", JSON.stringify(boardSummary));
@@ -235,16 +271,28 @@ try {
     await sleep(600);
   }
 
-  // 手机视口（390x844）截图验证移动端布局
-  await cdp("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 2, mobile: true });
-  await sleep(700);
-  await screenshot("mobile-board.png");
-  await evalJs(`window.scrollTo(0, document.body.scrollHeight)`);
-  await sleep(300);
-  await screenshot("mobile-hand.png");
-  await evalJs(`window.scrollTo(0, 0)`);
-  await cdp("Emulation.clearDeviceMetricsOverride");
-  await cdp("Emulation.setDeviceMetricsOverride", { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
+  await viewport(390, 844);
+  await checkOrientation(true);
+  await screenshot("mobile-rotate-playing.png");
+  for (const [w, h] of [[568, 320], [667, 375], [844, 390]]) {
+    await viewport(w, h);
+    await checkOrientation(false);
+    const visible = await evalJs(`[".center-stage .stage-action", ".self-dais .sgs-card"].every(s => {
+      const r = document.querySelector(s)?.getBoundingClientRect();
+      return r && r.width && r.left >= 0 && r.right <= innerWidth && r.top >= 0 && r.bottom <= innerHeight;
+    })`);
+    await screenshot("mobile-board-" + w + ".png");
+    if (!visible) throw new Error("Action or hand outside viewport at " + w);
+    const overflow = await evalJs(`[...document.querySelectorAll(".opp-card")].some(el => {
+      const card = el.getBoundingClientRect();
+      const info = el.querySelector(".opp-info").getBoundingClientRect();
+      return info.top < card.top - 1 || info.bottom > card.bottom + 1;
+    })`);
+    if (overflow) throw new Error("Seat details outside seat at " + w);
+  }
+  await viewport(390, 844, false);
+  await checkOrientation(false);
+  await viewport(1440, 900, false);
 
   if (runtimeErrors.length > 0) {
     throw new Error("Browser runtime exceptions detected: " + runtimeErrors.join("\n"));
