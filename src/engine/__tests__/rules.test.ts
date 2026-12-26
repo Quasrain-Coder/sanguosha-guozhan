@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { createGame, advance, dispatch } from "../runner";
+import { createGame, advance, dispatch, stepEngine } from "../runner";
 import { projectGameForPlayer } from "../projection";
 import type { EngineState } from "../types";
 import type { Card, CardName, Suit } from "../../shared/types";
@@ -51,6 +51,51 @@ function forcePlayPhaseFor(state: EngineState, seat: number): void {
   state.pending = null;
   state.queue = [];
 }
+
+describe("桌面公开出牌与操作座位", () => {
+  it("结算不提示出牌，杀与闪分属两人，响应后归还操作权", () => {
+    const s = makeGame([["caocao", "simayi"], ["liubei", "zhangfei"]]);
+    forcePlayPhaseFor(s, 0);
+    const sha = mkCard("sha", "spade", 7);
+    const shan = mkCard("shan", "heart", 2);
+    s.players[0].hand = [sha];
+    s.players[1].hand = [shan];
+    const oneBeat = { autoAdvance: false };
+    expect(projectGameForPlayer(s, null).actionSeat).toBe(0);
+    expect(dispatch(s, 0, { kind: "play_card", cardName: "sha", cardUids: [sha.uid], targetSeats: [1] }, oneBeat).ok).toBe(true);
+    expect(projectGameForPlayer(s, 0)).toMatchObject({ actionSeat: null, selfControls: { canEndPlay: false } });
+    advance(s);
+    for (const viewer of [0, 1, null]) {
+      const view = projectGameForPlayer(s, viewer);
+      expect(view).toMatchObject({
+        currentTurn: 0, actionSeat: 1, pending: { playerId: 1 },
+        lastCardPlay: { cardName: "sha", rank: 7, sourceSeat: 0, targetSeats: [1] },
+      });
+      expect(view.lastCardPlay).not.toHaveProperty("uid");
+      if (viewer !== 1) expect(view.pending?.hints).toBeUndefined();
+    }
+    expect(dispatch(s, 1, { kind: "answer", cardUids: [shan.uid] }, oneBeat).ok).toBe(true);
+    const view = projectGameForPlayer(s, null);
+    expect(view.responseCard).toMatchObject({ cardName: "shan", suit: "heart", rank: 2, sourceSeat: 1 });
+    expect(view.responseCard).not.toHaveProperty("uid");
+    expect(view.lastCardPlay?.cardName).toBe("sha");
+    advance(s);
+    expect(projectGameForPlayer(s, null)).toMatchObject({ actionSeat: 0, responseCard: null });
+  });
+
+  it.each(["classic", "v2"] as const)("%s 装备牌上桌，换回合清空", ruleset => {
+    const s = makeGame([["caocao", "simayi"], ["liubei", "zhangfei"]]);
+    s.ruleset = ruleset;
+    forcePlayPhaseFor(s, 0);
+    const weapon = mkCard("zhuge", "club", 1);
+    s.players[0].hand = [weapon];
+    expect(dispatch(s, 0, { kind: "play_card", cardName: "zhuge", cardUids: [weapon.uid], targetSeats: [] }).ok).toBe(true);
+    expect(projectGameForPlayer(s, null).lastCardPlay).toMatchObject({ cardName: "zhuge", sourceSeat: 0 });
+    s.queue = [{ type: "next_turn" }];
+    stepEngine(s);
+    expect(projectGameForPlayer(s, null)).toMatchObject({ currentTurn: 1, actionSeat: null, lastCardPlay: null });
+  });
+});
 
 describe("国战核心规则单元测试", () => {
   it("体力上限取两将平均向下取整，奇数半勾玉产生阴阳鱼标记且双明前不泄露", () => {

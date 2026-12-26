@@ -129,7 +129,12 @@ export function projectGameForPlayer(
 
   const phaseLabel = computePhaseLabel(state);
 
+  const actionSeat = state.phase !== "playing" ? null : state.pending?.playerId ??
+    (state.turnStep === "play" && state.queue.length === 0 && state.players[state.currentTurn]?.alive
+      ? state.currentTurn : null);
   const gameView: GameView = {
+    actionSeat,
+    responseCard: state.responseCard ? { ...state.responseCard, targetSeats: state.responseCard.targetSeats.slice() } : null,
     phase: state.phase,
     turnNumber: state.turnNumber,
     currentTurn: state.currentTurn,
@@ -147,14 +152,14 @@ export function projectGameForPlayer(
     pending: state.pending ? buildPendingView(state, state.pending, viewerSeat, runtime.deadlineMs ?? null) : null,
     winner: state.winner ? { faction: state.winner.faction as any, seats: state.winner.seats.slice() } : null,
     logs: state.logs.slice(-120),
-    lastCardPlay: state.lastCardPlay ? { ...state.lastCardPlay } : null,
+    lastCardPlay: state.lastCardPlay ? { ...state.lastCardPlay, targetSeats: state.lastCardPlay.targetSeats.slice() } : null,
     ruleset: state.ruleset,
     aozhan: state.aozhan,
     v2Relations: state.ruleset === "v2" ? { queues: getAllQueues(state), sieges: getSiegeRelations(state) } : undefined,
   };
 
   if (viewerSeat !== null && state.players[viewerSeat]) {
-    gameView.selfControls = buildSelfControls(state, viewerSeat);
+    gameView.selfControls = buildSelfControls(state, viewerSeat, actionSeat);
   }
   return gameView;
 }
@@ -312,9 +317,9 @@ function buildPendingView(
   return view;
 }
 
-function buildSelfControls(state: EngineState, seat: number) {
+function buildSelfControls(state: EngineState, seat: number, actionSeat: number | null) {
   const p = state.players[seat];
-  const canEndPlay = state.phase === "playing" && !state.pending && state.turnStep === "play" && state.currentTurn === seat && p.alive;
+  const canEndPlay = !state.pending && actionSeat === seat;
   const canShow = [
     canEndPlay && !p.shownMain && !p.removedMain && !!p.mainId,
     canEndPlay && !p.shownVice && !p.removedVice && !!p.viceId,

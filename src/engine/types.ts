@@ -1,4 +1,4 @@
-import type { Card, EquipSlot, Faction, LogEntry, Marks, Nature, PeekNote, Suit, CardName } from "../shared/types";
+import type { Card, EquipSlot, Faction, LogEntry, Marks, Nature, PeekNote, TableCard, CardName } from "../shared/types";
 
 export interface PlayerState {
   seat: number;
@@ -238,15 +238,6 @@ export interface EngineState {
   nextLogSeq: number;
   nextPeekSeq: number;
   version: number; // 状态版本号，每次变动自增，供服务端判断同步
-  lastCardPlay: {
-    cardName: CardName;
-    label: string;
-    suit: Suit;
-    rank: number;
-    nature?: Nature;
-    guo?: boolean;
-    sourceSeat: number;
-    targetSeats: number[];
-    seq: number;
-  } | null;
+  lastCardPlay: TableCard | null;
+  responseCard?: TableCard | null;
 }

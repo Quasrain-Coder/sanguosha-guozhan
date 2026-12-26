@@ -125,6 +125,19 @@ function hasSameColorHand(state: EngineState, p: PlayerState, color: "red" | "bl
   return p.hand.filter(c => cardColor(state, c, p) === color).map(c => c.uid);
 }
 
+// 只在公开打牌成功后记录，不拷贝手牌对象或待选数据。
+function showResponse(state: EngineState, player: PlayerState, cardName: CardName, cards: Card[]) {
+  const card = cards[0];
+  if (!card) return;
+  const guo = cardName === "wuxie" && !!card.guo;
+  const nature = cardName === "sha" && card.name === "sha" ? card.nature : undefined;
+  state.responseCard = {
+    cardName, label: cardLabel({ ...card, name: cardName, guo, nature }),
+    suit: cardSuitFor(state, card, player), rank: card.rank, nature, guo,
+    virtual: cards.length !== 1, sourceSeat: player.seat, targetSeats: [], seq: state.nextLogSeq,
+  };
+}
+
 export function answerPrompt(state: EngineState, playerId: number, cmd: PromptAnswerCommand): { ok: boolean; reason?: string } {
   const pending = state.pending;
   if (!pending) return { ok: false, reason: "当前没有待响应的提示" };
@@ -168,6 +181,7 @@ export function answerPrompt(state: EngineState, playerId: number, cmd: PromptAn
       state.pending = null;
       takeCardsFromPlayer(state, me, [c.uid]);
       addToDiscard(state, [c]);
+      showResponse(state, me, "wuxie", [c]);
       ctx.negations += 1;
       ctx.passesInRow = 0;
       const useFaction = !!c.guo && ctx.multiTarget && answerCmd?.option === "faction";
@@ -203,6 +217,7 @@ export function answerPrompt(state: EngineState, playerId: number, cmd: PromptAn
       state.pending = null;
       const removed = takeCardsFromPlayer(state, me, uids);
       addToDiscard(state, removed);
+      showResponse(state, me, "shan", removed);
       ctx.shanCount += 1;
       if (state.ruleset === "v2") recordV2CardUsed(state, me);
       log(state, `${playerLabel(me)}打出【闪】（${rep.skillId && rep.skillId !== "" ? "技能转化" : "手牌"}），已出闪 ${ctx.shanCount}/${ctx.needShan}`, "play");
@@ -321,6 +336,7 @@ export function answerPrompt(state: EngineState, playerId: number, cmd: PromptAn
         const removed = takeCardsFromPlayer(state, me, uids);
         addToDiscard(state, removed);
         if (state.ruleset === "v2") recordV2CardUsed(state, me);
+        showResponse(state, me, "sha", removed);
         log(state, `${playerLabel(me)}打出【杀】响应【南蛮入侵】`, "play");
       } else {
         if (uids.length !== 1) return { ok: false, reason: "请选择一张【闪】" };
@@ -330,6 +346,7 @@ export function answerPrompt(state: EngineState, playerId: number, cmd: PromptAn
         const removed = takeCardsFromPlayer(state, me, uids);
         addToDiscard(state, removed);
         if (state.ruleset === "v2") recordV2CardUsed(state, me);
+        showResponse(state, me, "shan", removed);
         log(state, `${playerLabel(me)}打出【闪】响应【万箭齐发】`, "play");
         if (pending.data.fromLuanji) {
           const srcP = state.players[pending.data.sourceSeat];
@@ -374,6 +391,7 @@ export function answerPrompt(state: EngineState, playerId: number, cmd: PromptAn
       state.pending = null;
       const removed = takeCardsFromPlayer(state, me, matched);
       addToDiscard(state, removed);
+      showResponse(state, me, "sha", removed);
       const oppSeat = me.seat === pending.data.sourceSeat ? pending.data.targetSeat : pending.data.sourceSeat;
       if (state.ruleset === "v2") recordV2CardUsed(state, me);
       log(state, `${playerLabel(me)}在决斗中打出了${matched.length}张【杀】`, "play");
@@ -452,6 +470,7 @@ export function answerPrompt(state: EngineState, playerId: number, cmd: PromptAn
       const removed = takeCardsFromPlayer(state, me, uids);
       addToDiscard(state, removed);
       dyingP.hp += 1;
+      showResponse(state, me, isJiuSelf ? "jiu" : "tao", removed);
       const labelText = isJiuSelf ? "【酒】" : "【桃】";
       log(state, `${playerLabel(me)}打出${labelText}救援，${playerLabel(dyingP)}体力回复至 ${dyingP.hp}`, "skill");
       if (state.ruleset === "v2") {
