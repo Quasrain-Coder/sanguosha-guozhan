@@ -1,0 +1,52 @@
+name: Auto-merge validated PRs
+
+on:
+  workflow_run:
+    workflows: [PR validation]
+    types: [completed]
+
+permissions: {}
+
+jobs:
+  merge:
+    if: >-
+      github.event.workflow_run.event == 'pull_request' &&
+      github.event.workflow_run.path == '.github/workflows/pr-ci.yml' &&
+      github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+      pull-requests: write
+      actions: read
+      checks: read
+      statuses: read
+    steps:
+      # Only read GitHub metadata. Never check out the PR or consume artifacts here.
+      - name: Merge the validated head under main branch protection
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          run=$(jq -c '.workflow_run' "$GITHUB_EVENT_PATH")
+          sha=$(jq -er '.head_sha' <<<"$run")
+          id=$(jq -er '.id' <<<"$run")
+          attempt=$(jq -er '.run_attempt' <<<"$run")
+          gh api "repos/$GH_REPO/actions/runs/$id/attempts/$attempt/jobs" |
+            jq -e 'any(.jobs[]; .name == "Guozhan PR validation" and .conclusion == "success")' >/dev/null
+
+          # For fork PRs, workflow_run.pull_requests can be empty.
+          prs=$(gh api --paginate "repos/$GH_REPO/pulls?state=open&base=main&per_page=100" |
+            jq -r --argjson run "$run" '.[] | select(
+              .draft == false and .head.sha == $run.head_sha and
+              .head.ref == $run.head_branch and .head.repo.id == $run.head_repository.id
+            ) | .number')
+          if [[ -z "$prs" ]]; then
+            echo "No matching ready PR for $sha."
+            exit 0
+          fi
+          for number in $prs; do
+            gh pr merge "$number" --repo "$GH_REPO" --merge --auto --match-head-commit "$sha"
+          done

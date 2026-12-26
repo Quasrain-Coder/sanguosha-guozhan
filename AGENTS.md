@@ -15,6 +15,12 @@
   4. 在 GitHub 上向 `main` 发起 Pull Request，并在 PR 描述中写清：改动内容、规则依据（如涉及规则修正）、已执行的测试与结果。
   5. PR 合入后删除远端临时分支并同步本地 `main`（`git checkout main && git pull origin main`）。
 
+### 自动合入
+- 所有以 `main` 为目标的非草稿 PR（含外部 fork）都参与自动合入，无需贴标签或人工批准合并。尚未准备好的改动请保持 Draft。首次贡献者可能需要维护者先允许 GitHub Actions 运行。
+- `PR validation` 在只读环境中对 GitHub 生成的合并结果执行依赖安装、类型检查与构建、全量测试和 1000 局 V2 模拟。未完赛、卡死、崩溃或 AI 拒令都会使检查失败。
+- `Auto-merge validated PRs` 只读取 GitHub 元数据，核对检查结果、来源仓库、分支与提交后使用 merge commit 合入。保留分支保护与讨论解决要求。新提交触发新检查，处理冲突后再推送。旧 PR 可以通过添加标签触发检查。
+- 管理设置需开启 Allow auto-merge，将 GitHub Actions 的 `Guozhan PR validation` 设为 `main` 必需检查。暂停自动合入时在 Actions 中禁用合并工作流，并取消已排队 PR 的自动合入；保留验证工作流与必需检查。
+
 ## 2. 项目架构与修改红线
 - **引擎（`src/engine/`）是唯一权威规则结算方**：前端不自行结算伤害、扣牌或判定胜负，只发指令并渲染服务端下发的脱敏 `GameView`。
 - **信息隔离铁律**：修改 `projection.ts` 时，绝不允许向他人视图暴露暗置武将、手牌、候选将池、RNG 种子或牌堆顺序。

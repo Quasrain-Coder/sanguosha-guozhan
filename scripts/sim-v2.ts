@@ -124,3 +124,8 @@ if (stuckInfos.length > 0) {
   console.log("\n异常/卡死样本:");
   for (const s of stuckInfos) console.log("  " + s);
 }
+
+// 让 CI 能根据退出码拦截未完赛、卡死、异常和非法指令。
+if (!Number.isSafeInteger(total) || total <= 0 || finished !== total || stuck || crashes || rejections) {
+  process.exitCode = 1;
+}
