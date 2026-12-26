@@ -204,6 +204,7 @@ try {
   }
 
   // 智能点选两张同势力候选（根据卡片上 .badge.faction-xxx 的势力标签）
+  await waitEval(`document.querySelectorAll(".seat-dot.done").length === document.querySelectorAll(".seat-dot").length - 1`, 20000, "bots finished choosing");
   const picked = await evalJs(`(() => {
     const cards = [...document.querySelectorAll(".hero-cand-card")];
     const info = cards.map((el, idx) => {
