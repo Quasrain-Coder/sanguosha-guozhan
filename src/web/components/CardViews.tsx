@@ -5,8 +5,10 @@ import {
   FACTION_LABEL,
   GENERALS,
   SKILL_DEFS,
+  cardArtUrl,
   cardBackUrl,
   cardLabel,
+  hpIconUrl,
   factionNameLabel,
   generalArtUrl,
   publicFactionLabel,
@@ -18,12 +20,19 @@ import {
 export function HpRow({ hp, maxHp, singleHp }: { hp: number; maxHp: number; singleHp?: boolean }) {
   const total = Math.max(0, Math.min(12, maxHp));
   const gems: React.ReactNode[] = [];
+  const ratio = maxHp > 0 ? hp / maxHp : 0;
+  const activeKind = ratio <= 0.35 || hp <= 1 ? "low" : ratio <= 0.6 ? "mid" : "full";
   for (let i = 0; i < total; i++) {
     const full = i < hp;
     gems.push(
-      <span key={i} className={full ? "hp-gem-full" : "hp-gem-empty"}>
-        ♥
-      </span>
+      <img
+        key={i}
+        className="hp-yugou"
+        src={hpIconUrl(full ? activeKind : "empty")}
+        alt=""
+        draggable={false}
+        onError={e => { (e.currentTarget as HTMLImageElement).style.display = "none"; }}
+      />
     );
   }
   return (
@@ -201,9 +210,7 @@ export function HandCardView(props: {
         ? (red ? "ribbon-trick-red" : "ribbon-trick-black")
         : "ribbon-basic";
 
-  const isSha = card.name === "sha";
-  const isShan = card.name === "shan";
-  const isTao = card.name === "tao";
+  const isBasicSingle = label.length === 1;
 
   return (
     <div
@@ -216,7 +223,16 @@ export function HandCardView(props: {
         <div className="sgs-card-rank">{rankLabel(card.rank)}</div>
         <div className="sgs-card-suit">{SUIT_LABEL[card.suit]}</div>
       </div>
-      <div className={`sgs-card-name ${isSha || isShan || isTao ? "single-char" : label.length >= 3 ? "multi-char" : "two-char"}`}>
+      <div className="sgs-card-art">
+        <img
+          src={cardArtUrl(card.name)}
+          alt=""
+          draggable={false}
+          loading="lazy"
+          onError={e => { (e.currentTarget as HTMLImageElement).style.display = "none"; }}
+        />
+      </div>
+      <div className={`sgs-card-name ${isBasicSingle ? "single-char" : label.length >= 5 ? "long-name" : label.length >= 3 ? "multi-char" : "two-char"}`}>
         {label}
       </div>
       <div className="sgs-card-footer">
