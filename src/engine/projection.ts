@@ -256,7 +256,7 @@ function buildPendingView(
         extra.dyingSeat = dyingSeat;
         extra.wansha = wanshaBlocked;
         extra.canJiuSelf = me.seat === dyingSeat && me.hand.some(c => c.name === "jiu");
-        extra.canMarkZhulian = (me.marks.zhulian > 0 || me.marks.yexinjia > 0) && !wanshaBlocked && !state.aozhan;
+        extra.canMarkZhulian = me.seat === dyingSeat && (me.marks.zhulian > 0 || me.marks.yexinjia > 0) && !wanshaBlocked && !state.aozhan;
         extra.canNiepan = me.seat === dyingSeat && isShownGeneralSkill(state, me, "niepan") && !me.limitedUsed.includes("niepan");
         break;
       }
@@ -445,11 +445,24 @@ function describeActiveSkill(state: EngineState, p: PlayerState, sid: string): A
       if (base.usedLimited) base.reason = "限定技本局已用";
       break;
     }
+    case "jieyin": {
+      const injuredMales = alivePlayers(state)
+        .filter(t => t.hp < t.maxHp)
+        .filter(t => (t.shownMain && t.mainId ? GENERALS[t.mainId].sex : t.shownVice && t.viceId ? GENERALS[t.viceId].sex : null) === "male")
+        .map(t => t.seat);
+      base.needsCards = { min: 2, max: 2 };
+      base.allowedCardUids = handUids;
+      base.needsTargets = { min: 1, max: 1, seats: injuredMales };
+      base.enabled = used < 1 && handUids.length >= 2 && injuredMales.length > 0;
+      if (used >= 1) base.reason = "本回合已发动";
+      else if (handUids.length < 2) base.reason = "手牌不足两张";
+      else if (injuredMales.length === 0) base.reason = "场上没有已受伤的明置男性角色";
+      break;
+    }
     case "xiongyi": {
       base.limited = true;
       base.usedLimited = p.limitedUsed.includes("xiongyi");
-      base.needsTargets = { min: 1, max: alivePlayers(state).length, seats: alivePlayers(state).map(t => t.seat) };
-      base.enabled = !base.usedLimited;
+      base.enabled = !base.usedLimited && publicFactionOf(state, p) !== "unknown";
       if (base.usedLimited) base.reason = "限定技本局已用";
       break;
     }

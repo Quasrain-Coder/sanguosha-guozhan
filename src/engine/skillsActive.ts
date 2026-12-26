@@ -50,7 +50,13 @@ export function performFreeCard(
     if (opts?.noLimitSha) {
       // 神速杀：无距离限制已在外层保证，不计入普通杀次数
     }
-    const ctx = buildShaContext(state, p.seat, t.seat, [], opts?.nature ?? "normal", true, 0, "spade");
+    let bonus = 0;
+    if (p.jiuBuffNextSha) {
+      bonus += 1;
+      p.jiuBuffNextSha = false;
+      log(state, `${playerLabel(p)}的酒劲发作，此【杀】伤害+1`, "skill");
+    }
+    const ctx = buildShaContext(state, p.seat, t.seat, [], opts?.nature ?? "normal", true, bonus);
     pushNext(state, { type: "sha_effect", ctx });
     return;
   }
@@ -241,13 +247,24 @@ export function executeActiveSkill(
       pushNext(state, { type: "skill_followup", action: "luanwu_step", ctx: { jiaxuSeat: playerId, remainingSeats: fromNext } });
       return { ok: true };
     }
+    case "jieyin": {
+      const target = state.players[targetSeats[0]];
+      const removed = takeCardsFromPlayer(state, p, cardUids);
+      addToDiscard(state, removed);
+      p.skillUseCounts.jieyin = (p.skillUseCounts.jieyin ?? 0) + 1;
+      healPlayer(state, p, 1, "【结姻】");
+      healPlayer(state, target, 1, "【结姻】");
+      log(state, `${playerLabel(p)}弃置两张手牌发动【结姻】，与${playerLabel(target)}各回复1点体力`, "skill");
+      bump(state);
+      return { ok: true };
+    }
     case "xiongyi": {
       p.limitedUsed.push("xiongyi");
-      log(state, `${playerLabel(p)}发动限定技【雄异】！`, "skill");
-      for (const s of targetSeats) {
-        const q = state.players[s];
-        if (q && q.alive) drawCards(state, q, 3);
-      }
+      // 官方国战：令与你势力相同的所有角色（含自己）各摸三张牌
+      const myF = publicFactionOf(state, p);
+      const allies = alivePlayers(state).filter(q => publicFactionOf(state, q) === myF);
+      log(state, `${playerLabel(p)}发动限定技【雄异】，令${allies.map(q => playerLabel(q)).join("、")}各摸三张牌！`, "skill");
+      for (const q of allies) drawCards(state, q, 3);
       const minHp = Math.min(...alivePlayers(state).map(q => q.hp));
       if (p.hp <= minHp) {
         healPlayer(state, p, 1, "【雄异】");

@@ -139,7 +139,7 @@ export function GameScreen(props: {
   const handleSeatClick = (seat: number) => {
     if (!flow) return;
     const opt = flow.option;
-    // 多目标模式（如短兵/天义双目标杀）：累计选择目标，点顶部“确认目标”提交
+    // 多目标模式（如铁索连环、短兵/天义双目标杀）：累计选择目标，点顶部“确认目标”提交
     if (!opt.pairTargets && opt.needsTargets.max > 1) {
       if (!opt.needsTargets.seats.includes(seat)) {
         props.onToast("请点击可选的座位（金色光圈）");
@@ -623,7 +623,8 @@ function CenterStage(props: {
   const { game } = props;
   const play = game.lastCardPlay;
   const curName = game.players[game.currentTurn]?.name || "";
-  const highlightLog = [...game.logs].reverse().find(l => l.kind === "win" || l.kind === "skill" || l.kind === "reveal" || l.kind === "death");
+  // 最新一条战局事件作为「原子操作播报」：服务端按节拍推进，每一步操作都会在此停留展示
+  const latestLog = game.logs.length > 0 ? game.logs[game.logs.length - 1] : undefined;
 
   return (
     <div className="center-stage">
@@ -663,7 +664,12 @@ function CenterStage(props: {
         )}
       </div>
 
-      {highlightLog ? <div className="stage-highlight-log">{highlightLog.text}</div> : null}
+      {latestLog ? (
+        <div key={latestLog.seq} className={`stage-broadcast bc-${latestLog.kind || "play"}`}>
+          <span className="bc-tag">{broadcastTag(latestLog.kind)}</span>
+          <span className="bc-text">{latestLog.text}</span>
+        </div>
+      ) : null}
 
       <div className="stage-log-box">
         <div className="row space-between mb8">
@@ -815,4 +821,16 @@ function nameOf(id: string): string {
 function slotLabelShort(k: string): string {
   const m: Record<string, string> = { weapon: "武", armor: "防", horsePlus: "+1", horseMinus: "-1", treasure: "宝" };
   return m[k] || "装";
+}
+function broadcastTag(kind?: string): string {
+  switch (kind) {
+    case "damage": return "伤害";
+    case "skill": return "技能";
+    case "reveal": return "明置";
+    case "death": return "阵亡";
+    case "turn": return "回合";
+    case "win": return "终局";
+    case "system": return "判定";
+    default: return "出牌";
+  }
 }

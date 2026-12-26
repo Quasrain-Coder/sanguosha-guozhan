@@ -1,19 +1,21 @@
 import type { GameCommand } from "../shared/types";
-import { createGame, dispatch, advance } from "./runner";
+import { createGame, dispatch, advance, stepEngine } from "./runner";
+import type { DispatchOptions, StepResult } from "./runner";
 import { botChooseGenerals, botPlayStep, botAnswer } from "./ai";
 import { projectGameForPlayer } from "./projection";
 import type { EngineState } from "./types";
 
-export { createGame, dispatch, advance, projectGameForPlayer, botChooseGenerals, botPlayStep, botAnswer };
+export { createGame, dispatch, advance, stepEngine, projectGameForPlayer, botChooseGenerals, botPlayStep, botAnswer };
+export type { DispatchOptions, StepResult };
 export * from "./data/cards";
 export * from "./data/generals";
 export type { EngineState } from "./types";
 
 // 超时或托管自动作答：优先 botAnswer；若意外不合法，使用投影 hints 做确定性兜底，绝不卡死
-export function autoAnswerForSeat(state: EngineState, seat: number): { ok: boolean; usedFallback: boolean; reason?: string } {
+export function autoAnswerForSeat(state: EngineState, seat: number, opts?: DispatchOptions): { ok: boolean; usedFallback: boolean; reason?: string } {
   if (!state.pending || state.pending.playerId !== seat) return { ok: false, usedFallback: false };
   const primary = botAnswer(state, seat);
-  const r1 = dispatch(state, seat, primary);
+  const r1 = dispatch(state, seat, primary, opts);
   if (r1.ok) return { ok: true, usedFallback: false };
   const primaryReason = `primary rejected (${JSON.stringify(primary).slice(0, 160)}): ${r1.reason}`;
 
@@ -48,19 +50,19 @@ export function autoAnswerForSeat(state: EngineState, seat: number): { ok: boole
   candidates.push({ kind: "pass" });
 
   for (const c of candidates) {
-    const r = dispatch(state, seat, c);
+    const r = dispatch(state, seat, c, opts);
     if (r.ok) return { ok: true, usedFallback: true, reason: primaryReason };
   }
   // 最后手段：强制清掉异常提示防止整桌卡死（记录日志，仅极端 bug 才走到）
   const tag = state.pending.tag;
   const diagData = JSON.stringify(state.pending.data).slice(0, 300);
   state.pending = null;
-  advance(state);
+  if (opts?.autoAdvance !== false) advance(state);
   return { ok: true, usedFallback: true, reason: `LAST_RESORT tag=${tag} data=${diagData} | ${primaryReason}` };
 }
 
 // 对一个座位执行一次自动决策（若该座位当前正被等待决策且由 AI 控制时调用）
-export function autoStepForSeat(state: EngineState, seat: number): { acted: boolean; usedFallback?: boolean; reason?: string } {
+export function autoStepForSeat(state: EngineState, seat: number, opts?: DispatchOptions): { acted: boolean; usedFallback?: boolean; reason?: string } {
   if (state.phase === "over") return { acted: false };
   const p = state.players[seat];
   if (!p) return { acted: false };
@@ -68,7 +70,7 @@ export function autoStepForSeat(state: EngineState, seat: number): { acted: bool
   if (state.phase === "choose") {
     if (!state.chooseSubmitted.includes(seat)) {
       const cmd = botChooseGenerals(state, seat);
-      const r = dispatch(state, seat, cmd);
+      const r = dispatch(state, seat, cmd, opts);
       return { acted: r.ok };
     }
     return { acted: false };
@@ -76,20 +78,20 @@ export function autoStepForSeat(state: EngineState, seat: number): { acted: bool
 
   if (state.pending) {
     if (state.pending.playerId !== seat) return { acted: false };
-    const res = autoAnswerForSeat(state, seat);
+    const res = autoAnswerForSeat(state, seat, opts);
     return { acted: res.ok, usedFallback: res.usedFallback, reason: res.reason };
   }
 
   if (state.turnStep === "play" && state.currentTurn === seat) {
     const cmd = botPlayStep(state, seat);
     if (cmd) {
-      const r = dispatch(state, seat, cmd);
+      const r = dispatch(state, seat, cmd, opts);
       if (r.ok) return { acted: true };
       // AI 主动动作意外被拒时直接结束出牌，绝不让回合卡死
-      dispatch(state, seat, { kind: "end_play" });
+      dispatch(state, seat, { kind: "end_play" }, opts);
       return { acted: true, usedFallback: true, reason: `play_card rejected (${JSON.stringify(cmd).slice(0, 160)}): ${r.reason}` };
     }
-    const r = dispatch(state, seat, { kind: "end_play" });
+    const r = dispatch(state, seat, { kind: "end_play" }, opts);
     return { acted: r.ok };
   }
 

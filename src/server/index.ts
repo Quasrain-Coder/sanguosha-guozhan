@@ -12,6 +12,8 @@ export interface ServerOptions {
   accessCode?: string;
   publicDir?: string;
   botDelayMs?: number;
+  actionDwellMs?: number;
+  phaseDwellMs?: number;
   emptyRoomTtlMs?: number;
   maxAuthFailuresPerMinute?: number;
 }
@@ -50,6 +52,8 @@ export function startGameServer(options: ServerOptions = {}): Promise<RunningGam
     options.publicDir ?? process.env.WEB_DIST ?? path.resolve(__dirname, "../../public")
   );
   const botDelayMs = options.botDelayMs ?? Number(process.env.BOT_DELAY_MS ?? 550);
+  const actionDwellMs = options.actionDwellMs ?? Number(process.env.ACTION_DWELL_MS ?? 3000);
+  const phaseDwellMs = options.phaseDwellMs ?? Number(process.env.PHASE_DWELL_MS ?? 1000);
   const emptyRoomTtlMs = options.emptyRoomTtlMs ?? Number(process.env.EMPTY_ROOM_TTL_MS ?? 5 * 60 * 1000);
   const maxAuthFailures = options.maxAuthFailuresPerMinute ?? 12;
 
@@ -94,7 +98,8 @@ export function startGameServer(options: ServerOptions = {}): Promise<RunningGam
       typeof msg.actionSeconds === "number" ? msg.actionSeconds : 25,
       botDelayMs,
       { getClientsInRoom, onChanged: () => {} },
-      msg.ruleset === "classic" ? "classic" : "v2"
+      msg.ruleset === "classic" ? "classic" : "v2",
+      { actionDwellMs, phaseDwellMs }
     );
     rooms.set(code, room);
     client.roomId = code;
@@ -173,6 +178,10 @@ export function startGameServer(options: ServerOptions = {}): Promise<RunningGam
         emptyRoomSince.delete(foundRoom.roomId);
       } else {
         sendTo(client, { type: "room_state", room: null });
+        if (token) {
+          // 带着旧 token 重连却找不到房间（服务重启或房间已回收）时明确告知，避免玩家以为掉线卡死
+          sendTo(client, { type: "notice", message: "未找到你之前的房间（可能服务已重启或房间已回收），请重新创建或加入房间。" });
+        }
       }
       return;
     }
@@ -338,8 +347,9 @@ export function startGameServer(options: ServerOptions = {}): Promise<RunningGam
       }
       try {
         handleMessage(client, raw);
-      } catch {
-        sendTo(client, { type: "error", message: "请求格式有误" });
+      } catch (err) {
+        console.error("[ws] 处理消息异常:", err);
+        sendTo(client, { type: "error", message: "服务器处理该操作时发生异常，请重试" });
       }
     });
 
@@ -372,8 +382,8 @@ export function startGameServer(options: ServerOptions = {}): Promise<RunningGam
           rooms.delete(code);
           emptyRoomSince.delete(code);
         } else if (room.status === "playing") {
-          // 无人观看时暂停机器人空转定时器，节省 CPU
-          room.clearBotTimer();
+          // 无人观看时暂停推进定时器，节省 CPU
+          room.pauseTimers();
         }
       } else {
         emptyRoomSince.delete(code);

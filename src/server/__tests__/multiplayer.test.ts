@@ -96,6 +96,8 @@ describe("联机服务端端到端（真实 WebSocket 多客户端）", () => {
       port: 0,
       accessCode: ACCESS_CODE,
       botDelayMs: 5,
+      actionDwellMs: 0,
+      phaseDwellMs: 0,
       publicDir: tmpDir,
     });
   });

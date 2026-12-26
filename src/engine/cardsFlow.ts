@@ -9,16 +9,18 @@ import {
   bump,
   cardColor,
   cardSuitFor,
+  colorOfCards,
+  distanceBetween,
   drawCards,
   handLimitOf,
   isShownGeneralSkill,
   log,
   nextAliveSeat,
   playerLabel,
-  playerSex,
   publicFactionOf,
   removeEquipCard,
   shaQuotaOf,
+  shownSexOf,
   takeCardsFromPlayer,
 } from "./helpers";
 import { getResponseAllowedUids, canPlayerShaOther, canRepresentCard, getPreRevealOptions } from "./query";
@@ -33,8 +35,8 @@ export function shaEffectiveNature(ctx: ShaContext): Nature {
   return ctx.nature;
 }
 
-// 计算一张杀的颜色/花色（实体或转化）
-export function shaCardColorAndSuit(state: EngineState, ctx: ShaContext): { color: "red" | "black"; suit: string | null } {
+// 计算一张杀的颜色/花色（实体或转化；无色杀返回 "none"，不受仁王盾影响）
+export function shaCardColorAndSuit(state: EngineState, ctx: ShaContext): { color: "red" | "black" | "none"; suit: string | null } {
   if (ctx.cardUids.length === 1) {
     const src = state.players[ctx.sourceSeat];
     const inDiscard = state.discard.find(c => c.uid === ctx.cardUids[0]);
@@ -44,8 +46,7 @@ export function shaCardColorAndSuit(state: EngineState, ctx: ShaContext): { colo
       return { color, suit };
     }
   }
-  // 多牌转化：若为武圣红牌则红；简单判断 ctx 无记录时按黑色/红色不可知
-  return { color: ctx.shaColorHint ?? "black", suit: null };
+  return { color: ctx.shaColorHint ?? "none", suit: null };
 }
 
 import { shuffle } from "./prng";
@@ -61,14 +62,14 @@ export function buildShaContext(
   suitHint: string | null = null
 ): ShaContext {
   const src = state.players[sourceSeat];
-  let colorHint: "red" | "black" = "black";
-  if (cardUids.length === 1 && src) {
-    const f = state.discard.find(c => c.uid === cardUids[0]);
-    if (f) {
-      const s = cardSuitFor(state, f, src);
-      colorHint = s === "heart" || s === "diamond" ? "red" : "black";
-      if (!suitHint) suitHint = s;
-    }
+  // 无实体牌的虚拟杀（神速/仁德）与异色多牌转化杀（丈八）均为无色；同色多牌取该色
+  let colorHint: "red" | "black" | "none" = "none";
+  if (cardUids.length >= 1 && src) {
+    const used = cardUids
+      .map(uid => state.discard.find(c => c.uid === uid))
+      .filter(Boolean) as Card[];
+    colorHint = colorOfCards(state, used, src);
+    if (used.length === 1 && !suitHint) suitHint = cardSuitFor(state, used[0], src);
   }
   if (nature !== "normal") {
     // 雷杀火杀颜色仍看花色；火杀多红
@@ -166,6 +167,10 @@ export function startCardUse(
     const tSeat = cardName === "shandian" ? p.seat : targetSeats[0];
     const t = state.players[tSeat];
     if (!t || !t.alive) return;
+    // 断粮：对距离大于2的角色发动后，本回合不能再发动断粮
+    if (cardName === "bingliang" && skillId === "duanliang" && distanceBetween(state, p.seat, tSeat) > 2) {
+      p.flags.duanliangFarUsed = true;
+    }
     // 从弃牌堆取出刚打出的延时锦囊实体，放入判定区
     const placed: Card[] = [];
     for (const uid of cardUids) {
@@ -173,9 +178,9 @@ export function startCardUse(
       if (idx >= 0) placed.push(state.discard.splice(idx, 1)[0]);
     }
     if (placed.length === 0) {
-      // 虚拟转化延时锦囊构造一个临时实例放入判定区
+      // 兜底：无实体牌时构造确定性临时实例（不使用 Date.now，保证引擎确定性）
       const synth: Card = {
-        uid: `v${state.nextPeekSeq++}${Date.now() % 1000}`,
+        uid: `vdelay_${state.turnNumber}_${state.nextLogSeq}`,
         name: cardName,
         suit: suitFromNature(nature),
         rank: 1,
@@ -183,7 +188,11 @@ export function startCardUse(
       placed.push(synth);
     }
     const inst = placed[0];
-    if (inst.name !== cardName) inst.name = cardName;
+    if (inst.name !== cardName) {
+      // 转化延时锦囊：保留原牌名，离开判定区时还原，避免污染牌堆
+      inst.origName = inst.name;
+      inst.name = cardName;
+    }
     t.judge.push(inst);
     log(state, `【${CARD_INFO[cardName].label}】进入了${playerLabel(t)}的判定区`, "play");
     bump(state);
@@ -243,6 +252,18 @@ export function startCardUse(
     targets = [targetSeats[0]]; // 唯一锦囊目标是武器主
   } else {
     targets = targetSeats.slice();
+  }
+
+  // 帷幕：黑色锦囊牌不能指定贾诩为目标（含南蛮入侵等群体锦囊与黑色转化锦囊）
+  const trickColor = colorOfCards(state, usedCardObjs, p);
+  if (trickColor === "black") {
+    const blocked = targets.filter(s => isShownGeneralSkill(state, state.players[s], "weimu"));
+    if (blocked.length > 0) {
+      for (const s of blocked) {
+        log(state, `${playerLabel(state.players[s])}【帷幕】：黑色【${CARD_INFO[cardName].label}】对其无效`, "skill");
+      }
+      targets = targets.filter(s => !blocked.includes(s));
+    }
   }
 
   const isLuanjiWanjian = cardName === "wanjian" && skillId === "luanji";
@@ -644,8 +665,10 @@ export function offerZhibiChoice(state: EngineState, sourceSeat: number, targetS
 export function openWugu(state: EngineState, sourceSeat: number): void {
   const participants = aliveSeatsFrom(state, sourceSeat).filter(s => !state.excludedTrickTargets.includes(s));
   if (participants.length === 0) return;
+  // 官方规则：亮出牌堆顶等同于存活角色数的牌（被无懈排除的角色不参与挑选，剩余牌置入弃牌堆）
+  const revealCount = alivePlayers(state).length;
   const pool: Card[] = [];
-  for (let i = 0; i < participants.length; i++) {
+  for (let i = 0; i < revealCount; i++) {
     // 从牌堆顶取牌到公共展示区
     const c = state.deck.shift();
     if (c) pool.push(c);
@@ -814,11 +837,12 @@ export function continueShaOnTargetHooks(state: EngineState, ctx: ShaContext): v
   const src = state.players[ctx.sourceSeat];
   if (!t || !t.alive || !src || !src.alive) return;
 
-  // 雌雄双股剑
+  // 雌雄双股剑：性别以已明置武将为准，双将全暗时性别未知不触发
   if (src.equip.weapon?.name === "cixiong" && !ctx.flags_skipCixiong) {
     ctx.flags_skipCixiong = true;
-    const oppSex = playerSex(src) === "male" ? "female" : "male";
-    if (playerSex(t) === oppSex && (t.hand.length > 0 || true)) {
+    const srcSex = shownSexOf(src);
+    const dstSex = shownSexOf(t);
+    if (srcSex !== null && dstSex !== null && srcSex !== dstSex) {
       const opts: { value: string; label: string }[] = [];
       if (t.hand.length > 0) opts.push({ value: "discardTarget", label: `令目标弃置一张手牌` });
       opts.push({ value: "drawSelf", label: "自己摸一张牌" });

@@ -6,6 +6,7 @@ import {
   addToDiscard,
   alivePlayers,
   bump,
+  cardSuitFor,
   distanceBetween,
   drawCards,
   isShownGeneralSkill,
@@ -451,18 +452,22 @@ function pushNextPhase(state: EngineState, seat: number, next: "phase_judge" | "
 }
 
 function moveLightningToNextSeat(state: EngineState, fromSeat: number, lightningCard: Card): void {
-  // 找下一个判定区没有闪电的存活角色
+  // 找下一个判定区没有闪电、且可接收黑色延时锦囊（非帷幕）的存活角色
   const n = state.players.length;
+  const isBlack = cardSuitFor(state, lightningCard) === "spade" || cardSuitFor(state, lightningCard) === "club";
   for (let i = 1; i <= n; i++) {
     const s = (fromSeat + i) % n;
     const q = state.players[s];
-    if (q && q.alive && !q.judge.some(c => c.name === "shandian")) {
-      q.judge.push(lightningCard);
-      log(state, `【闪电】移动到了${playerLabel(q)}的判定区`, "play");
-      bump(state);
-      return;
+    if (!q || !q.alive || q.judge.some(c => c.name === "shandian")) continue;
+    if (isBlack && isShownGeneralSkill(state, q, "weimu")) {
+      log(state, `${playerLabel(q)}【帷幕】：黑色【闪电】跳过其判定区`, "skill");
+      continue;
     }
+    q.judge.push(lightningCard);
+    log(state, `【闪电】移动到了${playerLabel(q)}的判定区`, "play");
+    bump(state);
+    return;
   }
   addToDiscard(state, [lightningCard]);
-  log(state, `场上所有角色判定区均已有闪电，【闪电】进入弃牌堆`, "system");
+  log(state, `场上没有可接收【闪电】的角色，【闪电】进入弃牌堆`, "system");
 }

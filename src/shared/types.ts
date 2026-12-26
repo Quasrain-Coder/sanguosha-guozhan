@@ -23,6 +23,8 @@ export interface Card {
   rank: number;
   nature?: Nature;
   guo?: boolean;
+  // 仅存在于判定区的“转化延时锦囊”：记录实体牌原本的牌名，离开判定区时还原，避免污染牌堆
+  origName?: CardName;
 }
 
 export type Faction = "wei" | "shu" | "wu" | "qun" | "jin";

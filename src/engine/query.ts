@@ -12,6 +12,7 @@ import {
   isShownGeneralSkill,
   publicFactionOf,
   shaQuotaOf,
+  shownSexOf,
   isWanshaRestricted,
 } from "./helpers";
 import { isHandCardBanned, canShaMultipleTargets, shaTargetDistanceOkV2 } from "./v2/hooksV2";
@@ -57,15 +58,10 @@ export interface ValidationResult {
 }
 
 export function shownSex(p: PlayerState): "male" | "female" | null {
-  if (p.shownMain && p.mainId) return sexOf(p.mainId);
-  if (p.shownVice && p.viceId) return sexOf(p.viceId);
-  return null;
+  return shownSexOf(p);
 }
 
 import { GENERALS } from "./data/generals";
-function sexOf(id: string): "male" | "female" {
-  return GENERALS[id].sex;
-}
 
 export function isTrickColorBlocked(state: EngineState, target: PlayerState, card: Card, virtualCard?: Card): boolean {
   // 帷幕：黑色普通锦囊不能成为目标；黑色延时锦囊不能进判定区（调用方区分）
@@ -179,6 +175,7 @@ export function canRepresentCard(
         id: "duanliang",
         allow: () => {
           if (!one || !isShownGeneralSkill(state, p, "duanliang")) return false;
+          if (p.flags.duanliangFarUsed) return false; // 本回合已对距离>2的角色发动过断粮
           const cat = CARD_INFO[one.name].category;
           return cardColor(state, one, p) === "black" && (cat === "basic" || cat === "equip");
         },
@@ -224,8 +221,8 @@ export function isKongchengProtected(p: PlayerState): boolean {
 }
 
 export function shaTargetDistanceOk(state: EngineState, p: PlayerState, target: PlayerState, cards: Card[], skillId?: string): boolean {
-  // 方片杀无距离限制（武圣效果）
-  if (cards.length === 1 && effectiveSuit(cards[0], p) === "diamond") return true;
+  // 武圣：你使用的方片【杀】无距离限制（仅限明置武圣持有者）
+  if (isShownGeneralSkill(state, p, "wusheng") && cards.length === 1 && effectiveSuit(cards[0], p) === "diamond") return true;
   // 烈弓①：对手牌数不大于你的角色使用杀不受距离限制
   if (isShownGeneralSkill(state, p, "liegong") && target.hand.length <= p.hand.length) return true;
   return distanceBetween(state, p.seat, target.seat) <= attackRangeOf(state, p.seat);
@@ -302,6 +299,7 @@ export function validatePlayCard(
     if (uniqueTargets.length !== 1 && !(multiOk && uniqueTargets.length === 2)) {
       return { ok: false, virtual: true, reason: multiOk ? "杀需指定1至2名目标（短兵额外目标须距离≤1）" : "杀需要且只能指定1名目标" };
     }
+    const wushengDiamond = suit === "diamond" && isShownGeneralSkill(state, p, "wusheng");
     for (let ti = 0; ti < uniqueTargets.length; ti++) {
       const tSeat = uniqueTargets[ti];
       const t = state.players[tSeat];
@@ -313,7 +311,7 @@ export function validatePlayCard(
         if (!shaTargetDistanceOkV2(state, p, t, rep.cards, effectiveSkill, ti === 1)) {
           return { ok: false, virtual: true, reason: ti === 1 ? "短兵/双目标的额外目标须距离≤1" : "目标不在攻击范围内" };
         }
-      } else if (suit !== "diamond" && !shaTargetDistanceOk(state, p, t, rep.cards, effectiveSkill)) {
+      } else if (!wushengDiamond && !shaTargetDistanceOk(state, p, t, rep.cards, effectiveSkill)) {
         return { ok: false, virtual: true, reason: "目标不在攻击范围内" };
       }
     }
@@ -401,9 +399,14 @@ export function validatePlayCard(
     if (myF === "unknown" || tF === "unknown" || myF === tF) return { ok: false, virtual: true, reason: "远交近攻要求你势力已明确，且目标是势力不同的已明确角色" };
   } else if (cardName === "tiesuo") {
     if (targetSeats.length < 1 || targetSeats.length > 2) return { ok: false, virtual: true, reason: "铁索连环需选择1至2名角色（或使用重铸）" };
+    const tieColor = rep.cards.length > 0 && rep.cards.every(c => cardColor(state, c, p) === "black") ? "black"
+      : rep.cards.length > 0 && rep.cards.every(c => cardColor(state, c, p) === "red") ? "red" : "none";
     for (const s of uniqueTargets) {
       const t = state.players[s];
       if (!t || !t.alive) return { ok: false, virtual: true, reason: "铁索目标不存在或已死亡" };
+      if (tieColor === "black" && isShownGeneralSkill(state, t, "weimu")) {
+        return { ok: false, virtual: true, reason: "目标帷幕，不能成为黑色锦囊的目标" };
+      }
     }
   } else if (isSelfEquipping) {
     if (uniqueTargets.length > 0) return { ok: false, virtual: true, reason: "装备牌直接对自己使用，无需选目标" };
@@ -460,7 +463,7 @@ export function validateActiveSkill(
   if (!isShownGeneralSkill(state, p, skillId)) return { ok: false, reason: "该技能未明置或当前失效" };
 
   const usedCount = p.skillUseCounts[skillId] ?? 0;
-  const oncePerTurn = ["zhiheng", "kurou", "lijian", "fanjian", "chuli"];
+  const oncePerTurn = ["zhiheng", "kurou", "lijian", "fanjian", "chuli", "jieyin"];
   if (oncePerTurn.includes(skillId) && usedCount >= 1) return { ok: false, reason: "本回合已发动过此技能" };
   if (skillId === "luanwu" || skillId === "xiongyi") {
     if (p.limitedUsed.includes(skillId)) return { ok: false, reason: "限定技每局只能发动一次，本局已用过" };
@@ -542,10 +545,20 @@ export function validateActiveSkill(
     case "luanwu": {
       return { ok: true };
     }
+    case "jieyin": {
+      if (cardUids.length !== 2 || new Set(cardUids).size !== 2 || !ownedHand(cardUids)) {
+        return { ok: false, reason: "结姻需弃置两张手牌" };
+      }
+      if (targetSeats.length !== 1) return { ok: false, reason: "请选择一名已受伤的男性角色" };
+      const t = state.players[targetSeats[0]];
+      if (!t || !t.alive) return { ok: false, reason: "目标不存在或已阵亡" };
+      if (shownSex(t) !== "male") return { ok: false, reason: "结姻目标必须是已明置的男性角色" };
+      if (t.hp >= t.maxHp) return { ok: false, reason: "目标未受伤，不能对其发动结姻" };
+      return { ok: true };
+    }
     case "xiongyi": {
-      const ts = targetSeats.map(s => state.players[s]);
-      if (ts.length < 1 || ts.some(t => !t || !t.alive)) return { ok: false, reason: "雄异需至少选择一名存活角色" };
-      if (new Set(targetSeats).size !== targetSeats.length) return { ok: false, reason: "目标重复" };
+      // 官方国战：令与你势力相同的所有角色各摸三张牌，无需选目标
+      if (publicFactionOf(state, p) === "unknown") return { ok: false, reason: "需已明置势力才能发动雄异" };
       return { ok: true };
     }
     default:
@@ -619,12 +632,6 @@ export function getResponseAllowedUids(
     for (const key of Object.keys(p.equip) as EquipSlot[]) {
       const c = p.equip[key];
       if (c && cardColor(state, c, p) === "red" && !out.includes(c.uid)) out.push(c.uid);
-    }
-  }
-  if (mode === "guidao" && isShownGeneralSkill(state, p, "guidao")) {
-    for (const key of Object.keys(p.equip) as EquipSlot[]) {
-      const c = p.equip[key];
-      if (c && cardColor(state, c, p) === "black" && !out.includes(c.uid)) out.push(c.uid);
     }
   }
   return out;
