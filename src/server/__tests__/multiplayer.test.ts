@@ -181,8 +181,8 @@ describe("联机服务端端到端（真实 WebSocket 多客户端）", () => {
       await B.waitFor(() => B.room?.status === "playing" && B.room.game?.phase === "choose");
 
       // 选将阶段：A 只看到自己的候选
-      expect(A.room!.game!.candidates?.length).toBe(5);
-      expect(B.room!.game!.candidates?.length).toBe(5);
+      expect(A.room!.game!.candidates?.length).toBe(8);
+      expect(B.room!.game!.candidates?.length).toBe(8);
       const aPair = pickPair(A.room!.game!.candidates!);
       const bPair = pickPair(B.room!.game!.candidates!);
 

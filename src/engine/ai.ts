@@ -27,7 +27,14 @@ import { nextRandom } from "./prng";
 import type { EngineState, PlayerState, ShaContext } from "./types";
 
 export function botChooseGenerals(state: EngineState, seat: number): GameCommand {
-  const cands = state.candidates[seat] || [];
+  const taken = new Set<string>();
+  for (const p of state.players) {
+    if (p.seat !== seat && state.chooseSubmitted.includes(p.seat)) {
+      if (p.mainId) taken.add(p.mainId);
+      if (p.viceId) taken.add(p.viceId);
+    }
+  }
+  const cands = (state.candidates[seat] || []).filter(id => !taken.has(id));
   const scoreOf = (id: string) => {
     const g = GENERALS[id];
     return g.hp * 3 + g.skills.length * 2 + (g.faction === "wei" ? 0 : 0);

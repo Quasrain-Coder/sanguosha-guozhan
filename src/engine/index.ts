@@ -1,5 +1,5 @@
 import type { GameCommand } from "../shared/types";
-import { createGame, dispatch, advance, stepEngine } from "./runner";
+import { createGame, dispatch, advance, stepEngine, ensureSeatHasPairCandidates } from "./runner";
 import type { DispatchOptions, StepResult } from "./runner";
 import { botChooseGenerals, botPlayStep, botAnswer } from "./ai";
 import { projectGameForPlayer } from "./projection";
@@ -69,8 +69,19 @@ export function autoStepForSeat(state: EngineState, seat: number, opts?: Dispatc
 
   if (state.phase === "choose") {
     if (!state.chooseSubmitted.includes(seat)) {
+      ensureSeatHasPairCandidates(state, seat);
       const cmd = botChooseGenerals(state, seat);
-      const r = dispatch(state, seat, cmd, opts);
+      let r = dispatch(state, seat, cmd, opts);
+      if (!r.ok) {
+        // 极端竞态（如提交瞬间被其他座位抢先）：强制补新候选后再选一次
+        state.players[seat].mainId = null;
+        state.players[seat].viceId = null;
+        const occupied = new Set<string>();
+        for (const q of state.players) if (state.chooseSubmitted.includes(q.seat)) { if (q.mainId) occupied.add(q.mainId); if (q.viceId) occupied.add(q.viceId); }
+        state.candidates[seat] = state.candidates[seat].filter(id => !occupied.has(id));
+        ensureSeatHasPairCandidates(state, seat);
+        r = dispatch(state, seat, botChooseGenerals(state, seat), opts);
+      }
       return { acted: r.ok };
     }
     return { acted: false };

@@ -169,7 +169,7 @@ try {
 
   // 点击开始国战（空位自动补 AI）→ 进入选将
   if (!(await clickByTestId("start-game"))) await clickButtonByText("开始国战");
-  await waitEval(`document.body.innerText.includes("择 将 出 战") && document.querySelectorAll(".hero-cand-card").length === 5`, 15000, "5 candidate cards rendered");
+  await waitEval(`document.body.innerText.includes("择 将 出 战") && document.querySelectorAll(".hero-cand-card").length === 8`, 15000, "8 candidate cards rendered");
   await sleep(800);
   await screenshot("choose.png");
   console.log("[browser] Choose-General phase rendered 5 candidates OK");

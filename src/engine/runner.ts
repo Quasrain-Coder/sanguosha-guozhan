@@ -72,35 +72,13 @@ export function createGame(
   const rngHolder = { rngState: seed || 1 };
   let poolShuffled = shuffle(rngHolder, pool);
 
-  // 为每人发放 5 张候选武将，保证至少有一对同势力且全场不重复
+  // 为每人独立发放 8 张候选武将（自身互不重复；按官方规则候选池在玩家间允许重叠，未选中的牌回到剩余武将牌堆）。
+  // 池子为魏/蜀/吴/群四个势力，任意 8 张不同武将由鸽巢原理保证至少存在一对同势力。
+  const CANDIDATE_COUNT = 8;
   const candidates: Record<number, string[]> = {};
-  // 按势力分组剩余候选
   for (let pIdx = 0; pIdx < n; pIdx++) {
-    // 统计当前各势力剩余可用数，优先挑剩余充足的势力配对
-    const remainingByFaction: Record<string, string[]> = { wei: [], shu: [], wu: [], qun: [], jin: [] };
-    for (const id of poolShuffled) {
-      const g = GENERALS[id];
-      if (!g) continue;
-      (remainingByFaction[g.faction] || (remainingByFaction[g.faction] = [])).push(id);
-    }
-    const sortedFactions = Object.entries(remainingByFaction)
-      .filter(([f]) => f !== "jin") // V1 无晋将
-      .sort((a, b) => b[1].length - a[1].length);
-    // 若最大势力不足 2（极端牌库太小），取任意可用
-    let pickedIds: string[] = [];
-    const pairFaction = sortedFactions.find(([, arr]) => arr.length >= 2)?.[0];
-    if (pairFaction) {
-      const pairCards = remainingByFaction[pairFaction].slice(0, 2);
-      pickedIds.push(...pairCards);
-      poolShuffled = poolShuffled.filter(id => !pairCards.includes(id));
-    }
-    const others: string[] = [];
-    for (let i = 0; i < poolShuffled.length && others.length + pickedIds.length < 5; i++) {
-      others.push(poolShuffled[i]);
-    }
-    for (const id of others) poolShuffled = poolShuffled.filter(x => x !== id);
-    const hand = shuffle(rngHolder, [...pickedIds, ...others]);
-    candidates[pIdx] = hand.slice(0, 5);
+    const hand = shuffle(rngHolder, pool);
+    candidates[pIdx] = hand.slice(0, Math.min(CANDIDATE_COUNT, hand.length));
   }
 
   const players: PlayerState[] = playerInfos.map((info, idx) => ({
@@ -207,13 +185,39 @@ export function createGame(
     version: 1,
     lastCardPlay: null,
   };
-  log(state, `国战开局！共${n}名玩家，双将暗置模式（每人5名候选选2名同势力武将）。`, "system");
+  log(state, `国战开局！共${n}名玩家，双将暗置模式（每人${CANDIDATE_COUNT}名候选选2名同势力武将）。`, "system");
   return state;
 }
 
 import { buildClassicDeck } from "./data/cards";
 function makeFreshDeck(): Card[] {
   return buildClassicDeck();
+}
+
+// 当某座位排除已被他人选走武将后的候选里已凑不出任何一对同势力双将时，从剩余未占用武将池补满 8 张新候选。
+// 返回 true 表示本次确实补发了新候选。保证任何玩家在任意选将进度下都能拿到至少一对可选同势力武将。
+export function ensureSeatHasPairCandidates(state: EngineState, seat: number): boolean {
+  const occupied = new Set<string>();
+  for (const p of state.players) {
+    if (state.chooseSubmitted.includes(p.seat)) {
+      if (p.mainId) occupied.add(p.mainId);
+      if (p.viceId) occupied.add(p.viceId);
+    }
+  }
+  const avail = (state.candidates[seat] || []).filter(id => !occupied.has(id) && !!GENERALS[id]);
+  const fCount: Record<string, number> = {};
+  let hasPair = false;
+  for (const id of avail) {
+    const f = GENERALS[id].faction;
+    fCount[f] = (fCount[f] || 0) + 1;
+    if (fCount[f] >= 2) { hasPair = true; break; }
+  }
+  if (hasPair) return false;
+  const poolLeft = (state.config.characterPoolIds || []).filter(id => !occupied.has(id) && !!GENERALS[id]);
+  const hand = shuffle(state, poolLeft).slice(0, 8);
+  state.candidates[seat] = hand;
+  bump(state);
+  return true;
 }
 
 // 选将完成后初始化双将、体力、发4张手牌并决定先手
@@ -472,6 +476,19 @@ export function dispatch(
     const g1 = GENERALS[cmd.mainId];
     const g2 = GENERALS[cmd.viceId];
     if (!g1 || !g2 || g1.faction !== g2.faction) return { ok: false, reason: "国战双将必须为同一势力" };
+
+    // 全场同一武将牌不能重复出战：若已被其他已提交玩家选用则拒绝本次提交（保持该玩家未提交状态可改选）
+    const takenByOthers = new Set<string>();
+    for (const other of state.players) {
+      if (other.seat !== playerId && state.chooseSubmitted.includes(other.seat)) {
+        if (other.mainId) takenByOthers.add(other.mainId);
+        if (other.viceId) takenByOthers.add(other.viceId);
+      }
+    }
+    if (takenByOthers.has(cmd.mainId) || takenByOthers.has(cmd.viceId)) {
+      ensureSeatHasPairCandidates(state, playerId);
+      return { ok: false, reason: "所选武将刚被其他玩家选用，请重新选择其他武将（若原候选已被选空已自动补新）" };
+    }
 
     p.mainId = cmd.mainId;
     p.viceId = cmd.viceId;

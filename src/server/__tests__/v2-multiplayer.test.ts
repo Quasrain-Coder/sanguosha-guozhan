@@ -93,12 +93,13 @@ describe("V2 规则包联机服务端端到端", () => {
     expect(B.room!.game?.ruleset).toBe("v2");
 
     // 双方选将（由引擎自动发候选，AI 会自动选，两个真人选手动选第一对同势力）
-    for (const cli of [A, B]) {
-      const cands = cli.room!.game!.candidates!;
-      expect(cands.length).toBe(5);
-      const pair = pickSameFactionPair(cands);
-      cli.send({ type: "game_cmd", cmd: { kind: "choose_generals", mainId: pair[0], viceId: pair[1] } });
-    }
+    // 两人依次选将（与真实玩家一样实时避开已被其他玩家选走的武将）
+    A.send({ type: "game_cmd", cmd: (() => { const pair = pickSameFactionPair(A.room!.game!.candidates!); return { kind: "choose_generals", mainId: pair[0], viceId: pair[1] }; })() });
+    await A.waitFor(() => !!A.room?.game?.chooseReadySeats.includes(0));
+    const takenByA = new Set(A.room!.game!.chosenGeneralIds || []);
+    const bCands = B.room!.game!.candidates!.filter(id => !takenByA.has(id));
+    const bPair = pickSameFactionPair(bCands);
+    B.send({ type: "game_cmd", cmd: { kind: "choose_generals", mainId: bPair[0], viceId: bPair[1] } });
     await A.waitFor(() => A.room?.game?.phase === "playing", 8000);
     await B.waitFor(() => B.room?.game?.phase === "playing", 8000);
 
