@@ -30,9 +30,11 @@ export function performFreeCard(
   if (!p || !p.alive) return;
   const label = opts?.label ?? cardLabel({ uid: "", name: cardName, suit: "spade", rank: 1 } as Card);
   log(state, `${playerLabel(p)}视为使用【${label}】`, "play");
+  state.responseCard = null;
   state.lastCardPlay = {
     cardName,
     label,
+    virtual: true,
     suit: "heart",
     rank: 1,
     nature: opts?.nature,

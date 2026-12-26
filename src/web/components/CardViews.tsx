@@ -185,6 +185,7 @@ export function GeneralCandidateCard(props: {
 
 // 精美手牌卡面
 export function HandCardView(props: {
+  virtual?: boolean;
   card: Card;
   selected?: boolean;
   onClick?: () => void;
@@ -219,10 +220,12 @@ export function HandCardView(props: {
       title={`${label}：${info.desc}`}
     >
       <div className={`sgs-card-ribbon ${ribbonClass}`} />
-      <div className="sgs-card-corner">
-        <div className="sgs-card-rank">{rankLabel(card.rank)}</div>
-        <div className="sgs-card-suit">{SUIT_LABEL[card.suit]}</div>
-      </div>
+      {!props.virtual && (
+        <div className="sgs-card-corner">
+          <div className="sgs-card-rank">{rankLabel(card.rank)}</div>
+          <div className="sgs-card-suit">{SUIT_LABEL[card.suit]}</div>
+        </div>
+      )}
       <div className="sgs-card-art">
         <img
           src={cardArtUrl(card.name)}

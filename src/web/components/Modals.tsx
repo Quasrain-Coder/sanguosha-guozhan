@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from "react";
+import { TableFocus } from "./TableFocus";
 import type { ActiveSkillOption, Card, GameCommand, GameView, PendingView } from "../../shared/types";
 import {
   CARD_INFO,
@@ -412,9 +413,10 @@ export function PendingModal(props: {
 
   return (
     <div className="modal-backdrop">
-      <div className="modal">
+      <div className="modal pending-modal">
+        <TableFocus game={game} />
         <div className="modal-title">
-          <span>⚔ {pending.title}</span>
+          <span>{pending.title}</span>
           {secs !== null ? <span className="badge badge-gold">{secs}s</span> : null}
         </div>
         <div className="timer-bar mb8"><div className="timer-fill" style={{ width: `${pct}%` }} /></div>

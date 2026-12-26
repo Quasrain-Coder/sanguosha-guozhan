@@ -105,6 +105,7 @@ export function startCardUse(
 ): void {
   const p = state.players[sourceSeat];
   const info = CARD_INFO[cardName];
+  state.responseCard = null;
   if (state.ruleset === "v2") recordV2CardUsed(state, p);
 
   if (!virtual) {
@@ -120,6 +121,10 @@ export function startCardUse(
         if (removedOld) addToDiscard(state, [removedOld]);
       }
       p.equip[info.slot] = card;
+      state.lastCardPlay = {
+        cardName, label: cardLabel(card), suit: card.suit, rank: card.rank,
+        sourceSeat, targetSeats: [], seq: ++state.nextPeekSeq,
+      };
       log(state, `${playerLabel(p)}装备了【${cardLabel(card)}】`, "play");
       notifyEquipEntered(state, p.seat);
       return;
@@ -147,7 +152,8 @@ export function startCardUse(
   const mainCardObj = usedCardObjs[0];
   state.lastCardPlay = {
     cardName,
-    label: cardLabel(mainCardObj || ({ uid: "", name: cardName, suit: "heart", rank: 1, nature, guo: cardName === "wuxie" && cardUids.some(u => state.discard.find(c => c.uid === u)?.guo) } as Card)),
+    label: cardLabel({ uid: "", name: cardName, suit: "heart", rank: 1, nature }),
+    virtual: usedCardObjs.length !== 1,
     suit: mainCardObj ? cardSuitFor(state, mainCardObj, p) : "heart",
     rank: mainCardObj ? mainCardObj.rank : 1,
     ...(nature !== "normal" ? { nature } : {}),

@@ -1,16 +1,16 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import type { ActiveSkillOption, Card, GameCommand, GameView, PlayableCardOption, PlayerView, RoomView } from "../../shared/types";
+import type { ActiveSkillOption, GameCommand, GameView, PlayableCardOption, PlayerView, RoomView } from "../../shared/types";
 import { isPerfectPair } from "../../engine/data/generals";
 import {
   SKILL_DEFS,
   CARD_INFO,
-  cardBackUrl,
   cardLabel,
   FACTION_LABEL,
   generalArtUrl,
   publicFactionLabel,
   tableBgUrl,
 } from "../util";
+import { TableFocus, actionText } from "./TableFocus";
 import { GeneralCandidateCard, GeneralDetailModal, GeneralSlotCard, HandCardView, HpRow } from "./CardViews";
 import {
   ActiveSkillModal,
@@ -68,7 +68,7 @@ export function GameScreen(props: {
   const logRef = useRef<HTMLDivElement | null>(null);
   useEffect(() => {
     if (logRef.current) logRef.current.scrollTop = logRef.current.scrollHeight;
-  }, [game.logs.length, showFullLog]);
+  }, [game.logs.at(-1)?.seq, showFullLog]);
 
   const controls = game.selfControls;
   const canAct = !!controls?.canEndPlay && !!myPlayer?.alive;
@@ -198,13 +198,14 @@ export function GameScreen(props: {
   const renderOpponentCard = (p: PlayerView) => {
     const known = game.myKnownGenerals[p.seat];
     const myTurn = game.phase === "playing" && game.currentTurn === p.seat && p.alive;
+    const acting = game.actionSeat === p.seat;
     const isPickedInFlow = !!flow?.pickedSeats?.includes(p.seat);
     const targetable = flow && targetSeatClickable(p.seat);
     const relInfo = relationBadgesForSeat(game, p.seat);
     return (
       <div
         key={p.seat}
-        className={`opp-card ${!p.alive ? "is-dead" : ""} ${myTurn ? "is-turn" : ""} ${targetable ? "targetable" : ""} ${isPickedInFlow ? "is-picked-seat" : ""}`}
+        className={`opp-card ${!p.alive ? "is-dead" : ""} ${myTurn ? "is-turn" : ""} ${acting ? "is-acting" : ""} ${targetable ? "targetable" : ""} ${isPickedInFlow ? "is-picked-seat" : ""}`}
         onClick={() => handleSeatClick(p.seat)}
       >
         <div className="opp-head">
@@ -272,7 +273,7 @@ export function GameScreen(props: {
               </div>
             ) : null}
             {!p.alive ? <div className="dead-stamp">阵 亡</div> : null}
-            {myTurn && p.alive ? <div className="turn-flag">行动中…</div> : null}
+            {acting ? <div className="turn-flag">{game.pending ? "响应中" : "出牌中"}</div> : null}
           </div>
         </div>
       </div>
@@ -292,6 +293,7 @@ export function GameScreen(props: {
           <span className="muted">牌堆余 {game.deckCount}</span>
         </div>
         <div className="row" style={{ gap: 6 }}>
+          {game.phase !== "choose" && <button className="btn btn-sm" onClick={() => setShowFullLog(true)}>战报</button>}
           <button className="btn btn-sm" onClick={() => setShowPeeks(true)}>密报{game.myPeeks.length ? `·${game.myPeeks.length}` : ""}</button>
           <button className="btn btn-sm" onClick={() => setShowDiscard(true)}>弃牌堆·{game.discard.length}</button>
           <button className="btn btn-sm" onClick={() => setShowRule(true)}>规则</button>
@@ -369,10 +371,6 @@ export function GameScreen(props: {
                 <button className="btn btn-sm" onClick={() => setFlow(null)}>取消</button>
               </div>
             </div>
-          ) : game.pending ? (
-            <div className={`pending-strip ${game.pending.playerId === mySeat ? "mine" : ""}`}>
-              <span>{game.pending.playerId === mySeat ? `⚔ 轮到你响应：${game.pending.title}` : `⏳ ${game.pending.publicSummary}`}</span>
-            </div>
           ) : null}
 
           {/* 环绕座位牌桌 */}
@@ -380,14 +378,14 @@ export function GameScreen(props: {
             <div className="ring-top">{top.map(p => renderOpponentCard(p))}</div>
             <div className="ring-middle">
               <div className="ring-side left">{left.map(p => renderOpponentCard(p))}</div>
-              <CenterStage game={game} showFullLog={showFullLog} onToggleLog={() => setShowFullLog(v => !v)} logRef={logRef} />
+              <CenterStage game={game} />
               <div className="ring-side right">{right.map(p => renderOpponentCard(p))}</div>
             </div>
           </div>
 
           {/* 自己的主将台 */}
           {myPlayer ? (
-            <div className={`self-dais ${game.currentTurn === mySeat && myPlayer.alive ? "is-my-turn" : ""}`}>
+            <div className={`self-dais ${game.actionSeat === mySeat && myPlayer.alive ? "is-my-turn" : ""}`}>
               <div className="self-dais-main">
                 <div className="self-portraits">
                   <GeneralSlotCard
@@ -512,7 +510,7 @@ export function GameScreen(props: {
                     </>
                   ) : (
                     <div className="turn-tip-line">
-                      {!myPlayer.alive ? "你已阵亡，静观队友逐鹿。" : game.pending ? (game.pending.playerId === mySeat ? "请处理响应窗口" : "正在等待其他玩家响应…") : `正在观看 ${game.players[game.currentTurn]?.name || ""} 的行动…`}
+                      {!myPlayer.alive ? "你已阵亡，静观队友逐鹿。" : actionText(game)}
                     </div>
                   )}
                 </div>
@@ -573,6 +571,16 @@ export function GameScreen(props: {
         </div>
       )}
 
+      {showFullLog && !(game.pending && game.pending.playerId === mySeat) && (
+        <div className="modal-backdrop" onClick={() => setShowFullLog(false)}>
+          <div className="modal" role="dialog" aria-label="战局纪要" onClick={e => e.stopPropagation()}>
+            <div className="modal-title">战局纪要<button className="btn btn-sm" onClick={() => setShowFullLog(false)}>关闭</button></div>
+            <div className="log-box" ref={logRef}>
+              {game.logs.map(l => <div key={l.seq} className={`log-entry log-${l.kind || "play"}`}>{l.text}</div>)}
+            </div>
+          </div>
+        </div>
+      )}
       {/* 弹窗 */}
       {game.pending && game.pending.playerId === mySeat ? (
         <PendingModal
@@ -614,56 +622,11 @@ export function GameScreen(props: {
 }
 
 // 中央战局舞台
-function CenterStage(props: {
-  game: GameView;
-  showFullLog: boolean;
-  onToggleLog: () => void;
-  logRef: React.RefObject<HTMLDivElement | null>;
-}) {
-  const { game } = props;
-  const play = game.lastCardPlay;
-  const curName = game.players[game.currentTurn]?.name || "";
-  // 最新一条战局事件作为「原子操作播报」：服务端按节拍推进，每一步操作都会在此停留展示
-  const latestLog = game.logs.length > 0 ? game.logs[game.logs.length - 1] : undefined;
-
+function CenterStage({ game }: { game: GameView }) {
+  const latestLog = game.logs.at(-1);
   return (
     <div className="center-stage">
-      <div className="stage-turn-plaque">
-        <span className="stage-plaque-turn">{game.phase === "over" ? "对局落幕" : `第 ${game.turnNumber} 回合`}</span>
-        <span className="stage-plaque-sep">·</span>
-        <span className="stage-plaque-player">{curName}</span>
-        <span className="stage-plaque-phase">{game.phaseLabel}</span>
-      </div>
-
-      <div className="stage-show-zone">
-        {play ? (
-          <div key={play.seq} className="stage-card-anim">
-            <div className="stage-big-card">
-              <HandCardView card={{
-                uid: "stage_show",
-                name: play.cardName,
-                suit: play.suit,
-                rank: play.rank,
-                ...(play.nature ? { nature: play.nature } : {}),
-                ...(play.guo ? { guo: true } : {}),
-              } as Card} />
-            </div>
-            <div className="stage-card-caption">
-              <b>{game.players[play.sourceSeat]?.name || ""}</b>
-              {play.targetSeats.length > 0 ? (
-                <span className="muted"> → {play.targetSeats.map(s => game.players[s]?.name || "").join("、")}</span>
-              ) : null}
-            </div>
-            <div className="stage-card-title">【{play.label}】</div>
-          </div>
-        ) : (
-          <div className="stage-idle">
-            <img src={cardBackUrl()} alt="牌堆" className="stage-back-img" />
-            <div className="stage-idle-text">烽火将起 · 静候出招</div>
-          </div>
-        )}
-      </div>
-
+      <TableFocus game={game} />
       {latestLog ? (
         <div key={latestLog.seq} className={`stage-broadcast bc-${latestLog.kind || "play"}`}>
           <span className="bc-tag">{broadcastTag(latestLog.kind)}</span>
@@ -671,19 +634,6 @@ function CenterStage(props: {
         </div>
       ) : null}
 
-      <div className="stage-log-box">
-        <div className="row space-between mb8">
-          <span className="muted" style={{ fontSize: 11 }}>战局纪要</span>
-          <button className="btn btn-ghost btn-sm" style={{ padding: "0 4px", fontSize: 11 }} onClick={props.onToggleLog}>
-            {props.showFullLog ? "收起" : "展开全部"}
-          </button>
-        </div>
-        <div className="log-box" ref={props.logRef} style={{ maxHeight: props.showFullLog ? 260 : 76, minHeight: 64 }}>
-          {game.logs.slice(props.showFullLog ? -120 : -25).map(l => (
-            <div key={l.seq} className={`log-entry log-${l.kind || "play"}`}>{l.text}</div>
-          ))}
-        </div>
-      </div>
     </div>
   );
 }

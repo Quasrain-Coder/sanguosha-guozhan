@@ -204,6 +204,20 @@ export interface PlayableCardOption {
   pairTargets?: { firstSeats: number[]; secondByFirst: Record<number, number[]> }; // 借刀两段目标
 }
 
+// 仅包含桌面可见的牌面信息，不传实体牌 ID 或响应选项。
+export interface TableCard {
+  cardName: CardName;
+  label: string;
+  suit: Suit;
+  rank: number;
+  nature?: Nature;
+  guo?: boolean;
+  sourceSeat: number;
+  targetSeats: number[];
+  seq: number;
+  virtual?: boolean;
+}
+
 export interface GameView {
   phase: "choose" | "playing" | "over";
   turnNumber: number;
@@ -230,17 +244,10 @@ export interface GameView {
     queues: number[][];
     sieges: { victim: number; attackers: number[] }[];
   };
-  lastCardPlay?: {
-    cardName: CardName;
-    label: string;
-    suit: Suit;
-    rank: number;
-    nature?: Nature;
-    guo?: boolean;
-    sourceSeat: number;
-    targetSeats: number[];
-    seq: number;
-  } | null;
+  /** 当前需要输入的座位，自动结算期间为 null。 */
+  actionSeat: number | null;
+  lastCardPlay?: TableCard | null;
+  responseCard?: TableCard | null;
   selfControls?: {
     canEndPlay: boolean;
     canShow: boolean[];

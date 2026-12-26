@@ -278,6 +278,8 @@ export function stepEngine(state: EngineState): StepResult {
 
   const logSeqBefore = state.nextLogSeq;
   const step = state.queue.shift()!;
+  // 响应牌只在打出的节拍展示，下一步继续展示原牌。
+  state.responseCard = null;
   runStep(state, step);
   checkVictory(state);
   bump(state);
@@ -365,6 +367,11 @@ function runStep(state: EngineState, step: QueueStep): void {
       return;
     }
     case "virtual_sha": {
+      state.lastCardPlay = {
+        cardName: "sha", label: cardLabel({ uid: "", name: "sha", suit: "heart", rank: 1, nature: step.nature }), virtual: true, nature: step.nature,
+        suit: "heart", rank: 1, sourceSeat: step.sourceSeat, targetSeats: [step.targetSeat],
+        seq: ++state.nextPeekSeq,
+      };
       const ctx = buildShaSafeContext(state, step.sourceSeat, step.targetSeat, step.nature, step.damageBonus ?? 0);
       pushNext(state, { type: "sha_effect", ctx });
       return;

@@ -16,6 +16,8 @@ import { shuffle } from "./prng";
 import { runV2StartTurn, runV2PhaseStep, runV2AfterTurn } from "./v2/phaseV2";
 
 export function runStartTurn(state: EngineState, seat: number): void {
+  state.lastCardPlay = null;
+  state.responseCard = null;
   if (state.ruleset === "v2") { runV2StartTurn(state, seat); return; }
   const p = state.players[seat];
   if (!p || !p.alive || state.phase === "over") return;
