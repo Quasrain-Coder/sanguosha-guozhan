@@ -47,32 +47,46 @@ export function playerLabel(p: PlayerState): string {
 }
 
 export function isShownGeneralSkill(state: EngineState, p: PlayerState, skillId: string): boolean {
-  if (p.lostSkills.includes(skillId)) return false;
-  let owned = false;
-  if (p.shownMain && p.mainId) {
-    const g = GENERALS[p.mainId];
-    if (g.skills.includes(skillId)) {
-      const kind = skillKindOf(skillId);
-      if (kind !== "lock" && p.flags.disableMainNonLock) {
-        // 被铁骑封非锁定技
-      } else {
-        owned = true;
-      }
-    }
-  }
-  if (!owned && p.shownVice && p.viceId) {
-    const g = GENERALS[p.viceId];
-    if (g.skills.includes(skillId)) {
-      const kind = skillKindOf(skillId);
-      if (kind !== "lock" && p.flags.disableViceNonLock) {
-        // disabled
-      } else {
-        owned = true;
-      }
-    }
-  }
-  return owned;
+  return skillActiveOnPlayer(p, skillId);
 }
+
+// 纯玩家级技能生效判断（不依赖全局 state，供 effectiveSuit 等底层工具安全调用）
+// 统一处理：主将技/副将技位置限制、移除武将牌槽位、暗置不生效、临时/永久获得技能、非锁定技失效
+export function skillActiveOnPlayer(p: PlayerState, skillId: string): boolean {
+  if (p.lostSkills.includes(skillId)) return false;
+  const kind = skillKindOf(skillId);
+  const isLock = kind === "lock";
+  const nonLockAllDisabled = !!p.flags.disableAllNonLockUntilTurnEnd;
+  const banNonLockSlot = (slotKind: "main" | "vice"): boolean => {
+    if (isLock) return false;
+    if (nonLockAllDisabled) return true;
+    return slotKind === "main" ? !!p.flags.disableMainNonLock : !!p.flags.disableViceNonLock;
+  };
+
+  // 主将牌位置
+  if (p.shownMain && !p.removedMain && p.mainId && !banNonLockSlot("main")) {
+    if (GENERALS[p.mainId]?.skills.includes(skillId) && !VICE_ONLY_SKILLS.has(skillId)) {
+      return true;
+    }
+  }
+  // 副将牌位置
+  if (p.shownVice && !p.removedVice && p.viceId && !banNonLockSlot("vice")) {
+    if (GENERALS[p.viceId]?.skills.includes(skillId) && !MAIN_ONLY_SKILLS.has(skillId)) {
+      return true;
+    }
+  }
+  // 临时获得技能（眩惑/魂殇/决堰集智等，本回合有效）
+  if (p.tempSkills.includes(skillId) && (isLock || !nonLockAllDisabled)) {
+    return true;
+  }
+  // 整局获得技能（勇决/崩坏/凶算恢复等）
+  if (p.grantedSkills.includes(skillId) && (isLock || !nonLockAllDisabled)) {
+    return true;
+  }
+  return false;
+}
+
+import { MAIN_ONLY_SKILLS, VICE_ONLY_SKILLS } from "./v2/meta";
 
 // Imported lazily via data/generals SKILL_DEFS to avoid cycle
 import { SKILL_DEFS } from "./data/generals";
@@ -81,12 +95,7 @@ function skillKindOf(skillId: string): string {
 }
 
 export function hasLockSkill(state: EngineState, p: PlayerState, skillId: string): boolean {
-  if (p.lostSkills.includes(skillId)) return false;
-  const def = SKILL_DEFS[skillId];
-  if (def && def.kind !== "lock") return false;
-  if (p.shownMain && p.mainId && GENERALS[p.mainId].skills.includes(skillId)) return true;
-  if (p.shownVice && p.viceId && GENERALS[p.viceId].skills.includes(skillId)) return true;
-  return false;
+  return skillKindOf(skillId) === "lock" && skillActiveOnPlayer(p, skillId);
 }
 
 export function playerSex(p: PlayerState): "male" | "female" {
@@ -96,19 +105,10 @@ export function playerSex(p: PlayerState): "male" | "female" {
 }
 
 export function effectiveSuit(card: Card, owner?: PlayerState): Suit {
-  if (owner && hasLockSkillDummy(owner, "hongyan") && card.suit === "spade") {
+  if (owner && skillKindOf("hongyan") === "lock" && skillActiveOnPlayer(owner, "hongyan") && card.suit === "spade") {
     return "heart";
   }
   return card.suit;
-}
-
-function hasLockSkillDummy(p: PlayerState, skillId: string): boolean {
-  if (p.lostSkills.includes(skillId)) return false;
-  const def = SKILL_DEFS[skillId];
-  if (def && def.kind !== "lock") return false;
-  if (p.shownMain && p.mainId && GENERALS[p.mainId].skills.includes(skillId)) return true;
-  if (p.shownVice && p.viceId && GENERALS[p.viceId].skills.includes(skillId)) return true;
-  return false;
 }
 
 export function cardSuitFor(state: EngineState, card: Card, zoneOwner?: PlayerState): Suit {
@@ -150,17 +150,79 @@ export function seatSteps(state: EngineState, fromSeat: number, toSeat: number):
   return Math.min(diff, ring.length - diff);
 }
 
+// 队列成员：座次连续（按存活角色顺序相邻）的至少两名公开势力相同角色
+export function getQueueMembers(state: EngineState, p: PlayerState): number[] {
+  const f = publicFactionOf(state, p);
+  if (!p || !p.alive || f === "unknown") return [];
+  const group = new Set<number>([p.seat]);
+  // 向后（逆时针下家）扩展
+  let cur = nextAliveSeat(state, p.seat);
+  while (cur !== p.seat) {
+    const q = state.players[cur];
+    if (!q || publicFactionOf(state, q) !== f) break;
+    group.add(cur);
+    cur = nextAliveSeat(state, cur);
+  }
+  // 向前（顺时针上家）扩展：按 aliveSeatsFrom 的反向
+  const ring = aliveSeatsFrom(state, p.seat); // 从 p 开始的正序
+  const rev = ring.slice().reverse(); // 反向从 p 往前
+  for (const s of rev) {
+    if (s === p.seat) continue;
+    const q = state.players[s];
+    if (!q || publicFactionOf(state, q) !== f) break;
+    group.add(s);
+  }
+  return group.size >= 2 ? [...group] : [];
+}
+
+// 是否处于被围攻状态（上家和下家为同公开势力且与该角色公开势力不同）
+export function isBesieged(state: EngineState, victim: PlayerState): boolean {
+  if (!victim || !victim.alive) return false;
+  const vf = publicFactionOf(state, victim);
+  if (vf === "unknown") return false;
+  const ring = aliveSeatsFrom(state, victim.seat); // victim 在首位，ring[1] 是下家
+  if (ring.length < 3) return false;
+  const nextSeat = ring[1];
+  const prevSeat = ring[ring.length - 1];
+  if (nextSeat === prevSeat || prevSeat === victim.seat) return false;
+  const nf = publicFactionOf(state, state.players[nextSeat]);
+  const pf = publicFactionOf(state, state.players[prevSeat]);
+  return nf !== "unknown" && nf === pf && nf !== vf;
+}
+
 export function distanceBetween(state: EngineState, fromSeat: number, toSeat: number): number {
   if (fromSeat === toSeat) return 0;
   const src = state.players[fromSeat];
   const dst = state.players[toSeat];
   if (!src || !dst) return 99;
+  // 奋迅：本回合至目标距离视为 1
+  if (src.fenxunSeat === toSeat) return 1;
   let d = seatSteps(state, fromSeat, toSeat);
   if (dst.equip.horsePlus) d += 1;
   if (src.equip.horseMinus) d -= 1;
   if (isShownGeneralSkill(state, src, "mashu")) d -= 1;
   if (src.equip.weapon?.name === "wuliu") d -= 1;
+  // 邓艾屯田：距离 - 田数
+  if (isShownGeneralSkill(state, src, "tuntian")) d -= src.tianCards.length;
+  // 飞影（坐骑效果/鹤翼阵法光环）：其他角色计算与拥有飞影者的距离 +1
+  if (dst.equip.horsePlus || dst.equip.horseMinus) {
+    // 飞影名将在飞影光环里处理，普通坐骑已在上方 horsePlus 计算，这里仅检查光环
+  }
+  if (hasFeiyingAura(state, dst)) d += 1;
   return Math.max(1, d);
+}
+
+// 鹤翼阵法光环：若场上有明置鹤翼的角色与 dst 处于同一队列，则 dst 视为拥有飞影
+export function hasFeiyingAura(state: EngineState, dst: PlayerState): boolean {
+  if (!dst || !dst.alive || state.ruleset !== "v2") return false;
+  for (const c of state.players) {
+    if (!c.alive) continue;
+    if (isShownGeneralSkill(state, c, "heyi")) {
+      const members = getQueueMembers(state, c);
+      if (members.includes(dst.seat)) return true;
+    }
+  }
+  return false;
 }
 
 export function attackRangeOf(state: EngineState, seat: number): number {
@@ -175,24 +237,39 @@ export function shaQuotaOf(state: EngineState, seat: number): number {
   if (!p) return 1;
   if (p.equip.weapon?.name === "zhuge") return 99;
   if (isShownGeneralSkill(state, p, "paoxiao")) return 99;
-  return 1 + (p.flags.kurouShaBonus ? 1 : 0);
+  return 1 + (p.flags.kurouShaBonus ? 1 : 0) + (p.flags.tianyiBuff ? 1 : 0) + (p.jueyanZone === "hand" ? 3 : 0);
 }
 
 export function handLimitOf(state: EngineState, seat: number): number {
   const p = state.players[seat];
   if (!p) return 0;
-  let limit = Math.max(0, p.hp);
+  // 周泰不屈：只要武将牌上有“创”，手牌上限与“创”的数量相等
+  let limit = p.chuang.length > 0 && isShownGeneralSkill(state, p, "buqu") ? p.chuang.length : Math.max(0, p.hp);
   if (isShownGeneralSkill(state, p, "keji")) {
     const usedBothColors = p.colorsPlayedInPlay.includes("red") && p.colorsPlayedInPlay.includes("black");
     if (!usedBothColors) limit += 4;
   }
   if (p.flags.yinyangDiscardBonus) limit += 2;
+  if (p.jueyanZone === "equip") limit += 3;
+  limit += p.handLimitDelta || 0;
+  // 卞夫人约俭：同公开势力角色未指定过异势力目标时手牌上限 + 已损失体力
+  if (state.ruleset === "v2" && !p.targetedDiffFactionInPlay) {
+    const pf = publicFactionOf(state, p);
+    if (pf !== "unknown") {
+      for (const q of state.players) {
+        if (q.alive && isShownGeneralSkill(state, q, "yuejian") && publicFactionOf(state, q) === pf) {
+          limit += Math.max(0, p.maxHp - p.hp);
+          break;
+        }
+      }
+    }
+  }
   // 红颜②：装备区内有红桃牌（含视为红桃的黑桃）则手牌上限+1
-  if (hasLockSkillDummy(p, "hongyan")) {
+  if (skillActiveOnPlayer(p, "hongyan")) {
     const equips = Object.values(p.equip).filter(Boolean) as Card[];
     if (equips.some(c => effectiveSuit(c, p) === "heart")) limit += 1;
   }
-  return limit;
+  return Math.max(0, limit);
 }
 
 export function drawCards(state: EngineState, p: PlayerState, count: number): Card[] {
@@ -211,6 +288,7 @@ export function drawCards(state: EngineState, p: PlayerState, count: number): Ca
     need--;
   }
   p.hand.push(...drawn);
+  p.drewFromDeckThisTurn = (p.drewFromDeckThisTurn || 0) + drawn.length;
   bump(state);
   return drawn;
 }
@@ -226,7 +304,7 @@ export function addToDiscard(state: EngineState, cards: Card[]): void {
   bump(state);
 }
 
-export function findCardInPlayer(p: PlayerState, uid: string): { card: Card; zone: "hand" | EquipSlot | "judge" } | null {
+export function findCardInPlayer(p: PlayerState, uid: string): { card: Card; zone: "hand" | EquipSlot | "judge" | "tian" } | null {
   const hIdx = p.hand.findIndex(c => c.uid === uid);
   if (hIdx >= 0) return { card: p.hand[hIdx], zone: "hand" };
   for (const key of Object.keys(p.equip) as EquipSlot[]) {
@@ -235,6 +313,8 @@ export function findCardInPlayer(p: PlayerState, uid: string): { card: Card; zon
   }
   const jIdx = p.judge.findIndex(c => c.uid === uid);
   if (jIdx >= 0) return { card: p.judge[jIdx], zone: "judge" };
+  const tIdx = p.tianCards.findIndex(c => c.uid === uid);
+  if (tIdx >= 0) return { card: p.tianCards[tIdx], zone: "tian" };
   return null;
 }
 
@@ -265,22 +345,35 @@ export function takeCardsFromPlayer(
   opts?: { allowJudge?: boolean; silentEquip?: boolean }
 ): Card[] {
   const removed: Card[] = [];
+  let lostHand = 0;
+  let lostEquip = false;
   for (const uid of uids) {
     const found = findCardInPlayer(p, uid);
     if (!found) continue;
     if (found.zone === "hand") {
       const idx = p.hand.findIndex(c => c.uid === uid);
-      if (idx >= 0) removed.push(...p.hand.splice(idx, 1));
+      if (idx >= 0) { const sp = p.hand.splice(idx, 1); lostHand += sp.length; removed.push(...sp); }
+    } else if (found.zone === "tian") {
+      const idx = p.tianCards.findIndex(c => c.uid === uid);
+      if (idx >= 0) removed.push(...p.tianCards.splice(idx, 1));
     } else if (found.zone === "judge") {
       if (!opts?.allowJudge) continue;
       const idx = p.judge.findIndex(c => c.uid === uid);
       if (idx >= 0) removed.push(...p.judge.splice(idx, 1));
     } else {
       const c = removeEquipCard(state, p, found.zone, { silent: opts?.silentEquip });
-      if (c) removed.push(c);
+      if (c) { lostEquip = true; removed.push(c); }
     }
   }
+  // 修正上面 hand splice 的索引推入（使用 splice 返回值保持准确）
   bump(state);
+  // 队列钩子延迟检查：回合外失去牌（屯田/死谏/守成/旋略），不立即弹窗绝不打断当前 pending
+  if (state.ruleset === "v2" && removed.length > 0) {
+    if (state.turnStep === "play" && state.currentTurn !== p.seat) {
+      p.lostInCurrentPlayPhase = (p.lostInCurrentPlayPhase || 0) + removed.length;
+    }
+    state.queue.unshift({ type: "skill_followup", action: "v2_lost_cards_check", ctx: { seat: p.seat, count: removed.length, lostHand, lostEquip } });
+  }
   return removed;
 }
 
@@ -331,6 +424,18 @@ export function resetTurnStats(p: PlayerState): void {
   p.rendeGivenTo = [];
   p.rendeGivenTotal = 0;
   p.rendeBonusUsed = false;
+  // V2 回合级字段重置（注意：跨回合技能标记如手牌上限临时变动仅持续本回合；翻面与创/田/魂不清除）
+  p.tempSkills = [];
+  p.handLimitDelta = 0;
+  p.damageDealtThisTurn = 0;
+  p.lostInCurrentPlayPhase = 0;
+  p.targetedDiffFactionInPlay = false;
+  p.fenxunSeat = null;
+  p.shuangxiongColor = null;
+  p.jueyanZone = null;
+  p.yiguiUsedTypes = [];
+  p.hengjiangSeat = null;
+  p.cardsUsedCount = 0;
 }
 
 export function addPeekNote(

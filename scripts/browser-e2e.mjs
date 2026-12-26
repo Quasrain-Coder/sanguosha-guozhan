@@ -199,7 +199,14 @@ try {
 
   // 等正式进入对局牌桌（出现手牌区或战局纪要）
   await waitEval(`document.querySelectorAll(".sgs-card").length > 0 && !!document.querySelector(".arena-table")`, 20000, "Game board entered");
-  await sleep(1500);
+  await sleep(1200);
+  // 若轮到自己回合且存在明置按钮，主动明置主将展示高清立绘立牌效果
+  await evalJs(`(() => {
+    const btns = [...document.querySelectorAll(".gp-reveal-btn")];
+    if (btns.length > 0) { btns[0].click(); return true; }
+    return false;
+  })()`);
+  await sleep(1200);
   await screenshot("board.png");
 
   const boardSummary = await evalJs(`(() => {

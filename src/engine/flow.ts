@@ -1,7 +1,7 @@
 import type { Card, CardName, Nature } from "../shared/types";
 import { CARD_INFO, cardFullLabel, cardLabel } from "./data/cards";
 import { GENERALS } from "./data/generals";
-import { addToDiscard, bump, drawCards, handLimitOf, log, playerLabel } from "./helpers";
+import { addToDiscard, bump, drawCards, handLimitOf, isShownGeneralSkill, log, playerLabel } from "./helpers";
 import type { DamageEvent, EngineState, PendingPrompt, PlayerState, QueueStep } from "./types";
 
 // 统一把后续步骤插入队列最前（按传入顺序依次执行）
@@ -32,11 +32,18 @@ export function makeDamageStep(ev: Partial<DamageEvent> & { targetSeat: number; 
 
 export function healPlayer(state: EngineState, p: PlayerState, amount: number, reason: string): number {
   if (!p.alive || amount <= 0 || p.hp >= p.maxHp) return 0;
+  if (p.flags.noHealUntilTurnEnd) {
+    log(state, `${playerLabel(p)}受到【军令五】限制，本回合不能回复体力！`, "skill");
+    return 0;
+  }
   const before = p.hp;
   p.hp = Math.min(p.maxHp, p.hp + amount);
   const healed = p.hp - before;
   if (healed > 0) {
     log(state, `${playerLabel(p)}${reason}回复了${healed}点体力（当前${p.hp}/${p.maxHp}）`, "skill");
+    if (state.ruleset === "v2" && isShownGeneralSkill(state, p, "shushen")) {
+      pushNext(state, { type: "skill_followup", action: "shushen_offer", ctx: { shushenSeat: p.seat } });
+    }
   }
   bump(state);
   return healed;

@@ -232,6 +232,41 @@ export function runJudgeApply(
       }
       return;
     }
+    case "tuntian": {
+      // 邓艾屯田：判定结果非红桃则将判定牌置于武将牌上称为“田”，红桃则正常入弃牌
+      finishJudgeCardSkipDefault(state, judgeCard, seat, suit !== "heart", owner);
+      if (suit !== "heart" && owner) {
+        owner.tianCards.push(judgeCard);
+        log(state, `【屯田】判定为【${cardFullLabel(judgeCard)}】非红桃，置于武将牌上成为“田”（当前共 ${owner.tianCards.length} 块田）`, "skill");
+        bump(state);
+      } else {
+        addToDiscard(state, [judgeCard]);
+        log(state, `【屯田】判定为红桃【${cardFullLabel(judgeCard)}】，未能屯田`, "skill");
+      }
+      return;
+    }
+    case "keshou_judge": {
+      finishJudgeCard(state, judgeCard, seat, true);
+      if ((suit === "heart" || suit === "diamond") && owner && owner.alive) {
+        drawCards(state, owner, 1);
+        log(state, `【恪守】判定为红色，${playerLabel(owner)}摸了1张牌`, "skill");
+      } else {
+        log(state, `【恪守】判定非红色，未触发摸牌`, "skill");
+      }
+      return;
+    }
+    case "shuangxiong": {
+      if (owner && owner.alive) {
+        const col = suit === "heart" || suit === "diamond" ? "red" : "black";
+        owner.shuangxiongColor = col;
+        owner.hand.push(judgeCard);
+        log(state, `【双雄】判定为【${cardFullLabel(judgeCard)}】（${col === "red" ? "红色" : "黑色"}），${playerLabel(owner)}获得判定牌且本回合可将${col === "red" ? "黑色" : "红色"}手牌当【决斗】使用！`, "skill");
+        bump(state);
+      } else {
+        addToDiscard(state, [judgeCard]);
+      }
+      return;
+    }
     case "beige": {
       finishJudgeCard(state, judgeCard, seat, false);
       const victim = extra?.victimSeat !== undefined ? state.players[extra.victimSeat] : owner;
@@ -287,9 +322,19 @@ export function removeDelayCardFromJudge(state: EngineState, seat: number, delay
   return card;
 }
 
+function finishJudgeCardSkipDefault(_state: EngineState, _card: Card, _seat: number, _nonHeart: boolean, _owner: PlayerState | undefined): void {
+  // 屯田非红桃判定牌特殊保留，不走默认弃牌
+}
+
 export function finishJudgeCard(state: EngineState, judgeCard: Card, ownerSeat: number, allowTiandu: boolean): void {
   if (judgeCard.uid === "none") return;
   const owner = state.players[ownerSeat];
+  if (state.ruleset === "v2" && owner && owner.alive && state.currentTurn === ownerSeat && isShownGeneralSkill(state, owner, "shuangxiong")) {
+    owner.hand.push(judgeCard);
+    log(state, `【双雄】回合内判定牌生效，${playerLabel(owner)}获得判定牌【${cardFullLabel(judgeCard)}】`, "skill");
+    bump(state);
+    return;
+  }
   if (allowTiandu && owner && owner.alive && isShownGeneralSkill(state, owner, "tiandu")) {
     owner.hand.push(judgeCard);
     log(state, `${playerLabel(owner)}发动【天妒】，获得了判定牌【${cardFullLabel(judgeCard)}】`, "skill");

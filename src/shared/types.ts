@@ -10,7 +10,8 @@ export type CardName =
   | "zhuge" | "cixiong" | "qinggang" | "hanbing" | "zhangba" | "guanshi" | "qilin" | "zhuque" | "wuliu" | "sanjian"
   | "bagua" | "renwang" | "tengjia" | "baiyin"
   | "jueying" | "dilu" | "zhuahuang"
-  | "dawan" | "chitu" | "zixin";
+  | "dawan" | "chitu" | "zixin"
+  | "xietianzi";
 
 export type CardCategory = "basic" | "trick" | "delay" | "equip";
 export type EquipSlot = "weapon" | "armor" | "horsePlus" | "horseMinus" | "treasure";
@@ -157,6 +158,18 @@ export interface PlayerView {
   judge: Card[];
   chained: boolean;
   turnedOver: boolean;
+  removedMain: boolean;
+  removedVice: boolean;
+  viceChanged: boolean;
+  tianCount: number;
+  qianhuanCount: number;
+  chuangRanks: number[];
+  soulsInfo: { id: string; name: string; faction: Faction }[];
+  ownZiCards?: Card[]; // 仅本人可见的扣置在武将牌上的牌（田/千幻合并）
+  ownTianCards?: Card[]; // 仅本人可见的“田”牌明细
+  ownQianhuanCards?: Card[]; // 仅本人可见的“千幻”牌明细
+  grantedSkills: string[];
+  tempSkills: string[];
   marks: Marks;
   lastAction?: string;
 }
@@ -209,6 +222,12 @@ export interface GameView {
   pending: PendingView | null;
   winner: { faction: PublicFaction; seats: number[] } | null;
   logs: LogEntry[];
+  ruleset?: "classic" | "v2";
+  aozhan?: boolean;
+  v2Relations?: {
+    queues: number[][];
+    sieges: { victim: number; attackers: number[] }[];
+  };
   lastCardPlay?: {
     cardName: CardName;
     label: string;
@@ -245,6 +264,7 @@ export interface RoomView {
   hostSeat: number | null;
   mySeat: number | null;
   playerCount: number;
+  ruleset?: "classic" | "v2";
   turnSeconds: number;
   actionSeconds: number;
   seats: RoomSeatView[];
@@ -254,14 +274,14 @@ export interface RoomView {
 
 export type ClientMessage =
   | { type: "auth"; accessCode: string; nickname: string; token?: string }
-  | { type: "create_room"; playerCount?: number; turnSeconds?: number; actionSeconds?: number }
+  | { type: "create_room"; playerCount?: number; turnSeconds?: number; actionSeconds?: number; ruleset?: "classic" | "v2" }
   | { type: "join_room"; roomId: string }
   | { type: "leave_room" }
   | { type: "sit"; seat: number }
   | { type: "stand" }
   | { type: "add_bot"; seat?: number }
   | { type: "remove_seat"; seat: number }
-  | { type: "set_room_config"; playerCount?: number; turnSeconds?: number; actionSeconds?: number }
+  | { type: "set_room_config"; playerCount?: number; turnSeconds?: number; actionSeconds?: number; ruleset?: "classic" | "v2" }
   | { type: "ready"; ready: boolean }
   | { type: "start_game" }
   | { type: "rematch" }

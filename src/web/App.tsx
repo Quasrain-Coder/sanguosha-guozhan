@@ -139,7 +139,7 @@ export default function App() {
       ) : !room ? (
         <HomeScreen
           initialRoomCode={initialRoomParam.current}
-          onCreate={(playerCount, turnSeconds) => sendMsg({ type: "create_room", playerCount, turnSeconds })}
+          onCreate={(playerCount, turnSeconds, ruleset) => sendMsg({ type: "create_room", playerCount, turnSeconds, ruleset })}
           onJoin={roomId => {
             autoJoinTriedRef.current = true;
             sendMsg({ type: "join_room", roomId });

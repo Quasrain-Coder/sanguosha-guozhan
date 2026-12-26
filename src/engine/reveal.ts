@@ -1,19 +1,28 @@
 import type { Faction } from "../shared/types";
 import { GENERALS, isPerfectPair } from "./data/generals";
-import { bump, checkVictory, factionText, log, playerLabel, publicFactionOf } from "./helpers";
+import { bump, checkVictory, factionText, isShownGeneralSkill, log, playerLabel, publicFactionOf } from "./helpers";
 import { pushNext } from "./flow";
 import type { EngineState } from "./types";
 
 export function revealGeneral(state: EngineState, seat: number, slot: 0 | 1): boolean {
   const p = state.players[seat];
   if (!p || !p.alive) return false;
+  // 邹氏【祸水】：邹氏的回合内其他角色不能明置武将牌
+  if (state.ruleset === "v2") {
+    for (const q of state.players) {
+      if (q.alive && q.seat !== seat && state.currentTurn === q.seat && isShownGeneralSkill(state, q, "huoshui")) {
+        log(state, `${playerLabel(q)}的【祸水】生效：其回合内其他角色不能明置武将牌！`, "skill");
+        return false;
+      }
+    }
+  }
   if (slot === 0) {
-    if (p.shownMain || !p.mainId) return false;
+    if (p.shownMain || !p.mainId || p.removedMain) return false;
     p.shownMain = true;
     const g = GENERALS[p.mainId];
     log(state, `${playerLabel(p)}明置了主将【${g.name}】（${factionText(g.faction)}势力）`, "reveal");
   } else {
-    if (p.shownVice || !p.viceId) return false;
+    if (p.shownVice || !p.viceId || p.removedVice) return false;
     p.shownVice = true;
     const g = GENERALS[p.viceId];
     log(state, `${playerLabel(p)}明置了副将【${g.name}】（${factionText(g.faction)}势力）`, "reveal");
@@ -50,6 +59,11 @@ export function revealGeneral(state: EngineState, seat: number, slot: 0 | 1): bo
   if (p.flags.pendingFirstDraw2) {
     delete p.flags.pendingFirstDraw2;
     pushNext(state, { type: "skill_followup", action: "draw_cards_for", ctx: { seat, count: 2, reason: "首亮奖励" } });
+  }
+
+  // V2 明置后技能钩子（闺秀、役鬼首次魂等）入队尾，避免打断当前正在结算的响应队列
+  if (state.ruleset === "v2") {
+    state.queue.push({ type: "skill_followup", action: "v2_on_general_revealed", ctx: { seat, slot } });
   }
 
   bump(state);

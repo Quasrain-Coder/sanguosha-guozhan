@@ -52,11 +52,21 @@ export function GeneralSlotCard(props: {
   general: BriefGeneral | null;
   hidden: boolean;
   isSelf: boolean;
+  removed?: boolean;
   onClick?: () => void;
   onReveal?: () => void;
   knownHint?: string;
 }) {
-  const { slotLabel, general, hidden, isSelf, onClick, onReveal, knownHint } = props;
+  const { slotLabel, general, hidden, isSelf, removed, onClick, onReveal, knownHint } = props;
+
+  if (removed) {
+    return (
+      <div className="gen-portrait-card is-removed-slot" title={`${slotLabel}已移除（技能失效）`}>
+        <div className="removed-slot-text">已移除</div>
+        <div className="gp-nameplate" style={{ position: "static", background: "transparent", marginTop: 4 }}>{slotLabel}</div>
+      </div>
+    );
+  }
 
   // 完全未知（对手暗将）
   if (!general || (hidden && !isSelf)) {
@@ -84,7 +94,7 @@ export function GeneralSlotCard(props: {
       <div className={`gp-faction-tag faction-${general.faction}`}>{factionNameLabel(general.faction)}</div>
       <div className="gp-bottom-plate">
         <div className="gp-name-row">
-          <span className="gp-name">{general.name}</span>
+          <span className={`gp-name ${general.name.length >= 4 ? "long-name" : ""}`}>{general.name}</span>
           <span className="gp-hp">{general.hp}血</span>
         </div>
         <div className="gp-skills-mini" title={skillsText}>{skillsText}</div>
@@ -125,6 +135,7 @@ export function GeneralCandidateCard(props: {
       <div className={`hero-cand-art fc-frame-${g.faction}`}>
         <img src={generalArtUrl(g.id)} alt={g.name} draggable={false} />
         <div className={`hero-cand-faction faction-${g.faction}`}>{FACTION_LABEL[g.faction]}势力</div>
+        <div className="hero-cand-pack">{packLabelOf(g.pack)}</div>
         <div className="hero-cand-hp">
           {Array.from({ length: g.hp }).map((_, i) => <span key={i}>♥</span>)}
         </div>
@@ -245,7 +256,7 @@ export function GeneralDetailModal({ id, onClose }: { id: string | null; onClose
             <div className="row space-between mb8">
               <div>
                 <h2 className="hero-detail-name">{g.name}</h2>
-                <div className="muted">体力上限 {g.hp} · {g.sex === "male" ? "男性" : "女性"} · 经典国战</div>
+                <div className="muted">体力上限 {g.hp / 2} 勾玉 · {g.sex === "male" ? "男性" : "女性"} · {packLabelOf(g.pack)}</div>
               </div>
               <button className="btn btn-sm" onClick={onClose}>关闭</button>
             </div>
@@ -264,6 +275,14 @@ export function GeneralDetailModal({ id, onClose }: { id: string | null; onClose
       </div>
     </div>
   );
+}
+
+export function packLabelOf(pack: string): string {
+  if (pack === "zhen") return "阵包";
+  if (pack === "shi") return "势包";
+  if (pack === "quan") return "权包";
+  if (pack === "bian") return "变包";
+  return "标包";
 }
 
 function kindLabel(kind: string): string {

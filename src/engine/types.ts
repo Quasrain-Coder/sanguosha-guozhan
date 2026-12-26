@@ -46,13 +46,41 @@ export interface PlayerState {
   rendeGivenTotal: number;
   rendeBonusUsed: boolean;
 
+  // V2 扩展字段
+  removedMain: boolean;
+  removedVice: boolean;
+  viceChanged: boolean;
+  maxHpBonus: number;
+  tempSkills: string[];
+  grantedSkills: string[];
+  tianCards: Card[];
+  qianhuanCards: Card[];
+  chuang: Card[];
+  souls: string[];
+  handLimitDelta: number;
+  damageDealtThisTurn: number;
+  drewFromDeckThisTurn: number;
+  lostInCurrentPlayPhase: number;
+  targetedDiffFactionInPlay: boolean;
+  fenxunSeat: number | null;
+  shuangxiongColor: string | null;
+  jueyanZone: "judge" | "equip" | "hand" | null;
+  yiguiUsedTypes: string[];
+  hengjiangSeat: number | null;
+  onceFlags: string[];
+  zhengbiTargetSeat: number | null;
+  shaDealtCount: number;
+  shaDealtAtKuangfu: number;
+  cardsUsedCount: number;
+
   lastAction?: string;
 }
 
 export interface GameConfig {
   playerCount: number;
   initShowDraw: "mark" | "draw2";
-  characterPoolIds?: string[]; // 默认全部 V1 标准池
+  characterPoolIds?: string[]; // 默认按 ruleset 决定：classic 为 V1 40 将，v2 为标60+四包32 共 92 将
+  ruleset?: "classic" | "v2";
 }
 
 export type TurnStep = "prepare" | "judge" | "draw" | "play" | "discard" | "end";
@@ -76,6 +104,11 @@ export interface ShaContext {
   liegongResolved?: boolean;
   hanbingResolved?: boolean;
   flags_baguaFailed?: boolean;
+  kuangfuActive?: boolean;
+  xiangLeProcessed?: boolean;
+  yichengProcessed?: boolean;
+  cancelled?: boolean;
+  v2PreHooksDone?: boolean;
 }
 
 export interface WuxieContext {
@@ -145,7 +178,7 @@ export type QueueStep =
   | { type: "next_turn" }
   | { type: "virtual_sha"; sourceSeat: number; targetSeat: number; nature: Nature; damageBonus?: number; shensu?: boolean }
   | { type: "execute_card"; sourceSeat: number; targetSeats: number[]; cardName: CardName; cardUids: string[]; nature?: Nature; virtual: boolean; skillId?: string }
-  | { type: "trick_target"; sourceSeat: number; targetSeat: number; cardName: CardName; cardUids: string[]; nature?: Nature; virtual: boolean; originalTargetCount: number; excludedSeats: number[]; auxSeat?: number; fromLuanji?: boolean }
+  | { type: "trick_target"; sourceSeat: number; targetSeat: number; cardName: CardName; cardUids: string[]; nature?: Nature; virtual: boolean; originalTargetCount: number; excludedSeats: number[]; auxSeat?: number; fromLuanji?: boolean; _qhAsked?: boolean }
   | { type: "trick_effect"; sourceSeat: number; targetSeat: number; cardName: CardName; cardUids: string[]; nature?: Nature; virtual: boolean; originalTargetCount: number; auxSeat?: number; fromLuanji?: boolean }
   | { type: "wugu_open"; sourceSeat: number }
   | { type: "wuxie_loop"; ctx: WuxieContext }
@@ -188,7 +221,14 @@ export interface EngineState {
   turnStep: TurnStep | null;
 
   firstShownDone: boolean; // 全场首亮
-  aozhan: boolean;         // 鏖战（预留 V2/V3，字段先行）
+  ruleset: "classic" | "v2";
+  aozhan: boolean;         // 鏖战模式（V2 正式启用）
+  scheduledTurnSeat: number | null;
+  turnReturnSeat: number | null;
+  limitedRestoreMap: Record<number, string[]>;
+  turnKills: number[];
+  phaseDiscardedUids: string[];
+  phaseDiscardOwner: number | null;
   queue: QueueStep[];
   excludedTrickTargets: number[];
   pending: PendingPrompt | null;

@@ -48,6 +48,10 @@ import {
 } from "./phaseFlow";
 import { executeActiveSkill } from "./skillsActive";
 import { shuffle } from "./prng";
+import { ALL_V2_GENERAL_IDS } from "./data/generalBase";
+import { V1_CLASSIC_POOL_IDS } from "./v2/meta";
+import { recalcHpLimitForState } from "./v2/stateOps";
+import { tryReconcileKuangfu } from "./v2/combatHooksV2";
 import type { EngineState, PlayerState, QueueStep, ShaContext, WuxieContext } from "./types";
 
 export interface PlayerInitInfo {
@@ -58,11 +62,13 @@ export interface PlayerInitInfo {
 // 创建游戏：发将候选（保证每人至少一对同势力可组），进入选将阶段
 export function createGame(
   playerInfos: PlayerInitInfo[],
-  opts?: { seed?: number; characterPoolIds?: string[]; initShowDraw?: "mark" | "draw2"; playerNames?: string[] }
+  opts?: { seed?: number; characterPoolIds?: string[]; initShowDraw?: "mark" | "draw2"; playerNames?: string[]; ruleset?: "classic" | "v2" }
 ): EngineState {
+  const ruleset: "classic" | "v2" = opts?.ruleset ?? "classic";
   const n = playerInfos.length;
   const seed = opts?.seed ?? ((Date.now() ^ Math.floor(Math.random() * 0xffffffff)) >>> 0);
-  const pool = (opts?.characterPoolIds ?? Object.keys(GENERALS)).slice();
+  const defaultPool = ruleset === "v2" ? ALL_V2_GENERAL_IDS : V1_CLASSIC_POOL_IDS;
+  const pool = (opts?.characterPoolIds ?? defaultPool).slice();
   const rngHolder = { rngState: seed || 1 };
   let poolShuffled = shuffle(rngHolder, pool);
 
@@ -136,6 +142,31 @@ export function createGame(
     rendeGivenTo: [],
     rendeGivenTotal: 0,
     rendeBonusUsed: false,
+    removedMain: false,
+    removedVice: false,
+    viceChanged: false,
+    maxHpBonus: 0,
+    tempSkills: [],
+    grantedSkills: [],
+    tianCards: [],
+    qianhuanCards: [],
+    chuang: [],
+    souls: [],
+    handLimitDelta: 0,
+    damageDealtThisTurn: 0,
+    drewFromDeckThisTurn: 0,
+    lostInCurrentPlayPhase: 0,
+    targetedDiffFactionInPlay: false,
+    fenxunSeat: null,
+    shuangxiongColor: null,
+    jueyanZone: null,
+    yiguiUsedTypes: [],
+    hengjiangSeat: null,
+    onceFlags: [],
+    zhengbiTargetSeat: null,
+    shaDealtCount: 0,
+    shaDealtAtKuangfu: 0,
+    cardsUsedCount: 0,
   }));
 
   const deck = shuffle(rngHolder, makeFreshDeck());
@@ -145,6 +176,7 @@ export function createGame(
       playerCount: n,
       initShowDraw: opts?.initShowDraw ?? "mark",
       characterPoolIds: pool,
+      ruleset,
     },
     phase: "choose",
     players,
@@ -157,7 +189,14 @@ export function createGame(
     turnNumber: 0,
     turnStep: null,
     firstShownDone: false,
+    ruleset,
     aozhan: false,
+    scheduledTurnSeat: null,
+    turnReturnSeat: null,
+    limitedRestoreMap: {},
+    turnKills: [],
+    phaseDiscardedUids: [],
+    phaseDiscardOwner: null,
     queue: [],
     excludedTrickTargets: [],
     pending: null,
@@ -180,13 +219,15 @@ function makeFreshDeck(): Card[] {
 // 选将完成后初始化双将、体力、发4张手牌并决定先手
 function finalizeGeneralsAndStart(state: EngineState): void {
   for (const p of state.players) {
-    // 由外部提交时已写入 mainId / viceId
-    const h1 = p.mainId ? GENERALS[p.mainId].hp : 4;
-    const h2 = p.viceId ? GENERALS[p.viceId].hp : 4;
-    p.maxHp = Math.floor((h1 + h2) / 2);
-    p.hp = p.maxHp;
-    p.singleHp = (h1 + h2) % 2 === 1;
+    recalcHpLimitForState(state, p, true);
   }
+  // 剩余武将牌堆：池内扣除所有玩家选走的双将
+  const used = new Set<string>();
+  for (const p of state.players) {
+    if (p.mainId) used.add(p.mainId);
+    if (p.viceId) used.add(p.viceId);
+  }
+  state.generalPool = (state.config.characterPoolIds || []).filter(id => !used.has(id));
   // 随机起始先手
   const startIdx = Math.floor((state.rngState % 100000) / 100000 * state.players.length);
   state.rngState = (state.rngState + 7919) >>> 0;
@@ -202,6 +243,9 @@ function finalizeGeneralsAndStart(state: EngineState): void {
 export function advance(state: EngineState, maxSteps = 20000): void {
   let count = 0;
   for (;;) {
+    if (state.ruleset === "v2" && !state.pending && state.queue.length === 0 && state.turnStep === "play") {
+      tryReconcileKuangfu(state);
+    }
     while (state.phase !== "over" && !state.pending && state.queue.length > 0) {
       const step = state.queue.shift()!;
       runStep(state, step);
@@ -218,7 +262,12 @@ export function advance(state: EngineState, maxSteps = 20000): void {
           curPlayer.lastAction = "回合中阵亡";
           log(state, `${playerLabel(curPlayer)}在回合中阵亡，回合结束，移交给下一位存活玩家`, "system");
         }
-        pushNext(state, { type: "after_turn", seat: state.currentTurn });
+        if (curPlayer && !curPlayer.alive) {
+          // 回合角色已阵亡且队列空：直接进入下家，不反复弹 after_turn
+          pushNext(state, { type: "next_turn" });
+        } else {
+          pushNext(state, { type: "after_turn", seat: state.currentTurn });
+        }
         continue; // 继续推进下一位玩家回合
       }
     }
@@ -276,7 +325,15 @@ function runStep(state: EngineState, step: QueueStep): void {
       return;
     case "next_turn": {
       if (checkVictory(state)) return;
-      const nxt = nextAliveSeat(state, state.currentTurn);
+      // 额外回合调度：先执行 scheduledTurnSeat，其结束后跳回 turnReturnSeat 继续正常轮换
+      let nxt = nextAliveSeat(state, state.currentTurn);
+      if (state.scheduledTurnSeat !== null && state.players[state.scheduledTurnSeat]?.alive) {
+        nxt = state.scheduledTurnSeat;
+        state.scheduledTurnSeat = null;
+      } else if (state.turnReturnSeat !== null && state.players[state.turnReturnSeat]?.alive) {
+        nxt = state.turnReturnSeat;
+        state.turnReturnSeat = null;
+      }
       runStartTurn(state, nxt);
       return;
     }

@@ -26,9 +26,13 @@ import { buildShaContext, checkShaArmorAndShan, getShaResponseCombos, shaHitNow 
 import { drawTopCardOnly, finishJudgeCard, removeDelayCardFromJudge } from "./judge";
 import { runAfterDamage } from "./damageFlow";
 import { canPlayerShaOther } from "./query";
+import { runV2Followup } from "./v2/followupsV2";
+import { runV2CombatFollowup } from "./v2/combatHooksV2";
 import type { EngineState, PlayerState } from "./types";
 
 export function runSkillFollowup(state: EngineState, action: string, ctx: Record<string, any>): void {
+  if (runV2Followup(state, action, ctx)) return;
+  if (runV2CombatFollowup(state, action, ctx)) return;
   switch (action) {
     case "draw_cards_for": {
       const p = state.players[ctx.seat];

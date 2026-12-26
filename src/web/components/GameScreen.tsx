@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import type { ActiveSkillOption, Card, GameCommand, GameView, PlayableCardOption, PlayerView, RoomView } from "../../shared/types";
 import { isPerfectPair } from "../../engine/data/generals";
 import {
+  SKILL_DEFS,
   CARD_INFO,
   cardBackUrl,
   cardLabel,
@@ -24,6 +25,7 @@ interface PendingPlayFlow {
   option: PlayableCardOption;
   uids: string[];
   pairFirst?: number;
+  pickedSeats?: number[];
 }
 
 function splitOpponents(list: PlayerView[]) {
@@ -137,6 +139,23 @@ export function GameScreen(props: {
   const handleSeatClick = (seat: number) => {
     if (!flow) return;
     const opt = flow.option;
+    // 多目标模式（如短兵/天义双目标杀）：累计选择目标，点顶部“确认目标”提交
+    if (!opt.pairTargets && opt.needsTargets.max > 1) {
+      if (!opt.needsTargets.seats.includes(seat)) {
+        props.onToast("请点击可选的座位（金色光圈）");
+        return;
+      }
+      const cur = flow.pickedSeats || [];
+      let next: number[];
+      if (cur.includes(seat)) next = cur.filter(s => s !== seat);
+      else if (cur.length < opt.needsTargets.max) next = [...cur, seat];
+      else {
+        props.onToast(`此牌最多选 ${opt.needsTargets.max} 个目标，请先取消一个已选目标`);
+        return;
+      }
+      setFlow({ ...flow, pickedSeats: next });
+      return;
+    }
     if (opt.pairTargets) {
       if (flow.pairFirst === undefined) {
         if (opt.pairTargets.firstSeats.includes(seat)) setFlow({ ...flow, pairFirst: seat });
@@ -179,11 +198,13 @@ export function GameScreen(props: {
   const renderOpponentCard = (p: PlayerView) => {
     const known = game.myKnownGenerals[p.seat];
     const myTurn = game.phase === "playing" && game.currentTurn === p.seat && p.alive;
+    const isPickedInFlow = !!flow?.pickedSeats?.includes(p.seat);
     const targetable = flow && targetSeatClickable(p.seat);
+    const relInfo = relationBadgesForSeat(game, p.seat);
     return (
       <div
         key={p.seat}
-        className={`opp-card ${!p.alive ? "is-dead" : ""} ${myTurn ? "is-turn" : ""} ${targetable ? "targetable" : ""}`}
+        className={`opp-card ${!p.alive ? "is-dead" : ""} ${myTurn ? "is-turn" : ""} ${targetable ? "targetable" : ""} ${isPickedInFlow ? "is-picked-seat" : ""}`}
         onClick={() => handleSeatClick(p.seat)}
       >
         <div className="opp-head">
@@ -206,6 +227,7 @@ export function GameScreen(props: {
               general={p.mainGeneral}
               hidden={p.mainHidden}
               isSelf={false}
+              removed={p.removedMain}
               onClick={() => p.mainGeneral && setInspectId(p.mainGeneral.id)}
               knownHint={p.mainHidden ? known?.main : undefined}
             />
@@ -214,6 +236,7 @@ export function GameScreen(props: {
               general={p.viceGeneral}
               hidden={p.viceHidden}
               isSelf={false}
+              removed={p.removedVice}
               onClick={() => p.viceGeneral && setInspectId(p.viceGeneral.id)}
               knownHint={p.viceHidden ? known?.vice : undefined}
             />
@@ -226,6 +249,15 @@ export function GameScreen(props: {
               {p.turnedOver ? <span className="chip chip-judge">翻面</span> : null}
               {p.overflowCount > 0 ? <span className="chip">扣{p.overflowCount}</span> : null}
             </div>
+            {(relInfo.length > 0 || p.tianCount > 0 || p.qianhuanCount > 0 || p.chuangRanks.length > 0 || p.soulsInfo.length > 0) ? (
+              <div className="mini-chips mt8">
+                {relInfo}
+                {p.tianCount > 0 ? <span className="chip chip-zi" title="邓艾武将牌上的“田”数量">田×{p.tianCount}</span> : null}
+                {p.qianhuanCount > 0 ? <span className="chip chip-zi" title="于吉武将牌上的“千幻”数量">幻×{p.qianhuanCount}</span> : null}
+                {p.chuangRanks.length > 0 ? <span className="chip chip-zi" title={`周泰“创”的点数：${p.chuangRanks.join("、")}`}>创×{p.chuangRanks.length}</span> : null}
+                {p.soulsInfo.length > 0 ? <span className="chip chip-soul" title={`左慈的魂：${p.soulsInfo.map(s => `${s.name}(${s.faction})`).join("、")}`}>魂×{p.soulsInfo.length}</span> : null}
+              </div>
+            ) : null}
             <div className="mini-chips marks-line">
               {p.marks.xianqu > 0 ? <span className="mini-mark">驱{p.marks.xianqu}</span> : null}
               {p.marks.zhulian > 0 ? <span className="mini-mark">珠{p.marks.zhulian}</span> : null}
@@ -255,6 +287,8 @@ export function GameScreen(props: {
           <span className="board-seal">国</span>
           {game.phase === "playing" ? <span className="board-round">第 {game.turnNumber} 回合</span> : null}
           <span className="board-phase">{game.phaseLabel}</span>
+          {game.ruleset === "v2" ? <span className="badge badge-gold" style={{ fontSize: 10 }}>V2四包</span> : null}
+          {game.aozhan ? <span className="badge badge-red" style={{ fontSize: 11, background: "#b91c1c", color: "#fff" }}>鏖战</span> : null}
           <span className="muted">牌堆余 {game.deckCount}</span>
         </div>
         <div className="row" style={{ gap: 6 }}>
@@ -295,6 +329,10 @@ export function GameScreen(props: {
             </div>
           ) : null}
 
+          {game.aozhan ? (
+            <div className="aozhan-banner">⚔ 鏖战模式进行中：【桃】只能当作【杀】或【闪】使用或打出，不可用来回复体力！（酒自救不受限）</div>
+          ) : null}
+
           {/* 选目标 / 等待提示 */}
           {flow ? (
             <div className="target-flow-bar">
@@ -303,9 +341,33 @@ export function GameScreen(props: {
                   ? flow.pairFirst === undefined
                     ? `【${flow.option.label}】第1步：点击发光的【持有武器】座位`
                     : `【${flow.option.label}】第2步：点击发光的【让 TA 攻击】座位`
-                  : `【${flow.option.label}】请点击发光的座位指定目标`}
+                  : flow.option.needsTargets.max > 1
+                    ? `【${flow.option.label}】选择 1~${flow.option.needsTargets.max} 个目标（已选 ${flow.pickedSeats?.length || 0} 个），选好后点右侧确认`
+                    : `【${flow.option.label}】请点击发光的座位指定目标`}
               </span>
-              <button className="btn btn-sm" onClick={() => setFlow(null)}>取消</button>
+              <div className="row" style={{ gap: 6 }}>
+                {flow.option.needsTargets.max > 1 && !flow.option.pairTargets ? (
+                  <button
+                    className="btn btn-sm btn-primary"
+                    disabled={(flow.pickedSeats?.length || 0) < flow.option.needsTargets.min}
+                    onClick={() => {
+                      onGameCmd({
+                        kind: "play_card",
+                        cardUids: flow.uids,
+                        cardName: flow.option.cardName,
+                        targetSeats: (flow.pickedSeats || []).slice(),
+                        skillId: flow.option.viaSkillId,
+                        option: flow.option.option,
+                      });
+                      setFlow(null);
+                      setSelectedUids([]);
+                    }}
+                  >
+                    确认目标（{flow.pickedSeats?.length || 0}）
+                  </button>
+                ) : null}
+                <button className="btn btn-sm" onClick={() => setFlow(null)}>取消</button>
+              </div>
             </div>
           ) : game.pending ? (
             <div className={`pending-strip ${game.pending.playerId === mySeat ? "mine" : ""}`}>
@@ -333,6 +395,7 @@ export function GameScreen(props: {
                     general={myPlayer.mainGeneral}
                     hidden={myPlayer.mainHidden}
                     isSelf={true}
+                    removed={myPlayer.removedMain}
                     onClick={() => myPlayer.mainGeneral && setInspectId(myPlayer.mainGeneral.id)}
                     onReveal={controls?.canShow[0] ? () => onGameCmd({ kind: "show_general", slot: 0 }) : undefined}
                   />
@@ -341,6 +404,7 @@ export function GameScreen(props: {
                     general={myPlayer.viceGeneral}
                     hidden={myPlayer.viceHidden}
                     isSelf={true}
+                    removed={myPlayer.removedVice}
                     onClick={() => myPlayer.viceGeneral && setInspectId(myPlayer.viceGeneral.id)}
                     onReveal={controls?.canShow[1] ? () => onGameCmd({ kind: "show_general", slot: 1 }) : undefined}
                   />
@@ -371,7 +435,22 @@ export function GameScreen(props: {
                       </button>
                     ) : null)}
                     {myPlayer.judge.map(c => <span key={c.uid} className="chip chip-judge" title={CARD_INFO[c.name].desc}>{cardLabel(c)}</span>)}
+                    {myPlayer.chuangRanks.length > 0 ? <span className="chip chip-zi" title="周泰创牌点数">创（{myPlayer.chuangRanks.join("/")}）</span> : null}
                   </div>
+                  {game.ruleset === "v2" && (myPlayer.tianCount > 0 || myPlayer.qianhuanCount > 0 || myPlayer.soulsInfo.length > 0 || myPlayer.grantedSkills.length > 0 || myPlayer.tempSkills.length > 0 || relationBadgesForSeat(game, myPlayer.seat).length > 0) ? (
+                    <div className="self-v2-extras mt8">
+                      {relationBadgesForSeat(game, myPlayer.seat)}
+                      {myPlayer.tianCount > 0 ? <span className="mini-zi-line" title={myPlayer.ownTianCards?.map(c => cardLabel(c)).join("、")}>田：{myPlayer.ownTianCards?.map(c => cardLabel(c)).join("、") || `×${myPlayer.tianCount}`}</span> : null}
+                      {myPlayer.qianhuanCount > 0 ? <span className="mini-zi-line" title={myPlayer.ownQianhuanCards?.map(c => cardLabel(c)).join("、")}>幻：{myPlayer.ownQianhuanCards?.map(c => cardLabel(c)).join("、") || `×${myPlayer.qianhuanCount}`}</span> : null}
+                      {myPlayer.soulsInfo.length > 0 ? <span className="mini-zi-line" title={myPlayer.soulsInfo.map(s => `${s.name}(${s.faction})`).join("、")}>魂×{myPlayer.soulsInfo.length}（悬停看明细）</span> : null}
+                      {myPlayer.grantedSkills.map(sid => (
+                        <span key={sid} className="badge badge-gold" style={{ fontSize: 10 }} title={SKILL_DEFS[sid]?.desc}>技·{SKILL_DEFS[sid]?.name || sid}</span>
+                      ))}
+                      {myPlayer.tempSkills.map(sid => (
+                        <span key={sid} className="badge badge-green" style={{ fontSize: 10 }} title={SKILL_DEFS[sid]?.desc}>临时·{SKILL_DEFS[sid]?.name || sid}</span>
+                      ))}
+                    </div>
+                  ) : null}
                 </div>
 
                 {/* 操作与技能区 */}
@@ -708,6 +787,22 @@ function ChoosePhaseView(props: {
       )}
     </div>
   );
+}
+
+function relationBadgesForSeat(game: GameView, seat: number): React.ReactNode[] {
+  const rel = game.v2Relations;
+  if (!rel) return [];
+  const out: React.ReactNode[] = [];
+  const q = rel.queues.find(members => members.includes(seat));
+  if (q) {
+    const others = q.filter(s => s !== seat).map(s => `${s + 1}号`).join("、");
+    out.push(<span key="q" className="chip chip-queue" title={`队列成员：${q.map(s => s + 1 + "号").join("、")}（与其他队列成员相邻同势力）`}>队列</span>);
+  }
+  for (const sg of rel.sieges) {
+    if (sg.victim === seat) out.push(<span key={`v${seat}`} className="chip chip-siege-v" title={`正被围攻（围攻者：${sg.attackers.map(s => s + 1 + "号").join("、")}）`}>被围攻</span>);
+    else if (sg.attackers.includes(seat)) out.push(<span key={`a${sg.victim}`} className="chip chip-siege-a" title={`正在围攻 ${sg.victim + 1}号位角色`}>围攻</span>);
+  }
+  return out;
 }
 
 import { GENERALS } from "../util";
