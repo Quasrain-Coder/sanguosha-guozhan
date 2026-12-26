@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { generalArtUrl } from "../util";
 
 export function AuthGate(props: {
@@ -10,6 +10,12 @@ export function AuthGate(props: {
 }) {
   const [pass, setPass] = useState(props.defaultPass);
   const [nick, setNick] = useState(props.defaultNick);
+  const [showPass, setShowPass] = useState(false);
+
+  // 口令报错时清空输入框，避免密码框里残留不可见的旧值导致再次提交仍然错误
+  useEffect(() => {
+    if (props.error) setPass("");
+  }, [props.error]);
 
   return (
     <div className="login-stage">
@@ -28,14 +34,27 @@ export function AuthGate(props: {
           onSubmit={e => {
             e.preventDefault();
             if (!pass.trim() || !nick.trim()) return;
-            props.onSubmit(pass, nick);
+            props.onSubmit(pass.trim(), nick.trim());
           }}
           className="login-form"
         >
           <label>你的昵称</label>
           <input value={nick} onChange={e => setNick(e.target.value)} placeholder="例如：子龙" maxLength={16} autoFocus={!props.defaultNick} />
           <label>私人访问口令</label>
-          <input type="password" value={pass} onChange={e => setPass(e.target.value)} placeholder="输入口令进入牌桌" autoFocus={!!props.defaultNick} />
+          <div className="row" style={{ gap: 6 }}>
+            <input
+              type={showPass ? "text" : "password"}
+              value={pass}
+              onChange={e => setPass(e.target.value)}
+              placeholder="输入口令进入牌桌"
+              autoFocus={!!props.defaultNick}
+              autoComplete="off"
+              style={{ flex: 1 }}
+            />
+            <button type="button" className="btn btn-sm" onClick={() => setShowPass(v => !v)}>
+              {showPass ? "隐藏" : "显示"}
+            </button>
+          </div>
           <button type="submit" className="btn btn-primary login-submit" disabled={props.connecting || !pass.trim() || !nick.trim()}>
             {props.connecting ? "正在连接服务器…" : "入 局"}
           </button>
