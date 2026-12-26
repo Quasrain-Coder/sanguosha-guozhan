@@ -5,7 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { startGameServer, RunningGameServer } from "../index";
 import type { RoomView, ServerMessage } from "../../shared/types";
-import { GENERALS } from "../../engine/data/generals";
+import { pickAvailablePair } from "./choose-pair";
 
 class TestClient {
   ws!: WebSocket;
@@ -63,21 +63,6 @@ class TestClient {
 
 function sleep(ms: number): Promise<void> {
   return new Promise(r => setTimeout(r, ms));
-}
-
-function pickPair(candidates: string[]): [string, string] {
-  const byF = new Map<string, string[]>();
-  for (const id of candidates) {
-    const g = GENERALS[id];
-    if (!g) continue;
-    const arr = byF.get(g.faction) || [];
-    arr.push(id);
-    byF.set(g.faction, arr);
-  }
-  for (const arr of byF.values()) {
-    if (arr.length >= 2) return [arr[0], arr[1]];
-  }
-  throw new Error("候选中没有同势力对（不应发生）");
 }
 
 describe("联机服务端端到端（真实 WebSocket 多客户端）", () => {
@@ -183,10 +168,11 @@ describe("联机服务端端到端（真实 WebSocket 多客户端）", () => {
       // 选将阶段：A 只看到自己的候选
       expect(A.room!.game!.candidates?.length).toBe(8);
       expect(B.room!.game!.candidates?.length).toBe(8);
-      const aPair = pickPair(A.room!.game!.candidates!);
-      const bPair = pickPair(B.room!.game!.candidates!);
-
+      await A.waitFor(() => A.room?.game?.chooseReadySeats.length === 2);
+      const aPair = pickAvailablePair(A.room!.game!);
       A.send({ type: "game_cmd", cmd: { kind: "choose_generals", mainId: aPair[0], viceId: aPair[1] } });
+      await B.waitFor(() => B.room?.game?.chooseReadySeats.includes(0) === true);
+      const bPair = pickAvailablePair(B.room!.game!);
       B.send({ type: "game_cmd", cmd: { kind: "choose_generals", mainId: bPair[0], viceId: bPair[1] } });
 
       // 等双将选完进入正式对局（先手若是 AI 可能已迅速打出牌，因此校验本人可见手牌一致性而非瞬时张数=4）

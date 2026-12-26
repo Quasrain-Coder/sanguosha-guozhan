@@ -685,7 +685,7 @@ input:focus, select:focus { border-color: var(--gold); box-shadow: 0 0 0 2px rgb
   .app-shell:has(.arena-table) .topbar { padding:4px; margin-bottom:4px; }
   .app-shell:has(.arena-table) :is(.brand-sub,.topbar-actions .badge-gold,.board-seal,.board-round,.board-phase) { display:none; }
   .app-shell:has(.arena-table) .conn-pill.ok { font-size:0; padding:0; gap:0; }
-  .board-page:has(.arena-table) .board-topbar { padding:4px; margin-bottom:4px; }
+  .board-topbar { padding:4px; margin-bottom:4px; }
   .arena-ring { grid-template-columns:repeat(2,minmax(0,1fr)); gap:6px; }
   .arena-ring .ring-top { display:flex; order:-2; grid-column:1/-1; flex-wrap:nowrap; gap:5px; margin:0; }
   .ring-top .opp-card { flex:1; min-width:0; max-width:175px; }
@@ -728,27 +728,105 @@ input:focus, select:focus { border-color: var(--gold); box-shadow: 0 0 0 2px rgb
   .pending-modal figcaption { display:none; }
 }
 
-/* 短横屏把座位分到桌心两边，避免出牌提示落到视口下方。 */
-@media (min-width: 620px) and (max-height: 520px) {
-  .app-shell:has(.arena-table) { padding:3px; }
-  .app-shell:has(.arena-table) .topbar { position:absolute; width:40%; padding:2px; }
-  .app-shell:has(.arena-table) :is(.brand-sub,.topbar-actions .badge-gold,.board-seal,.board-round,.board-phase,.board-topbar .badge-gold) { display:none; }
-  .app-shell:has(.arena-table) .brand-title { font-size:15px; }
-  .app-shell:has(.arena-table) .conn-pill.ok { font-size:0; padding:0; gap:0; }
-  .board-page:has(.arena-table) .board-topbar { margin:0 0 4px 41%; padding:2px; }
+/* 保持牌局挂载，旋转时不清空已选武将或待响应窗口。 */
+.rotate-notice { display: none; }
+@media (orientation: portrait) and (max-width: 600px) and (any-pointer: coarse) {
+  .board-page { display: none; }
+  .app-shell:has(.rotate-notice) {
+    min-height: 100dvh;
+    padding: max(8px, env(safe-area-inset-top)) 10px max(16px, env(safe-area-inset-bottom));
+  }
+  .rotate-notice {
+    display: flex; flex: 1; flex-direction: column; align-items: center; justify-content: center;
+    text-align: center; color: var(--gold-bright); padding: 16px 12px 12dvh;
+    background: radial-gradient(ellipse closest-side, #72522533, transparent);
+  }
+  .rotate-notice h2 { font: bold 26px "KaiTi", serif; margin: 20px 0 10px; }
+  .rotate-notice p { max-width: 19em; line-height: 1.8; color: var(--text); margin: 0; }
+  .rotate-notice strong { margin-top: 24px; color: #94f7d8; }
+}
+
+/* 手机横屏：共用紧凑顶栏，留出刘海与手势区。 */
+@media (orientation: landscape) and (max-height: 540px) {
+  .app-shell:has(.board-page) {
+    --safe-left: max(3px, env(safe-area-inset-left));
+    --safe-right: max(3px, env(safe-area-inset-right));
+    padding: max(3px, env(safe-area-inset-top)) var(--safe-right) max(3px, env(safe-area-inset-bottom)) var(--safe-left);
+    min-height: 100dvh;
+  }
+  .app-shell:has(.board-page) .topbar {
+    position:absolute; width:calc((100% - var(--safe-left) - var(--safe-right)) * .4);
+    padding:2px; gap:4px; flex-wrap:nowrap;
+  }
+  .app-shell:has(.board-page) :is(.brand-sub,.topbar-actions .badge-gold,.board-seal,.board-round,.board-phase,.board-topbar .badge-gold) { display:none; }
+  .app-shell:has(.board-page) .brand-title { font-size:15px; white-space:nowrap; }
+  .app-shell:has(.board-page) .conn-pill.ok { font-size:0; padding:0; gap:0; }
+  .app-shell .board-page .board-topbar { margin:0 0 4px 41%; padding:2px; }
+  .app-shell:has(.board-page) .modal-backdrop {
+    padding-inline: var(--safe-left) var(--safe-right);
+  }
+  .choose-stage { padding: 5px 8px; border-radius: 12px; }
+  .choose-header-bar { margin-bottom: 4px; gap: 4px; }
+  .choose-header-bar > div:first-child { display: flex; align-items: center; gap: 8px; }
+  .choose-title { font-size: 16px; letter-spacing: 2px; }
+  .choose-header-bar .muted, .choose-progress .seat-dot { display: none; }
+  .choose-header-bar > div:first-child::after { content: "选择两名同势力武将"; font-size: 12px; color: var(--text-dim); }
+  .choose-dock { position: sticky; top: 0; padding: 3px 6px; gap: 10px; margin-bottom: 6px; }
+  .choose-slot { gap: 4px; }
+  .choose-slot-empty { width: 44px; height: 32px; }
+  .choose-slot-card img { width: 24px; height: 32px; }
+  .choose-dock-actions { margin-left: auto; width: auto; gap: 6px; }
+  .choose-dock-actions .btn { min-height: 32px; padding: 4px 10px; }
+  .choose-heroes-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
+  .hero-cand-card { position:relative; height:clamp(94px, calc((100dvh - 138px - env(safe-area-inset-bottom)) / 2), 195px); }
+  .hero-cand-card:hover, .hero-cand-card.is-selected { transform:none; }
+  .hero-cand-card.is-selected { box-shadow:0 0 0 1px var(--gold); }
+  .hero-cand-art { height:100%; aspect-ratio:auto; border:0; }
+  .hero-cand-art img { object-position:center 18%; }
+  .hero-cand-stamp { top:4px; right:40px; font-size:13px; padding:2px 4px; }
+  .hero-cand-taken-stamp { white-space:nowrap; font-size:15px; padding:3px 8px; }
+  .hero-cand-faction { left:4px; top:5px; padding:2px 5px; }
+  .hero-inspect-btn { z-index:2; top:3px; right:3px; width:32px; height:32px; }
+  .hero-cand-body {
+    position:absolute; inset:auto 0 0; padding:18px 4px 5px; pointer-events:none;
+    background:linear-gradient(transparent,#110c08ed 45%);
+  }
+  .hero-cand-name { font-size:17px; margin:0; text-align:left; padding-left:3px; }
+  .hero-cand-skills { display:flex; white-space:nowrap; overflow:hidden; }
+  .hero-skill-row { margin:0; }
+  .hero-skill-desc, .hero-cand-pack { display:none; }
+  .hero-pair-hint { position:absolute; bottom:100%; left:4px; margin:0; padding:1px 4px; background:#20150ce0; border-radius:4px; }
+  .hero-cand-hp { z-index:1; bottom:22px; left:auto; right:4px; font-size:11px; padding:0; background:none; }
+
+  /* 短横屏把座位分到桌心两侧。 */
   .arena-table { padding:4px; }
-  .arena-ring { display:grid; grid-template-columns:1fr minmax(254px,42%) 1fr; gap:4px; align-items:start; }
+  .arena-ring {
+    display: grid; grid-template-columns: minmax(0,1fr) 42% minmax(0,1fr);
+    grid-template-rows: repeat(4, minmax(0,1fr)); gap: 4px;
+    height: max(164px, calc(100dvh - 171px - env(safe-area-inset-top) - env(safe-area-inset-bottom)));
+    align-items: stretch;
+  }
   .arena-ring .ring-top, .ring-middle, .ring-side { display:contents; }
-  .center-stage { grid-column:2; grid-row:1/5; padding:2px; min-height:0; gap:3px; position:static; }
-  .arena-ring .opp-card { display:flex; align-items:center; width:100%; min-width:0; max-width:none; padding:3px; gap:4px; }
-  .opp-card .opp-head { flex:1; flex-direction:column; align-items:start; min-width:0; margin:0; }
+  .center-stage { grid-column:2; grid-row:1/5; padding:2px; min-height:0; gap:3px; position:static; overflow:auto; }
+  .center-stage .stage-broadcast { min-height:21px; max-height:42px; overflow-y:auto; }
+  .center-stage .stage-broadcast .bc-text { display:block; overflow:visible; }
+  .center-stage .stage-big-card .sgs-card { height:clamp(90px, calc(100dvh - 275px), 126px); width:clamp(66px, calc(70dvh - 190px), 88px); }
+  .arena-ring .opp-card .opp-info { height:100%; min-height:0; overflow-y:auto; scrollbar-width:thin; }
+  .arena-ring .opp-info .mini-chips:empty { display:none; }
+  .arena-ring .opp-info .hp-row { margin:0; }
+  .arena-ring .opp-info .chip { line-height:1.1; }
+  .arena-ring .opp-info .opp-equips { max-height:none; }
+  .arena-ring .opp-info .mt8 { margin-top:2px; }
+  .arena-ring .opp-gen-pair .gen-portrait-card { height:clamp(32px, calc(25dvh - 55px), 41px); }
+  .arena-ring .opp-card { min-height:0; height:100%; display:flex; align-items:center; width:100%; min-width:0; max-width:none; padding:3px; gap:4px; }
+  .opp-card .opp-head { gap:1px; flex:1; flex-direction:column; align-items:start; min-width:0; margin:0; }
   .opp-title { max-width:100%; }
-  .arena-ring .opp-body { flex-direction:row; gap:3px; }
+  .arena-ring .opp-body { flex-direction:row; gap:3px; height:100%; align-items:center; }
   .opp-gen-pair { gap:1px; }
-  .opp-gen-pair .gen-portrait-card { width:29px; height:41px; }
+  .opp-gen-pair .gen-portrait-card { width:29px; }
   .opp-gen-pair :is(.gp-seal-dark,.gp-skills-mini), .opp-info .hp-gems, .opp-head .badge-gray { display:none; }
   .opp-gen-pair .gp-name { font-size:10px; }
-  .arena-ring .opp-info { width:54px; flex:none; display:block; }
+  .arena-ring .opp-info { min-width:0; width:54px; flex:none; display:block; }
   .stage-turn { font-size:12px; gap:6px; }
   .stage-turn strong, .stage-action strong { font-size:15px; }
   .stage-turn::before,.stage-turn::after { display:none; }
@@ -757,8 +835,9 @@ input:focus, select:focus { border-color: var(--gold); box-shadow: 0 0 0 2px rgb
   .self-dais { display:flex; align-items:center; padding:3px; gap:6px; margin:4px 0 0; }
   .self-dais-main { display:contents; }
   .self-portraits .gen-portrait-card { width:55px; height:74px; }
-  .self-status-col { min-width:0; width:100px; }
-  .self-actions-col { order:1; min-width:0; flex:0 1 108px; }
+  .self-status-col { min-width:0; width:100px; flex:none; max-height:95px; overflow:auto; }
+  .self-status-col .self-name { overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
+  .self-actions-col { order:1; min-width:0; flex:0 1 108px; max-height:95px; overflow-y:auto; }
   .self-actions-col:not(:has(button)), .turn-tip-line { display:none; }
   .self-turn-btns { order:2; flex-direction:column; }
   .hand-fan-wrap { margin:0; padding:0; flex:1; min-width:0; }
@@ -767,4 +846,35 @@ input:focus, select:focus { border-color: var(--gold); box-shadow: 0 0 0 2px rgb
   .hand-fan .sgs-card { width:68px; height:96px; }
   .hand-fan .sgs-card-name { font-size:13px; height:20px; bottom:13px; }
   .hand-fan .sgs-card-name.single-char { font-size:19px; height:20px; bottom:13px; }
+}
+
+@media (orientation: landscape) and (max-height: 540px) and (max-width: 780px) {
+  .app-shell:has(.board-page) .brand, .board-topbar .muted { display:none; }
+  .app-shell:has(.board-page) .topbar { width:auto; }
+  .board-topbar > .row:last-child { margin-left:auto; }
+  .app-shell:has(.board-page) .btn-sm { padding-inline:6px; }
+  .arena-ring .opp-card .opp-body { gap:2px; }
+  .arena-ring .opp-card .opp-info { width:42px; }
+  .opp-info .chip { padding-inline:2px; }
+  .hero-cand-name { font-size:14px; }
+  .hero-pair-hint { max-width:calc(100% - 36px); white-space:nowrap; text-overflow:ellipsis; overflow:hidden; font-size:10px; padding-inline:2px; }
+  .hero-cand-hp { font-size:9px; }
+}
+@media (orientation: landscape) and (max-height: 365px) {
+  .arena-ring { height:max(164px, calc(100dvh - 155px - env(safe-area-inset-top) - env(safe-area-inset-bottom))); gap:2px; }
+  .arena-ring .opp-gen-pair .gen-portrait-card { width:25px; height:32px; }
+  .arena-ring .opp-card { border-radius:7px; }
+  .self-status-col, .self-actions-col { max-height:80px; }
+  .self-turn-btns { gap:2px; }
+  .end-turn-btn { height:46px; width:54px; font-size:14px; }
+  .center-stage .stage-broadcast { max-height:21px; padding:0 4px; }
+  .stage-action span { font-size:12px; }
+  .center-stage .stage-big-card .sgs-card { width:58px; height:76px; }
+  .center-stage .stage-big-card .sgs-card-footer { display:none; }
+  .center-stage .stage-big-card .sgs-card-name { font-size:11px; height:19px; bottom:3px; padding:0; }
+  .center-stage .stage-big-card .sgs-card-name.single-char { font-size:20px; }
+  .center-stage .stage-cards figcaption { margin-top:2px; }
+  .arena-ring .opp-card { padding:2px; }
+  .hand-fan .sgs-card { height:80px; width:56px; }
+  .hand-fan .sgs-card-name.long-name { font-size:10px; padding:0; }
 }
