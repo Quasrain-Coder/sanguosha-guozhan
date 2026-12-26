@@ -187,6 +187,11 @@ function botAnswerInner(state: EngineState, playerId: number): GameCommand {
     }
 
     case "aoe_response": {
+      if (d.mode === "luanwu") {
+        const combos = getShaResponseCombos(state, playerId, 1).map(c => c.uids);
+        if (combos.length > 0) return { kind: "answer", cardUids: combos[0] };
+        return { kind: "pass" };
+      }
       if (d.mode === "jiedao") {
         const combos = getShaResponseCombos(state, playerId, 1);
         const vSeat = d.targetSeat;
@@ -293,12 +298,22 @@ function botAnswerInner(state: EngineState, playerId: number): GameCommand {
       const allowed: number[] = d.allowedTargetSeats || [];
       if (allowed.length === 0) return { kind: "pass" };
       const minT = d.minTargets ?? 1;
-      if (action === "tianxiang_target" || action === "liuli_move_target" || action === "leiji_target" || action === "shensu_do_sha" || action === "rende_bonus_sha") {
+      if (action === "tianxiang_target" || action === "liuli_move_target" || action === "leiji_target" || action === "shensu_do_sha" || action === "rende_bonus_sha" || action === "luanwu_pick_victim" || action === "mouduan_dest") {
         const ranked = allowed
           .map(s => state.players[s])
           .sort((a, b) => targetPriority(state, me, b) - targetPriority(state, me, a));
         const best = ranked[0];
-        if (!best || (targetPriority(state, me, best) < -100)) return { kind: "pass" };
+        if (!best) return { kind: "pass" };
+        if (action === "luanwu_pick_victim") {
+          // 乱武宁可掉血也不杀已明队友
+          if (isFriendTo(state, me, best)) return { kind: "pass" };
+          return { kind: "answer", targetSeats: [best.seat] };
+        }
+        if (action === "mouduan_dest") {
+          const enemy = ranked.find(t => !isFriendTo(state, me, t));
+          return { kind: "answer", targetSeats: [(enemy || best).seat] };
+        }
+        if (targetPriority(state, me, best) < -100 && pending.canPass) return { kind: "pass" };
         return { kind: "answer", targetSeats: [best.seat] };
       }
       if (action === "yiji_give_one") {
@@ -483,6 +498,21 @@ function botChoice(
       return vals.includes("drawXdiscard1") ? pick("drawXdiscard1") : pick(options[0].value);
     case "tianxiang_mode":
       return vals.includes("2") ? pick("2") : pick(options[0].value);
+    case "pre_reveal_damage":
+      return options.length > 0 ? pick(options[0].value) : { kind: "pass" };
+    case "mouduan_pick_card": {
+      // 只把友方（或自己）头上的乐不思蜀移给敌人；没有这种好事就不乱动
+      for (const o of options) {
+        if (!o.label.includes("乐不思蜀")) continue;
+        const m = /移动\s*(\d+)号位/.exec(o.label);
+        if (m) {
+          const ownerSeat = Number(m[1]) - 1;
+          const ownerP = state.players[ownerSeat];
+          if (ownerP && (ownerSeat === me.seat || isFriendTo(state, me, ownerP))) return pick(o.value);
+        }
+      }
+      return { kind: "pass" };
+    }
     default:
       if (!canPass && options.length > 0) return pick(options[0].value);
       return { kind: "pass" };
@@ -625,6 +655,45 @@ export function botPlayStep(state: EngineState, seat: number): GameCommand | nul
     }
   }
 
+  // 华佗除疠：选择不同已明势力的敌人/未知目标弃牌，配黑桃摸牌
+  if (isShownGeneralSkill(state, p, "chuli") && !(p.skillUseCounts.chuli >= 1) && (p.hand.length + Object.keys(p.equip).length) > 0) {
+    const candidates = alivePlayers(state)
+      .filter(t => t.seat !== seat)
+      .sort((a, b) => targetPriority(state, p, b) - targetPriority(state, p, a));
+    const chosen: number[] = [];
+    const usedFac = new Set<string>();
+    for (const c of candidates) {
+      if (chosen.length >= 3) break;
+      const f = publicFactionOf(state, c);
+      if (f !== "unknown") {
+        if (usedFac.has(f)) continue;
+        usedFac.add(f);
+      }
+      chosen.push(c.seat);
+    }
+    const cmd = trySkill("chuli", [], chosen.slice(0, 2));
+    if (cmd) return cmd;
+  }
+
+  // 贾诩乱武（限定技）：明敌人数明显多于友方时发动清场
+  if (isShownGeneralSkill(state, p, "luanwu") && !p.limitedUsed.includes("luanwu")) {
+    const fCount = alivePlayers(state).filter(t => isFriendTo(state, p, t)).length;
+    const eCountEarly = alivePlayers(state).filter(t => isEnemyTo(state, p, t)).length;
+    if (eCountEarly >= Math.max(2, fCount + 1)) {
+      const cmd = trySkill("luanwu", [], []);
+      if (cmd) return cmd;
+    }
+  }
+
+  // 马腾雄异（限定技）：缺牌或低血时给自己和友方大补
+  if (isShownGeneralSkill(state, p, "xiongyi") && !p.limitedUsed.includes("xiongyi")) {
+    if (p.hand.length <= 3 || p.hp <= 2) {
+      const targets = alivePlayers(state).filter(t => t.seat === seat || isFriendTo(state, p, t)).map(t => t.seat);
+      const cmd = trySkill("xiongyi", [], targets.length ? targets : [seat]);
+      if (cmd) return cmd;
+    }
+  }
+
   if (isShownGeneralSkill(state, p, "fanjian") && !(p.skillUseCounts.fanjian >= 1) && p.hand.length > 0) {
     const enemy = alivePlayers(state).filter(t => t.seat !== seat && isEnemyTo(state, p, t)).sort((a, b) => b.hp - a.hp)[0];
     if (enemy) {
@@ -754,10 +823,11 @@ export function botPlayStep(state: EngineState, seat: number): GameCommand | nul
   }
   // 乱击（两同花色手牌当万箭）敌人多且手牌宽裕时
   if (isShownGeneralSkill(state, p, "luanji") && enemyCountShown >= 2 && p.hand.length >= 4) {
-    for (const suit of ["spade", "heart", "club", "diamond"] as const) {
-      const same = p.hand.filter(c => cardSuitFor(state, c, p) === suit);
-      if (same.length >= 2) {
-        const cmd = tryPlay([same[0].uid, same[1].uid], "wanjian", [], "luanji");
+    const candCards = p.hand.filter(c => !p.luanjiSuitsUsed.includes(cardSuitFor(state, c, p)));
+    for (let i = 0; i < candCards.length; i++) {
+      for (let j = i + 1; j < candCards.length; j++) {
+        if (cardSuitFor(state, candCards[i], p) === cardSuitFor(state, candCards[j], p)) continue;
+        const cmd = tryPlay([candCards[i].uid, candCards[j].uid], "wanjian", [], "luanji");
         if (cmd) return cmd;
       }
     }

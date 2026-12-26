@@ -29,6 +29,10 @@ export interface PlayerState {
   limitedUsed: string[];
   lostSkills: string[];
   peeks: PeekNote[];
+  turnedOver: boolean; // 武将牌翻面：下回合翻回并跳过整回合
+  luanjiSuitsUsed: string[]; // 本回合乱击转化已用过的花色
+  suitsPlayedInPlay: string[]; // 本回合出牌阶段使用过的花色（谋断统计）
+  typesPlayedInPlay: string[]; // 本回合出牌阶段使用过的牌类别（谋断统计）
 
   // 回合内临时统计
   shaUsed: number;
@@ -87,6 +91,7 @@ export interface WuxieContext {
   cursorSeat: number;
   wuxieFactionChoice: boolean;
   sawGuoFaction?: boolean;
+  fromLuanji?: boolean;
 }
 
 export interface DamageEvent {
@@ -140,8 +145,8 @@ export type QueueStep =
   | { type: "next_turn" }
   | { type: "virtual_sha"; sourceSeat: number; targetSeat: number; nature: Nature; damageBonus?: number; shensu?: boolean }
   | { type: "execute_card"; sourceSeat: number; targetSeats: number[]; cardName: CardName; cardUids: string[]; nature?: Nature; virtual: boolean; skillId?: string }
-  | { type: "trick_target"; sourceSeat: number; targetSeat: number; cardName: CardName; cardUids: string[]; nature?: Nature; virtual: boolean; originalTargetCount: number; excludedSeats: number[]; auxSeat?: number }
-  | { type: "trick_effect"; sourceSeat: number; targetSeat: number; cardName: CardName; cardUids: string[]; nature?: Nature; virtual: boolean; originalTargetCount: number; auxSeat?: number }
+  | { type: "trick_target"; sourceSeat: number; targetSeat: number; cardName: CardName; cardUids: string[]; nature?: Nature; virtual: boolean; originalTargetCount: number; excludedSeats: number[]; auxSeat?: number; fromLuanji?: boolean }
+  | { type: "trick_effect"; sourceSeat: number; targetSeat: number; cardName: CardName; cardUids: string[]; nature?: Nature; virtual: boolean; originalTargetCount: number; auxSeat?: number; fromLuanji?: boolean }
   | { type: "wugu_open"; sourceSeat: number }
   | { type: "wuxie_loop"; ctx: WuxieContext }
   | { type: "after_wuxie_for_trick"; ctx: WuxieContext }
@@ -193,4 +198,15 @@ export interface EngineState {
   nextLogSeq: number;
   nextPeekSeq: number;
   version: number; // 状态版本号，每次变动自增，供服务端判断同步
+  lastCardPlay: {
+    cardName: CardName;
+    label: string;
+    suit: Suit;
+    rank: number;
+    nature?: Nature;
+    guo?: boolean;
+    sourceSeat: number;
+    targetSeats: number[];
+    seq: number;
+  } | null;
 }

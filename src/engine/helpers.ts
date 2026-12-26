@@ -307,8 +307,21 @@ export function allRegionCards(p: PlayerState, includeJudge = true): Card[] {
   return [...p.hand, ...eq, ...(includeJudge ? p.judge : [])];
 }
 
+// 贾诩完杀限制：在完杀持有者的回合内，除持有者与濒死角色本人外，不能用桃
+export function isWanshaRestricted(state: EngineState, helperSeat: number, dyingSeat: number): boolean {
+  if (state.phase !== "playing") return false;
+  const holder = state.players[state.currentTurn];
+  if (!holder || !holder.alive) return false;
+  if (!isShownGeneralSkill(state, holder, "wansha")) return false;
+  if (helperSeat === holder.seat || helperSeat === dyingSeat) return false;
+  return true;
+}
+
 export function resetTurnStats(p: PlayerState): void {
   p.shaUsed = 0;
+  p.luanjiSuitsUsed = [];
+  p.suitsPlayedInPlay = [];
+  p.typesPlayedInPlay = [];
   p.jiuUsedThisTurn = 0;
   p.jiuBuffNextSha = false;
   p.colorsPlayedInPlay = [];

@@ -21,7 +21,7 @@ import {
   shaQuotaOf,
   takeCardsFromPlayer,
 } from "./helpers";
-import { getResponseAllowedUids, canPlayerShaOther, canRepresentCard } from "./query";
+import { getResponseAllowedUids, canPlayerShaOther, canRepresentCard, getPreRevealOptions } from "./query";
 import type { EngineState, PlayerState, QueueStep, ShaContext, WuxieContext } from "./types";
 
 export function shaEffectiveNature(ctx: ShaContext): Nature {
@@ -135,6 +135,26 @@ export function startCardUse(
   const suitDesc = usedCardObjs.length === 1 ? `${cardFullLabel(usedCardObjs[0])}` : `${cardUids.length}张转化牌`;
   log(state, `${playerLabel(p)}使用了【${cardLabel({ uid: "", name: cardName, suit: "spade", rank: 1 } as Card)}】${virtual ? `（转化：${suitDesc}）` : ""}`, "play");
 
+  // 记录最近打出的牌用于中央舞台展示（公开的牌）
+  const mainCardObj = usedCardObjs[0];
+  state.lastCardPlay = {
+    cardName,
+    label: cardLabel(mainCardObj || ({ uid: "", name: cardName, suit: "heart", rank: 1, nature, guo: cardName === "wuxie" && cardUids.some(u => state.discard.find(c => c.uid === u)?.guo) } as Card)),
+    suit: mainCardObj ? cardSuitFor(state, mainCardObj, p) : "heart",
+    rank: mainCardObj ? mainCardObj.rank : 1,
+    ...(nature !== "normal" ? { nature } : {}),
+    sourceSeat: p.seat,
+    targetSeats: targetSeats.slice(),
+    seq: ++state.nextPeekSeq,
+  };
+  if (cardName === "wanjian" && skillId === "luanji") {
+    for (const c of usedCardObjs) {
+      const s = cardSuitFor(state, c, p);
+      if (!p.luanjiSuitsUsed.includes(s)) p.luanjiSuitsUsed.push(s);
+    }
+  }
+  bump(state);
+
   if (info.category === "delay") {
     const tSeat = cardName === "shandian" ? p.seat : targetSeats[0];
     const t = state.players[tSeat];
@@ -206,6 +226,7 @@ export function startCardUse(
     targets = targetSeats.slice();
   }
 
+  const isLuanjiWanjian = cardName === "wanjian" && skillId === "luanji";
   const steps: QueueStep[] = targets.map(tSeat => ({
     type: "trick_target",
     sourceSeat: p.seat,
@@ -217,6 +238,7 @@ export function startCardUse(
     originalTargetCount: targets.length,
     excludedSeats: [],
     ...(cardName === "jiedao" ? { auxSeat: targetSeats[1] } : {}),
+    ...(isLuanjiWanjian ? { fromLuanji: true } : {}),
   }));
 
   // 集智询问放在所有锦囊目标结算之前（先问集智再执行锦囊）
@@ -236,7 +258,7 @@ function suitFromNature(nature?: Nature): Card["suit"] {
 
 // 无懈循环入口
 export function beginWuxieForTrick(state: EngineState, step: {
-  sourceSeat: number; targetSeat: number; cardName: CardName; cardUids: string[]; nature?: Nature; virtual: boolean; originalTargetCount: number; auxSeat?: number;
+  sourceSeat: number; targetSeat: number; cardName: CardName; cardUids: string[]; nature?: Nature; virtual: boolean; originalTargetCount: number; auxSeat?: number; fromLuanji?: boolean;
 }): void {
   if (state.excludedTrickTargets.includes(step.targetSeat)) {
     log(state, `${playerLabel(state.players[step.targetSeat])}已被排除在【${CARD_INFO[step.cardName].label}】结算之外`, "system");
@@ -257,6 +279,7 @@ export function beginWuxieForTrick(state: EngineState, step: {
     cursorSeat: step.targetSeat,
     wuxieFactionChoice: false,
     sawGuoFaction: false,
+    fromLuanji: step.fromLuanji,
   };
   pushNext(state, { type: "wuxie_loop", ctx });
 }
@@ -345,6 +368,7 @@ function finishWuxie(state: EngineState, ctx: WuxieContext): void {
       nature: undefined,
       virtual: ctx.virtual,
       originalTargetCount: ctx.multiTarget ? 2 : 1,
+      fromLuanji: ctx.fromLuanji,
     });
   }
   bump(state);
@@ -400,12 +424,16 @@ export function runTrickEffect(
       healPlayer(state, t, 1, "【桃园结义】");
       break;
     case "wanjian":
-      startAoeResponse(state, sourceSeat, targetSeat, "shan", "wanjian", cardUids, virtual);
+      startAoeResponse(state, sourceSeat, targetSeat, "shan", "wanjian", cardUids, virtual, step.fromLuanji);
       break;
     case "nanman":
       startAoeResponse(state, sourceSeat, targetSeat, "sha", "nanman", cardUids, virtual);
       break;
     case "huogong":
+      if (t.hand.length === 0) {
+        log(state, `${playerLabel(t)}此时已没有手牌可展示（可能已打出唯一手牌进行无懈），【火攻】无效果`, "system");
+        return;
+      }
       setPending(state, {
         tag: "choose_cards",
         playerId: targetSeat,
@@ -464,14 +492,15 @@ export function runTrickEffect(
   bump(state);
 }
 
-function startAoeResponse(
+export function startAoeResponse(
   state: EngineState,
   sourceSeat: number,
   targetSeat: number,
   needed: "sha" | "shan",
   trickName: "nanman" | "wanjian",
   cardUids: string[],
-  virtual: boolean
+  virtual: boolean,
+  fromLuanji?: boolean
 ): void {
   const t = state.players[targetSeat];
   if (!t || !t.alive) return;
@@ -481,7 +510,8 @@ function startAoeResponse(
     return;
   }
   const uids = getResponseAllowedUids(state, targetSeat, needed);
-  if (uids.length === 0) {
+  const preOpts = getPreRevealOptions(state, t, needed);
+  if (uids.length === 0 && preOpts.length === 0) {
     pushNext(
       state,
       makeDamageStep({
@@ -504,7 +534,7 @@ function startAoeResponse(
     prompt: `请打出一张【${needed === "sha" ? "杀" : "闪"}】响应【${CARD_INFO[trickName].label}】，否则受到1点伤害`,
     canPass: true,
     timeoutMs: 25000,
-    data: { sourceSeat, targetSeat, needed, trickName, cardUids, virtual },
+    data: { sourceSeat, targetSeat, needed, trickName, cardUids, virtual, fromLuanji, preOpts },
   });
 }
 
@@ -620,7 +650,8 @@ export function runDuelNext(
   if (!cur || !cur.alive || !opp || !opp.alive) return;
   const needSha = isShownGeneralSkill(state, opp, "wushuang") ? 2 : 1;
   const combos = getShaResponseCombos(state, currentPlayer, needSha);
-  if (combos.length === 0) {
+  const preOpts = getPreRevealOptions(state, cur, "sha");
+  if (combos.length === 0 && preOpts.length === 0) {
     log(state, `${playerLabel(cur)}在【决斗】中未能打出足够的【杀】！`, "play");
     pushNext(
       state,
@@ -643,7 +674,7 @@ export function runDuelNext(
     prompt: `【决斗】请打出${needSha}张【杀】（对方${opp.name}${needSha > 1 ? "有无双，需两张" : ""}），否则受到对方1点伤害`,
     canPass: true,
     timeoutMs: 25000,
-    data: { sourceSeat, targetSeat, currentPlayer, needSha, cardUids, combos: combos.map(c => c.uids) },
+    data: { sourceSeat, targetSeat, currentPlayer, needSha, cardUids, combos: combos.map(c => c.uids), preOpts },
   });
 }
 
@@ -819,7 +850,8 @@ export function checkShaArmorAndShan(state: EngineState, ctx: ShaContext): void 
 
   const canShanUids = getResponseAllowedUids(state, t.seat, "shan");
   const canBagua = !ignoreArmor && t.equip.armor?.name === "bagua" && !ctx.flags_baguaFailed;
-  if (canShanUids.length === 0 && !canBagua) {
+  const preOpts = getPreRevealOptions(state, t, "shan");
+  if (canShanUids.length === 0 && !canBagua && preOpts.length === 0) {
     log(state, `${playerLabel(t)}没有【闪】可响应`, "play");
     pushNext(state, { type: "skill_followup", action: "sha_hit_now", ctx: { shaCtx: ctx } });
     return;
@@ -829,10 +861,10 @@ export function checkShaArmorAndShan(state: EngineState, ctx: ShaContext): void 
     tag: "sha_response",
     playerId: t.seat,
     title: "杀·出闪",
-    prompt: `【杀】来袭（还需${needMore}张【闪】），请打出【闪】${canBagua ? "或发动【八卦阵】判定" : ""}`,
+    prompt: `【杀】来袭（还需${needMore}张【闪】），请打出【闪】${canBagua ? "、发动【八卦阵】" : ""}${preOpts.length ? "或明置暗将转化出闪" : ""}`,
     canPass: true,
     timeoutMs: 25000,
-    data: { ctx, canBagua, allowedUids: canShanUids },
+    data: { ctx, canBagua, allowedUids: canShanUids, preOpts },
   });
 }
 

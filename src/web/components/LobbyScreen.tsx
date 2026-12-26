@@ -138,6 +138,7 @@ export function LobbyScreen(props: {
               </button>
             ) : null}
             <button
+              data-testid="start-game"
               className="btn btn-primary"
               style={{ padding: "12px 28px", fontSize: 16 }}
               onClick={() => props.onSend({ type: "start_game" })}

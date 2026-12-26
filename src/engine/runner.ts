@@ -6,6 +6,7 @@ import {
   addToDiscard,
   alivePlayers,
   bump,
+  cardSuitFor,
   checkVictory,
   drawCards,
   isShownGeneralSkill,
@@ -121,6 +122,10 @@ export function createGame(
     limitedUsed: [],
     lostSkills: [],
     peeks: [],
+    turnedOver: false,
+    luanjiSuitsUsed: [],
+    suitsPlayedInPlay: [],
+    typesPlayedInPlay: [],
     shaUsed: 0,
     jiuUsedThisTurn: 0,
     jiuBuffNextSha: false,
@@ -161,6 +166,7 @@ export function createGame(
     nextLogSeq: 1,
     nextPeekSeq: 1,
     version: 1,
+    lastCardPlay: null,
   };
   log(state, `国战开局！共${n}名玩家，双将暗置模式（每人5名候选选2名同势力武将）。`, "system");
   return state;
@@ -411,8 +417,19 @@ export function dispatch(state: EngineState, playerId: number, cmd: GameCommand)
     case "play_card": {
       const v = validatePlayCard(state, playerId, cmd.cardUids, cmd.cardName, cmd.targetSeats, cmd.skillId, cmd.option);
       if (!v.ok) return { ok: false, reason: v.reason };
-      // 记录出牌颜色（用于克己判断）
+      // 记录出牌颜色与花色/类别（用于克己、谋断判断）
       recordCardsColorsBeforeRemove(state, p, cmd.cardUids);
+      if (state.turnStep === "play") {
+        for (const u of cmd.cardUids) {
+          const f = p.hand.find(x => x.uid === u) || (Object.values(p.equip).filter(Boolean) as Card[]).find(x => x.uid === u);
+          if (f) {
+            const suit = cardSuitFor(state, f, p);
+            if (!p.suitsPlayedInPlay.includes(suit)) p.suitsPlayedInPlay.push(suit);
+          }
+        }
+        const cat = cmd.cardName === "lebu" || cmd.cardName === "bingliang" || cmd.cardName === "shandian" ? "trick" : (["sha","shan","tao","jiu"].includes(cmd.cardName) ? "basic" : (CARD_INFO[cmd.cardName].category === "equip" ? "equip" : "trick"));
+        if (!p.typesPlayedInPlay.includes(cat)) p.typesPlayedInPlay.push(cat);
+      }
       startCardUse(state, playerId, cmd.cardName, cmd.cardUids, cmd.targetSeats, v.nature ?? "normal", v.virtual, v.skillId, cmd.option);
       advance(state);
       return { ok: true };

@@ -237,7 +237,7 @@ export function runJudgeApply(
       const victim = extra?.victimSeat !== undefined ? state.players[extra.victimSeat] : owner;
       const src = sourceSeat !== null ? state.players[sourceSeat] : undefined;
       const beigeSeat = extra?.beigeSeat;
-      log(state, `【悲歌】判定花色生效：${suit}`, "skill");
+      log(state, `【悲歌】判定花色为：${suit}`, "skill");
       if (!victim) return;
       if (suit === "heart") {
         healPlayer(state, victim, 1, "【悲歌】");
@@ -265,7 +265,9 @@ export function runJudgeApply(
           });
         }
       } else if (suit === "spade" && src && src.alive) {
-        pushNext(state, makeDamageStep({ sourceSeat: beigeSeat ?? null, targetSeat: src.seat, amount: 1, nature: "normal", cardUids: [], cardNames: ["悲歌"], channel: "skill" }));
+        src.turnedOver = true;
+        log(state, `【悲歌】判定黑桃！${playerLabel(src)}的武将牌被翻面，将在下个自己的回合跳过！`, "skill");
+        bump(state);
       }
       return;
     }

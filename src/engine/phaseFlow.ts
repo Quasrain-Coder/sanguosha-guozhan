@@ -21,6 +21,14 @@ export function runStartTurn(state: EngineState, seat: number): void {
   state.turnNumber += 1;
   state.turnStep = "prepare";
   resetTurnStats(p);
+  // 翻面跳过整个回合并翻回正面
+  if (p.turnedOver) {
+    p.turnedOver = false;
+    log(state, `${playerLabel(p)}的武将牌因翻面跳过了本回合，翻回正面！`, "turn");
+    pushNext(state, { type: "after_turn", seat });
+    bump(state);
+    return;
+  }
   log(state, `——— 第 ${state.turnNumber} 回合：${playerLabel(p)} 的回合 ———`, "turn");
   p.lastAction = "回合开始";
   pushNext(state, { type: "phase_prepare", seat });
@@ -295,6 +303,15 @@ export function runPhaseEnd(state: EngineState, seat: number): void {
   if (isShownGeneralSkill(state, p, "biyue")) {
     drawCards(state, p, 1);
     log(state, `${playerLabel(p)}发动【闭月】摸了1张牌`, "skill");
+  }
+  // 谋断：结束阶段，出牌阶段用过四种花色或三种类别则可移动场上的一张牌
+  if (isShownGeneralSkill(state, p, "mouduan")) {
+    const suitsN = new Set(p.suitsPlayedInPlay).size;
+    const typesN = new Set(p.typesPlayedInPlay).size;
+    const anyFieldCard = state.players.some(q => Object.keys(q.equip).length > 0 || q.judge.length > 0);
+    if ((suitsN >= 4 || typesN >= 3) && anyFieldCard) {
+      pushNext(state, { type: "skill_followup", action: "ask_mouduan", ctx: { seat } });
+    }
   }
   bump(state);
 }

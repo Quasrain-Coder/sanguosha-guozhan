@@ -49,6 +49,18 @@ export function formatSecondsLeft(deadline: number | null | undefined): number |
   return Math.max(0, Math.ceil((deadline - Date.now()) / 1000));
 }
 
+export function generalArtUrl(id: string): string {
+  return `./art/generals/${id}.webp`;
+}
+
+export function cardBackUrl(): string {
+  return "./art/ui/card-back.webp";
+}
+
+export function tableBgUrl(): string {
+  return "./art/ui/table-bg.jpg";
+}
+
 export function getBaseUrlForInvite(): string {
   let dir = location.pathname || "/";
   if (dir.endsWith("/index.html")) dir = dir.slice(0, -"/index.html".length) || "/";

@@ -4,7 +4,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
-const url = process.env.GZ_URL || "https://111.228.13.150:9443/";
+const url = process.env.GZ_URL || "http://127.0.0.1:18443/";
 const accessCode = process.env.ACCESS_CODE;
 if (!accessCode) throw new Error("ACCESS_CODE env required");
 
@@ -98,6 +98,24 @@ async function screenshot(name) {
   console.log("screenshot saved:", file);
 }
 
+async function screenshotFullPage(name) {
+  const metrics = await cdp("Page.getLayoutMetrics");
+  const size = metrics.cssContentSize || metrics.contentSize || { width: 1440, height: 1600 };
+  const height = Math.min(3200, Math.max(900, Math.ceil(size.height)));
+  const r = await cdp("Page.captureScreenshot", {
+    format: "png",
+    captureBeyondViewport: true,
+    clip: { x: 0, y: 0, width: Math.min(1440, Math.ceil(size.width)), height, scale: 1 },
+  });
+  const file = path.join(outDir, name);
+  fs.writeFileSync(file, Buffer.from(r.data, "base64"));
+  console.log("fullpage screenshot saved:", file);
+}
+
+async function clickByTestId(tid) {
+  return await evalJs(`(() => { const b = document.querySelector('[data-testid="${tid}"]'); if (!b || b.disabled) return false; b.click(); return true; })()`);
+}
+
 async function clickButtonByText(substr) {
   const ok = await evalJs(`(() => {
     const btns = [...document.querySelectorAll("button")];
@@ -127,38 +145,40 @@ try {
   await cdp("Runtime.enable");
   await cdp("Page.navigate", { url });
 
+  await cdp("Emulation.setDeviceMetricsOverride", { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
   // 等登录框出现
   await waitEval(`document.body.innerText.includes("私人访问口令")`, 15000, "AuthGate rendered");
-  await sleep(500);
-  await screenshot("01-login.png");
+  await sleep(800);
+  await screenshot("login.png");
 
   await setReactInput(0, "浏览器实测员");
   await setReactInput(1, accessCode);
-  await clickButtonByText("进入国战大厅");
+  await evalJs(`(() => { const b = [...document.querySelectorAll("button")].find(x => x.textContent.includes("入 局") || x.textContent.includes("进入国战大厅")); if (b) b.click(); })()`);
 
   // 等进入大厅首页
   await waitEval(`document.body.innerText.includes("创建国战房间")`, 15000, "HomeScreen rendered after auth");
-  await screenshot("02-home.png");
+  await sleep(300);
+  await screenshot("home.png");
   console.log("[browser] Auth + HomeScreen rendered OK");
 
-  // 点击创建房间
-  await clickButtonByText("创建房间");
-  await waitEval(`document.body.innerText.includes("开始国战") && document.body.innerText.includes("座位安排")`, 15000, "LobbyScreen rendered");
-  await screenshot("03-lobby.png");
+  // 点击创建房间（通过 data-testid 稳定定位）
+  if (!(await clickByTestId("create-room"))) await clickButtonByText("开 设 牌 局");
+  await waitEval(`document.body.innerText.includes("座位安排") && (document.body.innerText.includes("开始国战") || document.body.innerText.includes("对局"))`, 15000, "LobbyScreen rendered");
+  await screenshot("lobby.png");
   console.log("[browser] Room Lobby rendered OK");
 
   // 点击开始国战（空位自动补 AI）→ 进入选将
-  await clickButtonByText("开始国战");
-  await waitEval(`document.body.innerText.includes("国战选将阶段") && document.querySelectorAll(".cand-card").length === 5`, 15000, "5 candidate cards rendered");
-  await sleep(500);
-  await screenshot("04-choose-generals.png");
+  if (!(await clickByTestId("start-game"))) await clickButtonByText("开始国战");
+  await waitEval(`document.body.innerText.includes("择 将 出 战") && document.querySelectorAll(".hero-cand-card").length === 5`, 15000, "5 candidate cards rendered");
+  await sleep(800);
+  await screenshot("choose.png");
   console.log("[browser] Choose-General phase rendered 5 candidates OK");
 
   // 智能点选两张同势力候选（根据卡片上 .badge.faction-xxx 的势力标签）
   const picked = await evalJs(`(() => {
-    const cards = [...document.querySelectorAll(".cand-card")];
+    const cards = [...document.querySelectorAll(".hero-cand-card")];
     const info = cards.map((el, idx) => {
-      const b = el.querySelector(".badge");
+      const b = el.querySelector(".hero-cand-faction");
       return { idx, fac: b ? b.textContent.trim() : "" };
     });
     for (let i = 0; i < info.length; i++) {
@@ -174,36 +194,50 @@ try {
   })()`);
   console.log("[browser] clicked same-faction pair:", JSON.stringify(picked));
   await sleep(300);
-  const confirmed = await clickButtonByText("确认出战");
+  const confirmed = (await clickByTestId("confirm-choose")) || (await clickButtonByText("确认出战"));
   if (!confirmed) throw new Error("确认出战 button disabled or not found after picking pair");
 
-  // 等正式进入对局牌桌（出现手牌区或观战日志，第N回合）
-  await waitEval(`document.querySelectorAll(".hand-card").length > 0 || document.body.innerText.includes("战局日志")`, 20000, "Game board entered");
-  await sleep(1200);
-  await screenshot("05-game-board.png");
+  // 等正式进入对局牌桌（出现手牌区或战局纪要）
+  await waitEval(`document.querySelectorAll(".sgs-card").length > 0 && !!document.querySelector(".arena-table")`, 20000, "Game board entered");
+  await sleep(1500);
+  await screenshot("board.png");
 
   const boardSummary = await evalJs(`(() => {
     return {
       textSample: document.body.innerText.slice(0, 350),
-      handCards: document.querySelectorAll(".hand-card").length,
+      handCards: document.querySelectorAll(".self-dais .sgs-card").length,
       seatCards: document.querySelectorAll(".seat-card").length,
     };
   })()`);
   console.log("[browser] Board summary:", JSON.stringify(boardSummary));
 
+  // 全页长截图（包含所有对手座位、中央舞台和自己手牌）
+  await screenshotFullPage("full-board.png");
+
   // 向下滚动截取自己手牌与操作栏区域
   await evalJs(`window.scrollTo(0, document.body.scrollHeight)`);
   await sleep(400);
-  await screenshot("05b-hand-area.png");
+  await screenshot("hand.png");
   await evalJs(`window.scrollTo(0, 0)`);
 
-  // 若轮到自己出牌，尝试点击一次结束出牌验证交互回路
-  const ended = await clickButtonByText("结束出牌");
-  if (ended) {
-    await sleep(1200);
-    await screenshot("06-after-end-turn.png");
-    console.log("[browser] Clicked 结束出牌 successfully, game continued");
+  // 若有自己需要响应的弹窗，先截一张特性图并自动跳过，以便截出干净的手机桌面全景
+  const hadPending = await evalJs(`!!document.querySelector(".modal-backdrop")`);
+  if (hadPending) {
+    await screenshot("pre-reveal-prompt.png");
+    await clickButtonByText("不出闪") || await clickButtonByText("跳过") || await clickButtonByText("不救援") || await clickButtonByText("不打出");
+    await sleep(600);
   }
+
+  // 手机视口（390x844）截图验证移动端布局
+  await cdp("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 2, mobile: true });
+  await sleep(700);
+  await screenshot("mobile-board.png");
+  await evalJs(`window.scrollTo(0, document.body.scrollHeight)`);
+  await sleep(300);
+  await screenshot("mobile-hand.png");
+  await evalJs(`window.scrollTo(0, 0)`);
+  await cdp("Emulation.clearDeviceMetricsOverride");
+  await cdp("Emulation.setDeviceMetricsOverride", { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
 
   if (runtimeErrors.length > 0) {
     throw new Error("Browser runtime exceptions detected: " + runtimeErrors.join("\n"));
@@ -211,6 +245,12 @@ try {
   console.log("[browser] console.error count:", consoleErrors.length);
   if (consoleErrors.length) console.log("[browser] console errors sample:", consoleErrors.slice(0, 5));
   console.log("BROWSER E2E PASS (screenshots in " + outDir + ")");
+} catch (e) {
+  console.error("[browser] E2E failed:", e.message);
+  console.error("[browser] runtimeErrors:", runtimeErrors);
+  console.error("[browser] consoleErrors:", consoleErrors.slice(0, 10));
+  try { await screenshot("error-state.png"); } catch {}
+  throw e;
 } finally {
   try { ws.close(); } catch {}
   try { proc.kill("SIGKILL"); } catch {}

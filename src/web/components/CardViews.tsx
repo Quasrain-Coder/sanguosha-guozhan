@@ -1,22 +1,22 @@
 import React from "react";
-import type { Card, PublicFaction, Sex } from "../../shared/types";
+import type { Card, Sex } from "../../shared/types";
 import {
   CARD_INFO,
   FACTION_LABEL,
   GENERALS,
   SKILL_DEFS,
+  cardBackUrl,
   cardLabel,
-  factionClass,
   factionNameLabel,
+  generalArtUrl,
   publicFactionLabel,
   rankLabel,
   SUIT_LABEL,
   suitColor,
-  suitNameCn,
 } from "../util";
 
 export function HpRow({ hp, maxHp, singleHp }: { hp: number; maxHp: number; singleHp?: boolean }) {
-  const total = Math.max(0, Math.min(16, maxHp));
+  const total = Math.max(0, Math.min(12, maxHp));
   const gems: React.ReactNode[] = [];
   for (let i = 0; i < total; i++) {
     const full = i < hp;
@@ -30,11 +30,9 @@ export function HpRow({ hp, maxHp, singleHp }: { hp: number; maxHp: number; sing
     <div className="hp-row" title={`体力 ${hp}/${maxHp}`}>
       <span className="hp-gems">
         {gems}
-        {singleHp ? <span style={{ color: "#f2cf66", fontSize: 11 }} title="半勾玉（阴阳鱼）">◐</span> : null}
+        {singleHp ? <span style={{ color: "#f6d57a", fontSize: 12 }} title="半勾玉（阴阳鱼）">◐</span> : null}
       </span>
-      <span className={hp <= 2 ? "hp-num-low" : "muted"}>
-        {hp}/{maxHp}
-      </span>
+      <span className={hp <= 2 ? "hp-num-low" : "hp-text"}>{hp}/{maxHp}</span>
     </div>
   );
 }
@@ -48,6 +46,7 @@ export interface BriefGeneral {
   sex?: Sex;
 }
 
+// 新版立绘武将牌：暗将纯卡背、本人暗将带蒙版立绘、明将高清立绘
 export function GeneralSlotCard(props: {
   slotLabel: string;
   general: BriefGeneral | null;
@@ -58,90 +57,113 @@ export function GeneralSlotCard(props: {
   knownHint?: string;
 }) {
   const { slotLabel, general, hidden, isSelf, onClick, onReveal, knownHint } = props;
-  if (!general && hidden) {
+
+  // 完全未知（对手暗将）
+  if (!general || (hidden && !isSelf)) {
     return (
-      <div className="general-slot hidden-back">
-        <div style={{ fontSize: 18, color: "#d4af37", fontWeight: 800 }}>暗</div>
-        <div className="gen-sub">{slotLabel}</div>
-        {knownHint ? <div style={{ fontSize: 10, color: "#f6d57a", marginTop: 2 }}>密：{knownHint}</div> : null}
+      <div className="gen-portrait-card is-cardback" onClick={onClick} title={slotLabel}>
+        <img src={cardBackUrl()} alt={slotLabel} className="gp-img" draggable={false} />
+        <div className="gp-seal-dark">暗</div>
+        <div className="gp-nameplate">{slotLabel}</div>
+        {knownHint ? <div className="gp-known-tag" title="你用密探技能看到过此将">密:{knownHint}</div> : null}
       </div>
     );
   }
-  if (!general) {
-    return <div className="general-slot hidden-back"><div className="gen-sub">{slotLabel}</div></div>;
-  }
 
-  const cls = hidden ? "own-hidden" : "shown";
+  const skillsText = general.skills.map(s => SKILL_DEFS[s]?.name || s).join("·");
   return (
     <div
-      className={`general-slot ${cls} fc-border-${general.faction}`}
+      className={`gen-portrait-card ${hidden ? "is-own-hidden" : "is-shown"} fc-frame-${general.faction}`}
       onClick={onClick}
       style={{ cursor: onClick ? "pointer" : "default" }}
-      title="点击查看武将技能详情"
+      title={`${general.name}（点击查看完整技能）`}
     >
-      <div>
-        <div className="gen-tag-row">
-          <span>{slotLabel}</span>
-          <span className={`badge faction-${general.faction}`}>{factionNameLabel(general.faction)}</span>
+      <img src={generalArtUrl(general.id)} alt={general.name} className="gp-img" draggable={false} loading="lazy" />
+      {hidden ? <div className="gp-mask" /> : null}
+      {hidden ? <div className="gp-seal-dark">暗</div> : null}
+      <div className={`gp-faction-tag faction-${general.faction}`}>{factionNameLabel(general.faction)}</div>
+      <div className="gp-bottom-plate">
+        <div className="gp-name-row">
+          <span className="gp-name">{general.name}</span>
+          <span className="gp-hp">{general.hp}血</span>
         </div>
-        <div className="gen-name">{general.name}</div>
+        <div className="gp-skills-mini" title={skillsText}>{skillsText}</div>
       </div>
-      <div className="gen-sub">
-        体力 {general.hp} · {general.skills.map(s => SKILL_DEFS[s]?.name || s).join(" / ")}
-      </div>
-      {hidden && isSelf ? <div style={{ fontSize: 10, color: "#f2cf66" }}>暗置中（对手不可见）</div> : null}
+      {hidden && isSelf ? <div className="gp-self-hint">仅你可见</div> : null}
       {hidden && onReveal ? (
         <button
-          className="btn btn-primary btn-sm"
-          style={{ marginTop: 4, width: "100%" }}
+          className="gp-reveal-btn"
           onClick={e => {
             e.stopPropagation();
             onReveal();
           }}
         >
-          明置{slotLabel}
+          明置
         </button>
       ) : null}
     </div>
   );
 }
 
+// 选将大立绘卡
 export function GeneralCandidateCard(props: {
   id: string;
   selectedRole?: "main" | "vice" | null;
   disabled?: boolean;
   onClick?: () => void;
+  onInspect?: () => void;
   pairHint?: string;
 }) {
   const g = GENERALS[props.id];
   if (!g) return null;
   return (
     <div
-      className={`cand-card ${props.selectedRole ? "selected" : ""}`}
-      style={{ borderTopColor: `var(--${g.faction})`, opacity: props.disabled ? 0.45 : 1 }}
+      className={`hero-cand-card ${props.selectedRole ? "is-selected" : ""}`}
+      style={{ opacity: props.disabled ? 0.45 : 1 }}
       onClick={props.onClick}
     >
-      <div className="row space-between">
-        <span className={`badge faction-${g.faction}`}>{FACTION_LABEL[g.faction]}势力</span>
-        <span className="muted">体力 {g.hp}</span>
-        {props.selectedRole === "main" ? <span className="badge badge-gold">主将</span> : null}
-        {props.selectedRole === "vice" ? <span className="badge badge-gold">副将</span> : null}
+      <div className={`hero-cand-art fc-frame-${g.faction}`}>
+        <img src={generalArtUrl(g.id)} alt={g.name} draggable={false} />
+        <div className={`hero-cand-faction faction-${g.faction}`}>{FACTION_LABEL[g.faction]}势力</div>
+        <div className="hero-cand-hp">
+          {Array.from({ length: g.hp }).map((_, i) => <span key={i}>♥</span>)}
+        </div>
+        {props.selectedRole === "main" ? <div className="hero-cand-stamp">主将</div> : null}
+        {props.selectedRole === "vice" ? <div className="hero-cand-stamp">副将</div> : null}
+        {props.onInspect ? (
+          <button
+            className="hero-inspect-btn"
+            title="查看完整立绘与技能"
+            onClick={e => {
+              e.stopPropagation();
+              props.onInspect?.();
+            }}
+          >
+            详
+          </button>
+        ) : null}
       </div>
-      <div className="cand-name">{g.name}</div>
-      {props.pairHint ? <div style={{ fontSize: 11, color: "#f2cf66", marginBottom: 4 }}>★ {props.pairHint}</div> : null}
-      {g.skills.map(sid => {
-        const s = SKILL_DEFS[sid];
-        return s ? (
-          <div key={sid} className="skill-line">
-            <b>【{s.name}】</b>
-            {s.desc}
-          </div>
-        ) : null;
-      })}
+      <div className="hero-cand-body">
+        <div className="hero-cand-name">{g.name}</div>
+        {props.pairHint ? <div className="hero-pair-hint">★ {props.pairHint}</div> : null}
+        <div className="hero-cand-skills">
+          {g.skills.map(sid => {
+            const s = SKILL_DEFS[sid];
+            if (!s) return null;
+            return (
+              <div key={sid} className="hero-skill-row">
+                <span className="hero-skill-name">【{s.name}】</span>
+                <span className="hero-skill-desc">{s.desc}</span>
+              </div>
+            );
+          })}
+        </div>
+      </div>
     </div>
   );
 }
 
+// 精美手牌卡面
 export function HandCardView(props: {
   card: Card;
   selected?: boolean;
@@ -151,32 +173,51 @@ export function HandCardView(props: {
 }) {
   const { card } = props;
   const info = CARD_INFO[card.name];
-  const color = suitColor(card.suit);
+  const red = suitColor(card.suit) === "red";
   const label = cardLabel(card);
-  const isLong = label.length >= 4;
+  const typeLabel = info.slot
+    ? slotShort(info.slot)
+    : info.category === "delay"
+      ? "延时"
+      : info.category === "trick"
+        ? "锦囊"
+        : "基本";
+  const ribbonClass = info.slot
+    ? "ribbon-equip"
+    : info.category === "delay"
+      ? "ribbon-delay"
+      : info.category === "trick"
+        ? (red ? "ribbon-trick-red" : "ribbon-trick-black")
+        : "ribbon-basic";
+
+  const isSha = card.name === "sha";
+  const isShan = card.name === "shan";
+  const isTao = card.name === "tao";
+
   return (
     <div
-      className={`hand-card ${props.selected ? "selected" : ""} ${props.disabled ? "disabled-dim" : ""}`}
+      className={`sgs-card ${props.selected ? "is-selected" : ""} ${props.disabled ? "is-dim" : ""} ${red ? "suit-red" : "suit-black"} cat-${info.category}`}
       onClick={props.disabled ? undefined : props.onClick}
-      title={info.desc}
+      title={`${label}：${info.desc}`}
     >
-      <div>
-        <div className="hc-top">
-          <span className={`hc-rank ${color === "red" ? "hc-red" : "hc-black"}`}>{rankLabel(card.rank)}</span>
-          <span className={`hc-suit ${color === "red" ? "hc-red" : "hc-black"}`}>{SUIT_LABEL[card.suit]}</span>
-        </div>
+      <div className={`sgs-card-ribbon ${ribbonClass}`} />
+      <div className="sgs-card-corner">
+        <div className="sgs-card-rank">{rankLabel(card.rank)}</div>
+        <div className="sgs-card-suit">{SUIT_LABEL[card.suit]}</div>
       </div>
-      <div className={`hc-name ${isLong ? "long" : ""}`} style={color === "red" ? { color: "#b71c1c" } : undefined}>
+      <div className={`sgs-card-name ${isSha || isShan || isTao ? "single-char" : label.length >= 3 ? "multi-char" : "two-char"}`}>
         {label}
       </div>
-      <div className="hc-bottom">
-        <span>{props.zoneLabel || (info.slot ? slotShort(info.slot) : info.category === "delay" ? "延时" : info.category === "trick" ? "锦囊" : "基本")}</span>
-        {info.attackRange ? <span>范围{info.attackRange}</span> : null}
+      <div className="sgs-card-footer">
+        <span className="sgs-card-type">{typeLabel}{info.attackRange ? `·${info.attackRange}` : ""}</span>
+        {card.guo ? <span className="sgs-card-guo">国</span> : null}
       </div>
-      {card.name === "sha" && card.nature === "fire" ? <span className="hc-badge">火</span> : null}
-      {card.name === "sha" && card.nature === "thunder" ? <span className="hc-badge">雷</span> : null}
     </div>
   );
+}
+
+export function MiniCardFace({ card }: { card: Card }) {
+  return <HandCardView card={card} disabled={false} />;
 }
 
 function slotShort(slot: string): string {
@@ -187,29 +228,39 @@ function slotShort(slot: string): string {
   return "装备";
 }
 
+// 大图立绘 + 完整技能详情弹窗
 export function GeneralDetailModal({ id, onClose }: { id: string | null; onClose: () => void }) {
   if (!id) return null;
   const g = GENERALS[id];
   if (!g) return null;
   return (
     <div className="modal-backdrop" onClick={onClose}>
-      <div className="modal" onClick={e => e.stopPropagation()}>
-        <div className="modal-title">
-          <span>
-            {g.name} <span className={`badge faction-${g.faction}`}>{FACTION_LABEL[g.faction]}</span>
-          </span>
-          <button className="btn btn-sm" onClick={onClose}>关闭</button>
-        </div>
-        <div className="muted mb8">体力 {g.hp} · {g.sex === "male" ? "男性" : "女性"} · 武将包：{g.pack}</div>
-        {g.skills.map(sid => {
-          const s = SKILL_DEFS[sid];
-          if (!s) return null;
-          return (
-            <div key={sid} className="skill-line" style={{ fontSize: 13 }}>
-              <b>【{s.name}】</b>（{kindLabel(s.kind)}）{s.desc}
+      <div className="modal hero-detail-modal" onClick={e => e.stopPropagation()}>
+        <div className="hero-detail-grid">
+          <div className={`hero-detail-art fc-frame-${g.faction}`}>
+            <img src={generalArtUrl(g.id)} alt={g.name} />
+            <div className={`gp-faction-tag faction-${g.faction}`} style={{ fontSize: 13, padding: "2px 10px" }}>{FACTION_LABEL[g.faction]}势力</div>
+          </div>
+          <div className="hero-detail-info">
+            <div className="row space-between mb8">
+              <div>
+                <h2 className="hero-detail-name">{g.name}</h2>
+                <div className="muted">体力上限 {g.hp} · {g.sex === "male" ? "男性" : "女性"} · 经典国战</div>
+              </div>
+              <button className="btn btn-sm" onClick={onClose}>关闭</button>
             </div>
-          );
-        })}
+            {g.skills.map(sid => {
+              const s = SKILL_DEFS[sid];
+              if (!s) return null;
+              return (
+                <div key={sid} className="hero-detail-skill">
+                  <div className="hero-detail-skill-title">【{s.name}】<span className="badge badge-gold" style={{ marginLeft: 6 }}>{kindLabel(s.kind)}</span></div>
+                  <div className="hero-detail-skill-desc">{s.desc}</div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
       </div>
     </div>
   );

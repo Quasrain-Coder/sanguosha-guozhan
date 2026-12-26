@@ -1,7 +1,7 @@
 // 公网 wss:// 双客户端完整对局端到端验证（不修改服务器配置，纯客户端模拟）
 import WebSocket from "../node_modules/ws/wrapper.mjs";
 
-const url = process.env.GZ_WS_URL || "wss://111.228.13.150:9443/ws";
+const url = process.env.GZ_WS_URL || "ws://127.0.0.1:18443/ws";
 const accessCode = process.env.ACCESS_CODE;
 if (!accessCode) throw new Error("ACCESS_CODE env required");
 

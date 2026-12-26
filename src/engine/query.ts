@@ -12,7 +12,37 @@ import {
   isShownGeneralSkill,
   publicFactionOf,
   shaQuotaOf,
+  isWanshaRestricted,
 } from "./helpers";
+
+// 暗置武将可预明置用于响应出闪/出杀的候选（供引擎提示、AI、前端按钮共用）
+export function getPreRevealOptions(state: EngineState, p: PlayerState, mode: "shan" | "sha"): { slot: 0 | 1; label: string }[] {
+  if (!p || !p.alive) return [];
+  const out: { slot: 0 | 1; label: string }[] = [];
+  const hasBlackHand = p.hand.some(c => cardColor(state, c, p) === "black");
+  const hasRedAny = [...p.hand, ...(Object.values(p.equip).filter(Boolean) as Card[])].some(c => cardColor(state, c, p) === "red");
+  const hasShaHand = p.hand.some(c => c.name === "sha");
+  const hasShanHand = p.hand.some(c => c.name === "shan");
+
+  for (const slot of [0, 1] as const) {
+    const hidden = slot === 0 ? !p.shownMain : !p.shownVice;
+    const gid = slot === 0 ? p.mainId : p.viceId;
+    if (!hidden || !gid) continue;
+    const g = GENERALS[gid];
+    const labels: string[] = [];
+    if (mode === "shan") {
+      if (g.skills.includes("qingguo") && hasBlackHand && !p.lostSkills.includes("qingguo")) labels.push("倾国");
+      if (g.skills.includes("longdan") && hasShaHand && !p.lostSkills.includes("longdan")) labels.push("龙胆");
+    } else {
+      if (g.skills.includes("wusheng") && hasRedAny && !p.lostSkills.includes("wusheng")) labels.push("武圣");
+      if (g.skills.includes("longdan") && hasShanHand && !p.lostSkills.includes("longdan")) labels.push("龙胆");
+    }
+    if (labels.length > 0) {
+      out.push({ slot, label: `明置${slot === 0 ? "主将" : "副将"}【${g.name}】（${labels.join("/")}）` });
+    }
+  }
+  return out;
+}
 
 export interface ValidationResult {
   ok: boolean;
@@ -126,11 +156,14 @@ export function canRepresentCard(
     if (cardName === "wanjian") {
       skillChecks.push({
         id: "luanji",
-        allow: () =>
-          cards.length === 2 &&
-          cards.every(c => findCardInPlayer(p, c.uid)?.zone === "hand") &&
-          cardSuitFor(state, cards[0], p) === cardSuitFor(state, cards[1], p) &&
-          isShownGeneralSkill(state, p, "luanji"),
+        allow: () => {
+          if (cards.length !== 2 || !isShownGeneralSkill(state, p, "luanji")) return false;
+          if (!cards.every(c => findCardInPlayer(p, c.uid)?.zone === "hand")) return false;
+          const s1 = cardSuitFor(state, cards[0], p);
+          const s2 = cardSuitFor(state, cards[1], p);
+          if (s1 === s2) return false; // 两张彼此花色须不同
+          return !p.luanjiSuitsUsed.includes(s1) && !p.luanjiSuitsUsed.includes(s2);
+        },
       });
     }
   }
@@ -368,8 +401,11 @@ export function validateActiveSkill(
   if (!isShownGeneralSkill(state, p, skillId)) return { ok: false, reason: "该技能未明置或当前失效" };
 
   const usedCount = p.skillUseCounts[skillId] ?? 0;
-  const oncePerTurn = ["zhiheng", "kurou", "qingnang", "lijian", "fanjian"];
+  const oncePerTurn = ["zhiheng", "kurou", "lijian", "fanjian", "chuli"];
   if (oncePerTurn.includes(skillId) && usedCount >= 1) return { ok: false, reason: "本回合已发动过此技能" };
+  if (skillId === "luanwu" || skillId === "xiongyi") {
+    if (p.limitedUsed.includes(skillId)) return { ok: false, reason: "限定技每局只能发动一次，本局已用过" };
+  }
 
   const ownedHand = (uids: string[]) => uids.every(u => p.hand.some(c => c.uid === u));
   const ownedAny = (uids: string[]) => uids.every(u => !!findCardInPlayer(p, u) && findCardInPlayer(p, u)!.zone !== "judge");
@@ -432,6 +468,27 @@ export function validateActiveSkill(
       if (!t || !t.alive || t.seat === playerId) return { ok: false, reason: "反间目标需为其他存活角色" };
       return { ok: true };
     }
+    case "chuli": {
+      if (p.hand.length + Object.keys(p.equip).length < 1) return { ok: false, reason: "除疠需要你有牌可弃" };
+      if (targetSeats.length < 1 || targetSeats.length > 3) return { ok: false, reason: "除疠可选择1至3名其他角色" };
+      const ts = targetSeats.map(s => state.players[s]);
+      if (ts.some(t => !t || !t.alive || t.seat === playerId)) return { ok: false, reason: "目标必须是其他存活角色" };
+      if (new Set(targetSeats).size !== targetSeats.length) return { ok: false, reason: "目标不能重复" };
+      const knownFactions = ts.map(t => publicFactionOf(state, t)).filter(f => f !== "unknown");
+      if (new Set(knownFactions).size !== knownFactions.length) {
+        return { ok: false, reason: "除疠所选目标的已明势力必须互不相同（未确定势力可共存）" };
+      }
+      return { ok: true };
+    }
+    case "luanwu": {
+      return { ok: true };
+    }
+    case "xiongyi": {
+      const ts = targetSeats.map(s => state.players[s]);
+      if (ts.length < 1 || ts.some(t => !t || !t.alive)) return { ok: false, reason: "雄异需至少选择一名存活角色" };
+      if (new Set(targetSeats).size !== targetSeats.length) return { ok: false, reason: "目标重复" };
+      return { ok: true };
+    }
     default:
       return { ok: false, reason: "该技能不支持主动按钮发动" };
   }
@@ -447,6 +504,10 @@ export function getResponseAllowedUids(
 ): string[] {
   const p = state.players[playerId];
   if (!p || !p.alive) return [];
+  if (mode === "tao" && opts?.dyingSeat !== undefined && isWanshaRestricted(state, playerId, opts.dyingSeat)) {
+    // 完杀：除完杀持有者本人与濒死者本人外不能用桃
+    return [];
+  }
   const out: string[] = [];
   for (const c of p.hand) {
     let ok = false;
@@ -489,7 +550,7 @@ export function getResponseAllowedUids(
       }
     }
   }
-  if (mode === "tao" && state.currentTurn !== playerId && isShownGeneralSkill(state, p, "jijiu")) {
+  if (mode === "tao" && state.currentTurn !== playerId && isShownGeneralSkill(state, p, "jijiu") && !(opts?.dyingSeat !== undefined && isWanshaRestricted(state, playerId, opts.dyingSeat))) {
     for (const key of Object.keys(p.equip) as EquipSlot[]) {
       const c = p.equip[key];
       if (c && cardColor(state, c, p) === "red" && !out.includes(c.uid)) out.push(c.uid);

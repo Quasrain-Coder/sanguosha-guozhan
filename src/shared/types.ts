@@ -156,6 +156,7 @@ export interface PlayerView {
   equip: Partial<Record<EquipSlot, Card>>;
   judge: Card[];
   chained: boolean;
+  turnedOver: boolean;
   marks: Marks;
   lastAction?: string;
 }
@@ -208,6 +209,17 @@ export interface GameView {
   pending: PendingView | null;
   winner: { faction: PublicFaction; seats: number[] } | null;
   logs: LogEntry[];
+  lastCardPlay?: {
+    cardName: CardName;
+    label: string;
+    suit: Suit;
+    rank: number;
+    nature?: Nature;
+    guo?: boolean;
+    sourceSeat: number;
+    targetSeats: number[];
+    seq: number;
+  } | null;
   selfControls?: {
     canEndPlay: boolean;
     canShow: boolean[];

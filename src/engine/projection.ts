@@ -22,10 +22,12 @@ import {
   publicFactionOf,
   shaQuotaOf,
   trueFactionOf,
+  isWanshaRestricted,
 } from "./helpers";
 import {
   canPlayerShaOther,
   canRepresentCard,
+  getPreRevealOptions,
   getResponseAllowedUids,
   shaTargetDistanceOk,
 } from "./query";
@@ -86,6 +88,7 @@ export function projectGameForPlayer(
       equip: equips,
       judge: p.judge.map(c => ({ ...c })),
       chained: p.chained,
+      turnedOver: p.turnedOver,
       marks: { ...p.marks },
       lastAction: p.lastAction,
     };
@@ -128,6 +131,7 @@ export function projectGameForPlayer(
     pending: state.pending ? buildPendingView(state, state.pending, viewerSeat, runtime.deadlineMs ?? null) : null,
     winner: state.winner ? { faction: state.winner.faction as any, seats: state.winner.seats.slice() } : null,
     logs: state.logs.slice(-120),
+    lastCardPlay: state.lastCardPlay ? { ...state.lastCardPlay } : null,
   };
 
   if (viewerSeat !== null && state.players[viewerSeat]) {
@@ -186,9 +190,12 @@ function buildPendingView(
         extra.canBagua = !!d.canBagua;
         extra.needShan = d.ctx?.needShan;
         extra.shanCount = d.ctx?.shanCount;
+        extra.preOpts = getPreRevealOptions(state, me, "shan");
         break;
       case "aoe_response":
         hints.allowedCardUids = getResponseAllowedUids(state, me.seat, d.needed === "sha" ? "sha" : "shan");
+        extra.preOpts = d.mode === "luanwu" ? getPreRevealOptions(state, me, "sha") : (d.needed === "sha" ? getPreRevealOptions(state, me, "sha") : getPreRevealOptions(state, me, "shan"));
+        extra.mode = d.mode;
         if (d.needed === "sha") {
           const combos = getShaResponseCombos(state, me.seat, 1).map(c => c.uids);
           // 丈八两张组合也允许
@@ -217,17 +224,20 @@ function buildPendingView(
           hints.allowedCardUids = [...set];
         }
         extra.needSha = d.needSha;
+        extra.preOpts = getPreRevealOptions(state, me, "sha");
         break;
       case "dying_save": {
         const dyingSeat = d.dyingSeat as number;
+        const wanshaBlocked = isWanshaRestricted(state, me.seat, dyingSeat);
         const allowed = getResponseAllowedUids(state, me.seat, "tao", { dyingSeat });
         if (me.seat === dyingSeat) {
           for (const c of me.hand) if (c.name === "jiu" && !allowed.includes(c.uid)) allowed.push(c.uid);
         }
         hints.allowedCardUids = allowed;
         extra.dyingSeat = dyingSeat;
+        extra.wansha = wanshaBlocked;
         extra.canJiuSelf = me.seat === dyingSeat && me.hand.some(c => c.name === "jiu");
-        extra.canMarkZhulian = me.marks.zhulian > 0 || me.marks.yexinjia > 0;
+        extra.canMarkZhulian = (me.marks.zhulian > 0 || me.marks.yexinjia > 0) && !wanshaBlocked;
         extra.canNiepan = me.seat === dyingSeat && isShownGeneralSkill(state, me, "niepan") && !me.limitedUsed.includes("niepan");
         break;
       }
@@ -306,7 +316,10 @@ function buildSelfControls(state: EngineState, seat: number) {
     if (p.shownMain && p.mainId) for (const s of GENERALS[p.mainId].skills) ownedSkillIds.add(s);
     if (p.shownVice && p.viceId) for (const s of GENERALS[p.viceId].skills) ownedSkillIds.add(s);
     for (const sid of ownedSkillIds) {
-      if (!SKILL_DEFS[sid] || SKILL_DEFS[sid].kind !== "active") continue;
+      if (!SKILL_DEFS[sid]) continue;
+      const kind = SKILL_DEFS[sid].kind;
+      const isActiveLimit = sid === "luanwu" || sid === "xiongyi";
+      if (kind !== "active" && !isActiveLimit) continue;
       if (!isShownGeneralSkill(state, p, sid)) continue;
       activeSkills.push(describeActiveSkill(state, p, sid));
     }
@@ -388,6 +401,27 @@ function describeActiveSkill(state: EngineState, p: PlayerState, sid: string): A
       base.enabled = used < 1 && p.hand.length > 0 && othersAlive.length > 0;
       if (used >= 1) base.reason = "本回合已发动";
       break;
+    case "chuli": {
+      base.needsTargets = { min: 1, max: 3, seats: othersAlive.map(t => t.seat) };
+      base.enabled = used < 1 && allUids.length >= 1 && othersAlive.length >= 1;
+      if (used >= 1) base.reason = "本回合已发动";
+      break;
+    }
+    case "luanwu": {
+      base.limited = true;
+      base.usedLimited = p.limitedUsed.includes("luanwu");
+      base.enabled = !base.usedLimited && othersAlive.length > 0;
+      if (base.usedLimited) base.reason = "限定技本局已用";
+      break;
+    }
+    case "xiongyi": {
+      base.limited = true;
+      base.usedLimited = p.limitedUsed.includes("xiongyi");
+      base.needsTargets = { min: 1, max: alivePlayers(state).length, seats: alivePlayers(state).map(t => t.seat) };
+      base.enabled = !base.usedLimited;
+      if (base.usedLimited) base.reason = "限定技本局已用";
+      break;
+    }
     default:
       break;
   }
@@ -451,20 +485,23 @@ function buildPlayableOptions(state: EngineState, p: PlayerState, out: PlayableC
     for (const c of allCards) {
       if (canRepresentCard(state, p, [c.uid], item.cardName, { context: "play", skillId: item.skillId }).ok) compatible.push(c.uid);
     }
-    // 乱击需要两张同花色
+    // 乱击（国战版）：两张花色彼此不同且未在本回合乱击中用过的手牌
     if (item.skillId === "luanji") {
-      // 分组花色给出每个可组成的同花色牌组（用 PlayableCardOption 分别列出按花色的选项）
-      for (const suit of ["spade", "heart", "club", "diamond"] as const) {
-        const sameSuit = p.hand.filter(c => cardSuitFor(state, c, p) === suit).map(c => c.uid);
-        if (sameSuit.length >= 2) {
-          pushPlayOption(state, p, out, {
-            cardName: item.cardName,
-            label: `${item.label}(${suitLabelShort(suit)})`,
-            cardUids: sameSuit.slice(0, 2),
-            allCompatibleUids: sameSuit,
-            skillId: item.skillId,
-          });
-        }
+      const pool = p.hand.filter(c => !p.luanjiSuitsUsed.includes(cardSuitFor(state, c, p)));
+      const bySuit = new Map<string, string>();
+      for (const c of pool) {
+        const s = cardSuitFor(state, c, p);
+        if (!bySuit.has(s)) bySuit.set(s, c.uid);
+      }
+      const reps = [...bySuit.values()];
+      if (reps.length >= 2) {
+        pushPlayOption(state, p, out, {
+          cardName: item.cardName,
+          label: "乱击·万箭(两异色)",
+          cardUids: reps.slice(0, 2),
+          allCompatibleUids: pool.map(c => c.uid),
+          skillId: item.skillId,
+        });
       }
       continue;
     }

@@ -96,6 +96,23 @@ export function PendingModal(props: {
     </div>
   );
 
+  const renderPreReveal = () => {
+    const preOpts: { slot: number; label: string }[] = extra.preOpts || [];
+    if (!preOpts.length) return null;
+    return (
+      <div className="mb8" style={{ background: "rgba(212,175,55,0.1)", padding: 8, borderRadius: 8, border: "1px solid rgba(212,175,55,0.3)" }}>
+        <div className="muted mb8" style={{ color: "#f2cf66" }}>暗将预明置（先亮出武将，随后可转化出牌响应）：</div>
+        <div className="row" style={{ gap: 6 }}>
+          {preOpts.map(po => (
+            <button key={po.slot} className="btn btn-sm btn-primary" onClick={() => send({ kind: "answer", option: `reveal_slot:${po.slot}` })}>
+              {po.label}
+            </button>
+          ))}
+        </div>
+      </div>
+    );
+  };
+
   let body: React.ReactNode = null;
 
   switch (pending.tag) {
@@ -224,6 +241,7 @@ export function PendingModal(props: {
       const needMore = Math.max(1, (extra.needShan || 1) - (extra.shanCount || 0));
       body = (
         <div>
+          {renderPreReveal()}
           <div className="muted mb8">还需 <b className="gold-text">{needMore}</b> 张【闪】（点击下面的可用牌立即打出）：</div>
           <div className="selectable-cards">
             {renderCardButtons(allowed, uid => send({ kind: "answer", cardUids: [uid] }))}
@@ -244,6 +262,7 @@ export function PendingModal(props: {
       const isJiedao = pending.title === "借刀杀人";
       body = (
         <div>
+          {isSha ? renderPreReveal() : renderPreReveal()}
           {isSha && combos.length > 1 ? (
             <>
               <div className="muted mb8">可手动选牌，也可一键打出：</div>
@@ -285,6 +304,7 @@ export function PendingModal(props: {
       const match = combos.find(c => sameSet(c, selectedUids));
       body = (
         <div>
+          {renderPreReveal()}
           <div className="muted mb8">请选择 {extra.needSha || 1} 张可当作【杀】的牌（可手动勾选或直接一键打出）：</div>
           <div className="selectable-cards">
             {renderCardButtons(hints.allowedCardUids || [], toggleUid, selectedUids)}
@@ -303,6 +323,7 @@ export function PendingModal(props: {
       const allowed = hints.allowedCardUids || [];
       body = (
         <div>
+          {extra.wansha ? <div style={{ color: "#ff9b91", marginBottom: 8, fontWeight: 700 }}>贾诩【完杀】生效中：只有贾诩本人或濒死者本人能用【桃】（酒自救不受限）</div> : null}
           <div className="muted mb8">可使用的救援牌（点击立即打出，手牌中的桃、急救红牌等）：</div>
           <div className="selectable-cards">
             {renderCardButtons(allowed, uid => send({ kind: "answer", cardUids: [uid] }))}
@@ -459,7 +480,7 @@ export function ActiveSkillModal(props: {
     <div className="modal-backdrop" onClick={props.onClose}>
       <div className="modal" onClick={e => e.stopPropagation()}>
         <div className="modal-title">
-          <span>发动技能【{skill.name}】</span>
+          <span>发动技能【{skill.name}】{skill.limited ? <span className="badge badge-gold" style={{ marginLeft: 8 }}>限定技·每局一次</span> : null}</span>
           <button className="btn btn-sm" onClick={props.onClose}>取消</button>
         </div>
         <div className="modal-prompt">{skill.desc}</div>
@@ -503,6 +524,7 @@ export function ActiveSkillModal(props: {
 
         {skill.needsTargets && maxT > 0 ? (
           <div className="mb8">
+            {skill.skillId === "chuli" ? <div className="muted mb8" style={{ color: "#f2cf66" }}>提示：所选目标的已明势力须互不相同（未确定势力可一起选），至多3名。</div> : null}
             <div className="muted mb8">
               选择目标（{skill.skillId === "lijian" ? "先点发起方A，再点先出杀方B" : minT === maxT ? `${minT}名` : `${minT}~${maxT}名`}）：
             </div>
@@ -609,6 +631,7 @@ export function RuleModal({ onClose }: { onClose: () => void }) {
           <h4>2. 暗置、明置与技能</h4>
           <ul>
             <li>暗置的武将没有技能（包括锁定技也不生效）；自己的回合出牌阶段可点击「明置」翻开主将或副将。</li>
+            <li><b>预明置</b>（本版已实装）：当你受到伤害需要发动暗将的受伤技能（如奸雄/反馈/刚烈/遗计），或被杀/万箭/决斗/出闪需要暗将的转化技能（武圣/龙胆/倾国）时，可在弹窗中点击「明置对应武将」当场亮出再响应！</li>
             <li>只要明置了至少一张武将牌，你的势力即对全场公开；死亡或游戏结束时会强制亮出双将。</li>
             <li>全场第一个明置武将牌的人为「首亮」，获得 1 枚「先驱」标记。</li>
           </ul>
@@ -634,6 +657,15 @@ export function RuleModal({ onClose }: { onClose: () => void }) {
             <li>乐不思蜀判定非红桃跳出牌阶段；兵粮寸断判定非梅花跳摸牌阶段（默认距离1，徐晃断粮无距离）；闪电判定黑桃2~9受3点雷伤，否则传给下家判定区无闪电的角色。</li>
             <li>诸葛连弩/咆哮/苦肉突破出杀次数；青釭剑无视防具（含仁王盾、藤甲、八卦、白银狮子）；藤甲挡南蛮万箭和普通杀但受火伤+1；白银狮子每次受伤至多1点，失去时回血1点。</li>
             <li>铁索连环使角色横置/重置：任意连环角色受到火焰或雷电伤害时，所有其他仍处于连环状态的角色依次受到同数值同属性的传导伤害，并全部解除连环。</li>
+          </ul>
+          <h4>6.5 部分核心武将特色规则（均按官方国战版实装）</h4>
+          <ul>
+            <li><b>袁绍【乱击】</b>：将两张花色彼此不同、且与本回合此前乱击用过的花色均不相同的手牌当【万箭齐发】；与你同势力的角色因此万箭打出【闪】时摸 1 张牌。</li>
+            <li><b>贾诩【完杀/乱武/帷幕】</b>：完杀在你的回合内除你和濒死者本人外不能用桃；乱武（限定）令所有其他角色依次对距离最近者出杀，否则失去1点体力（失去体力死亡无击杀者奖惩）。</li>
+            <li><b>华佗【除疠/急救】</b>：选至多3名势力各不相同的其他角色，弃你和他们各一张牌，所有被弃了黑桃牌的人各摸1张牌。</li>
+            <li><b>蔡文姬【悲歌】翻面</b>：黑桃令伤害来源武将牌翻面——翻面的角色在其下个回合将武将牌翻回并<b>跳过整个回合</b>！</li>
+            <li><b>吕蒙【谋断】</b>：结束阶段若本回合出牌阶段用过四种花色或三种类别，可移动场上一张装备区或判定区牌。</li>
+            <li><b>马腾【雄异】</b>：限定技，指定任意名角色各摸3张牌，然后若你体力为全场最小（含并列）回复1点体力。</li>
           </ul>
           <h4>7. 联机、重连与托管</h4>
           <ul>

@@ -1,13 +1,16 @@
 import type { Card } from "../shared/types";
-import { cardFullLabel, cardLabel } from "./data/cards";
+import { CARD_INFO, cardFullLabel, cardLabel } from "./data/cards";
+import { SKILL_DEFS, GENERALS } from "./data/generals";
 import { makeDamageStep, pushNext, setPending, healPlayer, loseHp } from "./flow";
 import {
   addToDiscard,
   alivePlayers,
   bump,
+  distanceBetween,
   drawCards,
   isShownGeneralSkill,
   log,
+  nextAliveSeat,
   playerLabel,
   removeEquipCard,
   takeCardsFromPlayer,
@@ -19,8 +22,10 @@ import {
   runAfterDrawPhase,
   runDiscardPhaseBody,
 } from "./phaseFlow";
-import { checkShaArmorAndShan, shaHitNow } from "./cardsFlow";
+import { buildShaContext, checkShaArmorAndShan, getShaResponseCombos, shaHitNow } from "./cardsFlow";
 import { drawTopCardOnly, finishJudgeCard, removeDelayCardFromJudge } from "./judge";
+import { runAfterDamage } from "./damageFlow";
+import { canPlayerShaOther } from "./query";
 import type { EngineState, PlayerState } from "./types";
 
 export function runSkillFollowup(state: EngineState, action: string, ctx: Record<string, any>): void {
@@ -305,10 +310,136 @@ export function runSkillFollowup(state: EngineState, action: string, ctx: Record
       });
       return;
     }
+    // 受伤后入口：允许暗置的卖血将选择预明置再发动
+    case "damage_skills_entry": {
+      const ev = ctx.ev;
+      const victim = state.players[ev.targetSeat];
+      if (!victim || !victim.alive) {
+        runAfterDamage(state, ev);
+        return;
+      }
+      const dmgSkills = ["jianxiong", "fankui", "ganglie", "yiji"];
+      const src = ev.sourceSeat !== null ? state.players[ev.sourceSeat] : undefined;
+      const opts: { value: string; label: string }[] = [];
+      for (const slot of [0, 1] as const) {
+        const hidden = slot === 0 ? !victim.shownMain : !victim.shownVice;
+        const gid = slot === 0 ? victim.mainId : victim.viceId;
+        if (!hidden || !gid) continue;
+        const g = GENERALS[gid];
+        const usable = g.skills.filter(s => {
+          if (!dmgSkills.includes(s) || victim.lostSkills.includes(s)) return false;
+          if ((s === "fankui" || s === "ganglie") && (!src || !src.alive)) return false;
+          if (s === "yiji" && state.deck.length === 0 && state.discard.length === 0) return false;
+          return true;
+        });
+        if (usable.length > 0) {
+          opts.push({
+            value: String(slot),
+            label: `明置${slot === 0 ? "主将" : "副将"}【${g.name}】并发动【${usable.map(s => SKILL_DEFS[s]?.name || s).join("、")}】`,
+          });
+        }
+      }
+      if (opts.length > 0) {
+        setPending(state, {
+          tag: "choice",
+          playerId: victim.seat,
+          title: "暗将预明置",
+          prompt: `你受到了伤害。你的暗置武将带有受伤触发技能，是否现在明置它来发动？（也可点“保持暗置”跳过）`,
+          canPass: true,
+          timeoutMs: 20000,
+          data: { action: "pre_reveal_damage", options: opts, ctx: { ev } },
+        });
+      } else {
+        runAfterDamage(state, ev);
+      }
+      return;
+    }
+
+    // 谋断：结束阶段移动场上一张牌
+    case "ask_mouduan": {
+      const p = state.players[ctx.seat];
+      if (!p || !p.alive || !isShownGeneralSkill(state, p, "mouduan")) return;
+      const options: { value: string; label: string }[] = [];
+      for (const q of state.players) {
+        if (!q.alive) continue;
+        for (const [slot, c] of Object.entries(q.equip)) {
+          if (c) options.push({ value: `${c.uid}`, label: `移动 ${q.seat + 1}号位·${q.name} 的装备【${cardLabel(c)}】` });
+        }
+        for (const c of q.judge) {
+          options.push({ value: `${c.uid}`, label: `移动 ${q.seat + 1}号位·${q.name} 判定区的【${cardLabel(c)}】` });
+        }
+      }
+      if (options.length === 0) return;
+      setPending(state, {
+        tag: "choice",
+        playerId: ctx.seat,
+        title: "谋断·移动牌",
+        prompt: `你于出牌阶段使用了足够花色/类别的牌，是否发动【谋断】移动场上的一张牌？`,
+        canPass: true,
+        timeoutMs: 20000,
+        data: { action: "mouduan_pick_card", options, ctx: { seat: ctx.seat } },
+      });
+      return;
+    }
+
+    // 乱武逐人结算：当前人对最近目标出杀，否则失去1点体力
+    case "luanwu_step": {
+      const rest: number[] = (ctx.remainingSeats as number[]).slice();
+      while (rest.length > 0) {
+        const t = state.players[rest[0]];
+        if (t && t.alive) break;
+        rest.shift();
+      }
+      if (rest.length === 0 || state.phase === "over") return;
+      const actor = state.players[rest[0]];
+      const others = alivePlayers(state).filter(q => q.seat !== actor.seat);
+      if (others.length === 0) return;
+      const minD = Math.min(...others.map(q => distanceBetween(state, actor.seat, q.seat)));
+      const nearestSeats = others.filter(q => distanceBetween(state, actor.seat, q.seat) === minD).map(q => q.seat);
+      const legalVictims = nearestSeats.filter(v => canPlayerShaOther(state, actor.seat, v));
+      const afterRest = rest.slice(1);
+
+      if (legalVictims.length > 0) {
+        setPending(state, {
+          tag: "choose_targets",
+          playerId: actor.seat,
+          title: "乱武·择敌",
+          prompt: `【乱武】请选择对一名距离最近（距离${minD}）的角色使用【杀】，或点击【失去1点体力】跳过出杀：`,
+          canPass: true,
+          timeoutMs: 20000,
+          data: {
+            action: "luanwu_pick_victim",
+            ctx: { jiaxuSeat: ctx.jiaxuSeat, remainingSeats: afterRest, actorSeat: actor.seat },
+            minTargets: 1,
+            maxTargets: 1,
+            allowedTargetSeats: legalVictims,
+          },
+        });
+      } else {
+        log(state, `${playerLabel(actor)}因【乱武】没有可攻击的最近目标，失去1点体力！`, "skill");
+        continueLuanwuLoseHp(state, actor.seat, ctx.jiaxuSeat, afterRest);
+      }
+      return;
+    }
+
     default:
       // 未知 followup 记录日志而不崩溃
       log(state, `内部提示：跳过了未识别的后续动作 ${action}`, "system");
   }
+}
+
+export function continueLuanwuLoseHp(state: EngineState, actorSeat: number, jiaxuSeat: number, rest: number[]): void {
+  const actor = state.players[actorSeat];
+  if (!actor || !actor.alive) return;
+  log(state, `${playerLabel(actor)}选择不打出【杀】，因【乱武】失去1点体力！`, "damage");
+  loseHp(state, actor, 1, "【乱武】");
+  const seq: any[] = [];
+  if (actor.hp <= 0) {
+    // 失去体力导致的濒死没有伤害来源，死亡无击杀奖惩
+    seq.push({ type: "dying", ev: { sourceSeat: null, targetSeat: actor.seat, amount: 0, nature: "normal", cardUids: [], cardNames: ["乱武"], channel: "skill", chainDepth: 0 } });
+  }
+  seq.push({ type: "skill_followup", action: "luanwu_step", ctx: { jiaxuSeat, remainingSeats: rest } });
+  pushNext(state, ...seq);
 }
 
 function pushNextPhase(state: EngineState, seat: number, next: "phase_judge" | "phase_draw"): void {

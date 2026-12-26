@@ -10,6 +10,7 @@ import {
   distanceBetween,
   drawCards,
   factionText,
+  isWanshaRestricted,
   isShownGeneralSkill,
   log,
   nextAliveSeat,
@@ -23,9 +24,9 @@ import type { DamageEvent, EngineState, PlayerState, QueueStep } from "./types";
 // 判断某玩家是否能为 dyingSeat 提供救援（桃/酒自救/急救/珠联标记）
 export function canPlayerHelpDying(state: EngineState, helper: PlayerState, dyingSeat: number): boolean {
   if (!helper.alive) return false;
-  if (getResponseAllowedUids(state, helper.seat, "tao", { dyingSeat }).length > 0) return true;
+  if (!isWanshaRestricted(state, helper.seat, dyingSeat) && getResponseAllowedUids(state, helper.seat, "tao", { dyingSeat }).length > 0) return true;
   if (helper.seat === dyingSeat && helper.hand.some(c => c.name === "jiu")) return true;
-  if (helper.marks.zhulian > 0 || helper.marks.yexinjia > 0) return true;
+  if (!isWanshaRestricted(state, helper.seat, dyingSeat) && (helper.marks.zhulian > 0 || helper.marks.yexinjia > 0)) return true;
   return false;
 }
 
@@ -120,7 +121,8 @@ export function applyDamageNumbers(state: EngineState, inputEv: DamageEvent): vo
   if (t.hp <= 0) {
     followSteps.push({ type: "dying", ev });
   }
-  followSteps.push({ type: "after_damage", ev, hpBefore });
+  // 受伤后先进入预明置/技能入口（暗曹操等可在此时选择亮将发动卖血技能）
+  followSteps.push({ type: "skill_followup", action: "damage_skills_entry", ctx: { ev, hpBefore } });
   followSteps.push(...chainSteps);
 
   pushNext(state, ...followSteps);

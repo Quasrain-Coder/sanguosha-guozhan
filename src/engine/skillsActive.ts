@@ -29,6 +29,17 @@ export function performFreeCard(
   if (!p || !p.alive) return;
   const label = opts?.label ?? cardLabel({ uid: "", name: cardName, suit: "spade", rank: 1 } as Card);
   log(state, `${playerLabel(p)}视为使用【${label}】`, "play");
+  state.lastCardPlay = {
+    cardName,
+    label,
+    suit: "heart",
+    rank: 1,
+    nature: opts?.nature,
+    sourceSeat,
+    targetSeats: targetSeats.slice(),
+    seq: ++state.nextPeekSeq,
+  };
+  bump(state);
 
   if (cardName === "sha") {
     if (opts?.countShaUse) p.shaUsed += 1;
@@ -198,9 +209,64 @@ export function executeActiveSkill(
       });
       return { ok: true };
     }
+    case "chuli": {
+      p.skillUseCounts.chuli = (p.skillUseCounts.chuli ?? 0) + 1;
+      const selfUids = [...p.hand.map(c => c.uid), ...(Object.values(p.equip).filter(Boolean) as Card[]).map(c => c.uid)];
+      log(state, `${playerLabel(p)}发动【除疠】，选定${targetSeats.length}名目标`, "skill");
+      setPending(state, {
+        tag: "choose_cards",
+        playerId,
+        title: "除疠·弃自己的牌",
+        prompt: `除疠：请先选择一张你自己的牌弃置（随后将为每个目标各选一张牌弃置）：`,
+        canPass: false,
+        timeoutMs: 25000,
+        data: {
+          action: "chuli_self_pay",
+          ctx: { ownerSeat: playerId, remainingTargets: targetSeats.slice(), blackSeats: [] },
+          minCards: 1,
+          maxCards: 1,
+          allowedCardUids: selfUids,
+        },
+      });
+      return { ok: true };
+    }
+    case "luanwu": {
+      p.limitedUsed.push("luanwu");
+      log(state, `${playerLabel(p)}发动限定技【乱武】！全场群雄逐鹿，不战则伤！`, "skill");
+      const order = alivePlayers(state).map(q => q.seat).filter(s => s !== playerId);
+      // 从贾诩下家开始座次顺序
+      const fromNext = aliveSeatsFromLocal(state, playerId);
+      pushNext(state, { type: "skill_followup", action: "luanwu_step", ctx: { jiaxuSeat: playerId, remainingSeats: fromNext } });
+      return { ok: true };
+    }
+    case "xiongyi": {
+      p.limitedUsed.push("xiongyi");
+      log(state, `${playerLabel(p)}发动限定技【雄异】！`, "skill");
+      for (const s of targetSeats) {
+        const q = state.players[s];
+        if (q && q.alive) drawCards(state, q, 3);
+      }
+      const minHp = Math.min(...alivePlayers(state).map(q => q.hp));
+      if (p.hp <= minHp) {
+        healPlayer(state, p, 1, "【雄异】");
+      }
+      bump(state);
+      return { ok: true };
+    }
     default:
       return { ok: false, reason: "未知主动技能" };
   }
+}
+
+function aliveSeatsFromLocal(state: EngineState, start: number): number[] {
+  const out: number[] = [];
+  const n = state.players.length;
+  let cur = start;
+  for (let i = 0; i < n; i++) {
+    cur = (cur + 1) % n;
+    if (state.players[cur]?.alive && cur !== start) out.push(cur);
+  }
+  return out;
 }
 
 // 提供一个可选无距离杀目标集合（神速）

@@ -1,8 +1,14 @@
 {
   "name": "sanguosha-guozhan",
   "version": "0.1.0",
-  "private": true,
-  "description": "个人版三国杀国战（自研服务器权威规则引擎与联机网页端）",
+  "private": false,
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Quasrain-Coder/sanguosha-guozhan.git"
+  },
+  "homepage": "https://github.com/Quasrain-Coder/sanguosha-guozhan",
+  "description": "自研三国杀国战好友联机网页游戏（服务器权威规则引擎 + React 原创立绘界面 + 断线重连 + AI 补位）",
   "scripts": {
     "typecheck": "tsc --noEmit",
     "test": "vitest run",

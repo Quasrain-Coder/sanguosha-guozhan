@@ -1,20 +1,20 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import type { ActiveSkillOption, GameCommand, GameView, PlayableCardOption, PlayerView, RoomView } from "../../shared/types";
+import type { ActiveSkillOption, Card, GameCommand, GameView, PlayableCardOption, PlayerView, RoomView } from "../../shared/types";
 import { isPerfectPair } from "../../engine/data/generals";
 import {
   CARD_INFO,
+  cardBackUrl,
   cardLabel,
   FACTION_LABEL,
-  factionClass,
-  factionNameLabel,
+  generalArtUrl,
   publicFactionLabel,
+  tableBgUrl,
 } from "../util";
 import { GeneralCandidateCard, GeneralDetailModal, GeneralSlotCard, HandCardView, HpRow } from "./CardViews";
 import {
   ActiveSkillModal,
   DiscardModal,
   MarkModal,
-  MiniCardFace,
   PeeksModal,
   PendingModal,
   RuleModal,
@@ -24,6 +24,16 @@ interface PendingPlayFlow {
   option: PlayableCardOption;
   uids: string[];
   pairFirst?: number;
+}
+
+function splitOpponents(list: PlayerView[]) {
+  const n = list.length;
+  if (n === 0) return { top: [] as PlayerView[], left: [] as PlayerView[], right: [] as PlayerView[] };
+  const topN = n <= 2 ? n : n <= 4 ? 2 : 3;
+  const top = list.slice(0, topN);
+  const rem = list.slice(topN);
+  const leftN = Math.ceil(rem.length / 2);
+  return { top, left: rem.slice(0, leftN), right: rem.slice(leftN) };
 }
 
 export function GameScreen(props: {
@@ -42,6 +52,7 @@ export function GameScreen(props: {
   const [showRule, setShowRule] = useState(false);
   const [showPeeks, setShowPeeks] = useState(false);
   const [showDiscard, setShowDiscard] = useState(false);
+  const [showFullLog, setShowFullLog] = useState(false);
   const [activeSkill, setActiveSkill] = useState<ActiveSkillOption | null>(null);
   const [showMark, setShowMark] = useState(false);
   const [selectedUids, setSelectedUids] = useState<string[]>([]);
@@ -55,30 +66,25 @@ export function GameScreen(props: {
   const logRef = useRef<HTMLDivElement | null>(null);
   useEffect(() => {
     if (logRef.current) logRef.current.scrollTop = logRef.current.scrollHeight;
-  }, [game.logs.length]);
+  }, [game.logs.length, showFullLog]);
 
   const controls = game.selfControls;
   const canAct = !!controls?.canEndPlay && !!myPlayer?.alive;
 
-  const otherPlayers = mySeat !== null ? game.players.filter(p => p.seat !== mySeat) : game.players;
-  const lastDiscardCards = game.discard.slice(-5).reverse();
+  const others = mySeat !== null ? game.players.filter(p => p.seat !== mySeat) : game.players;
+  const { top, left, right } = splitOpponents(others);
 
-  // 计算可显示的操作选项（根据当前选中的牌过滤）
   const matchedPlayOptions = useMemo(() => {
-    if (!controls || !canAct) return [];
-    if (selectedUids.length === 0) return [];
+    if (!controls || !canAct || selectedUids.length === 0) return [];
     return controls.playableCards.filter(opt => {
       const compat = opt.allCompatibleUids || opt.cardUids || [];
-      if (opt.recast) return selectedUids.every(u => compat.includes(u));
       return selectedUids.every(u => compat.includes(u));
     });
   }, [controls, canAct, selectedUids]);
 
-  const toggleHandUid = (uid: string) => {
+  const toggleCardUid = (uid: string) => {
     if (flow) setFlow(null);
-    if (!canAct) {
-      return;
-    }
+    if (!canAct) return;
     setSelectedUids(prev => prev.includes(uid) ? prev.filter(u => u !== uid) : [...prev, uid]);
   };
 
@@ -92,11 +98,10 @@ export function GameScreen(props: {
     } else {
       uids = (opt.cardUids || []).slice();
       setSelectedUids(uids);
-      props.onToast("已自动为你选好所需的牌（牌面已高亮）");
+      props.onToast("已自动为你配好所需的转化牌（已在手牌区高亮）");
     }
 
     if (opt.recast) {
-      // 若玩家选了多张可重铸牌就按所选数量重铸
       const recastUids = selectedUids.filter(u => compat.includes(u));
       const finalUids = recastUids.length > 0 ? recastUids : uids;
       onGameCmd({ kind: "recast_card", cardUids: finalUids, cardName: opt.cardName === "zhibi" ? "zhibi" : "tiesuo" });
@@ -104,9 +109,7 @@ export function GameScreen(props: {
       return;
     }
 
-    const minT = opt.needsTargets.min;
-    const maxT = opt.needsTargets.max;
-    if (minT === 0) {
+    if (opt.needsTargets.min === 0) {
       onGameCmd({
         kind: "play_card",
         cardUids: uids,
@@ -118,7 +121,6 @@ export function GameScreen(props: {
       setSelectedUids([]);
       return;
     }
-
     setFlow({ option: opt, uids });
   };
 
@@ -138,7 +140,7 @@ export function GameScreen(props: {
     if (opt.pairTargets) {
       if (flow.pairFirst === undefined) {
         if (opt.pairTargets.firstSeats.includes(seat)) setFlow({ ...flow, pairFirst: seat });
-        else props.onToast("请点击金色高亮的【持武器目标】");
+        else props.onToast("请点击金色发光的【持武器目标】");
         return;
       }
       const allowedSecond = opt.pairTargets.secondByFirst[flow.pairFirst] || [];
@@ -154,11 +156,10 @@ export function GameScreen(props: {
         setFlow(null);
         setSelectedUids([]);
       } else {
-        props.onToast("请点击金色高亮的【被攻击目标】");
+        props.onToast("请点击金色发光的【被攻击目标】");
       }
       return;
     }
-
     if (opt.needsTargets.seats.includes(seat)) {
       onGameCmd({
         kind: "play_card",
@@ -171,212 +172,273 @@ export function GameScreen(props: {
       setFlow(null);
       setSelectedUids([]);
     } else {
-      props.onToast("请点击金色高亮的可指定目标，或点上方取消");
+      props.onToast("请点击金色发光的可指定目标，或点上方取消");
     }
   };
 
-  const renderPlayerSeatCard = (p: PlayerView) => {
-    const isSelfCard = mySeat !== null && p.seat === mySeat;
+  const renderOpponentCard = (p: PlayerView) => {
     const known = game.myKnownGenerals[p.seat];
     const myTurn = game.phase === "playing" && game.currentTurn === p.seat && p.alive;
+    const targetable = flow && targetSeatClickable(p.seat);
     return (
       <div
         key={p.seat}
-        className={[
-          "seat-card",
-          !p.alive ? "dead" : "",
-          myTurn ? "current-turn" : "",
-          flow && targetSeatClickable(p.seat) ? "targetable" : "",
-        ].join(" ")}
+        className={`opp-card ${!p.alive ? "is-dead" : ""} ${myTurn ? "is-turn" : ""} ${targetable ? "targetable" : ""}`}
         onClick={() => handleSeatClick(p.seat)}
       >
-        <div className="seat-head">
-          <span className="seat-name">{p.seat + 1}号位 · {p.name}</span>
+        <div className="opp-head">
+          <span className="opp-title">{p.seat + 1}号位 · {p.name}</span>
           <div className="row" style={{ gap: 4 }}>
             {p.publicFaction !== "unknown" ? (
               <span className={`badge faction-${p.publicFaction}`}>{publicFactionLabel(p.publicFaction)}</span>
-            ) : p.realFactionForViewer && p.realFactionForViewer !== "unknown" ? (
-              <span className={`badge faction-${p.realFactionForViewer}`} title="你的真实势力（对手未亮）">{publicFactionLabel(p.realFactionForViewer)}?</span>
             ) : (
-              <span className="badge faction-unknown">未知</span>
+              <span className="badge faction-unknown">暗</span>
             )}
+            {p.isBot ? <span className="badge badge-gray">AI</span> : null}
+            {!p.connected && !p.isBot ? <span className="badge badge-red">离</span> : null}
+            {p.autoPlay && p.connected && !p.isBot ? <span className="badge badge-gold">托</span> : null}
           </div>
         </div>
-        <div className="row" style={{ gap: 4, marginBottom: 6 }}>
-          {p.isBot ? <span className="badge badge-gray">AI</span> : null}
-          {room.seats[p.seat]?.isHost ? <span className="badge badge-gold">房主</span> : null}
-          {!p.connected && !p.isBot ? <span className="badge badge-red">离线托管</span> : null}
-          {p.autoPlay && p.connected && !p.isBot ? <span className="badge badge-gold">托管中</span> : null}
-          {myTurn ? <span className="badge badge-green">行动中</span> : null}
-          {!p.alive ? <span className="badge badge-red">已阵亡</span> : null}
-          {p.lastAction && p.alive ? <span className="muted" style={{ fontSize: 10 }}>{p.lastAction}</span> : null}
-        </div>
-
-        <div className="general-slots">
-          <GeneralSlotCard
-            slotLabel="主将"
-            general={p.mainGeneral}
-            hidden={p.mainHidden}
-            isSelf={isSelfCard}
-            onClick={() => p.mainGeneral && setInspectId(p.mainGeneral.id)}
-            onReveal={isSelfCard && controls?.canShow[0] ? () => onGameCmd({ kind: "show_general", slot: 0 }) : undefined}
-            knownHint={p.mainHidden ? known?.main : undefined}
-          />
-          <GeneralSlotCard
-            slotLabel="副将"
-            general={p.viceGeneral}
-            hidden={p.viceHidden}
-            isSelf={isSelfCard}
-            onClick={() => p.viceGeneral && setInspectId(p.viceGeneral.id)}
-            onReveal={isSelfCard && controls?.canShow[1] ? () => onGameCmd({ kind: "show_general", slot: 1 }) : undefined}
-            knownHint={p.viceHidden ? known?.vice : undefined}
-          />
-        </div>
-
-        <HpRow hp={p.hp} maxHp={p.maxHp} singleHp={p.singleHp} />
-
-        <div className="mini-chips">
-          <span className="chip" title="手牌数量">{p.isBot || !isSelfCard ? `手牌 ${p.handCount}` : `手牌 ${p.handCount}`}</span>
-          {p.chained ? <span className="chip chip-chain">🔗 连环</span> : null}
-          {p.overflowCount > 0 ? <span className="chip">将上置牌 {p.overflowCount}</span> : null}
-          {p.marks.xianqu > 0 ? <span className="chip">先驱×{p.marks.xianqu}</span> : null}
-          {p.marks.zhulian > 0 ? <span className="chip">珠联×{p.marks.zhulian}</span> : null}
-          {p.marks.yinyang > 0 ? <span className="chip">阴阳鱼×{p.marks.yinyang}</span> : null}
-        </div>
-
-        {Object.keys(p.equip).length > 0 || p.judge.length > 0 ? (
-          <div className="mini-chips">
-            {Object.entries(p.equip).map(([k, c]) => c ? (
-              <span key={k} className="chip" title={CARD_INFO[c.name].desc}>
-                {slotShortName(k)}:{cardLabel(c)}
-              </span>
-            ) : null)}
-            {p.judge.map(c => (
-              <span key={c.uid} className="chip chip-judge" title={CARD_INFO[c.name].desc}>判:{cardLabel(c)}</span>
-            ))}
+        <div className="opp-body">
+          <div className="opp-gen-pair">
+            <GeneralSlotCard
+              slotLabel="主将"
+              general={p.mainGeneral}
+              hidden={p.mainHidden}
+              isSelf={false}
+              onClick={() => p.mainGeneral && setInspectId(p.mainGeneral.id)}
+              knownHint={p.mainHidden ? known?.main : undefined}
+            />
+            <GeneralSlotCard
+              slotLabel="副将"
+              general={p.viceGeneral}
+              hidden={p.viceHidden}
+              isSelf={false}
+              onClick={() => p.viceGeneral && setInspectId(p.viceGeneral.id)}
+              knownHint={p.viceHidden ? known?.vice : undefined}
+            />
           </div>
-        ) : null}
+          <div className="opp-info">
+            <HpRow hp={p.hp} maxHp={p.maxHp} singleHp={p.singleHp} />
+            <div className="mini-chips">
+              <span className="chip">手牌 {p.handCount}</span>
+              {p.chained ? <span className="chip chip-chain">🔗</span> : null}
+              {p.turnedOver ? <span className="chip chip-judge">翻面</span> : null}
+              {p.overflowCount > 0 ? <span className="chip">扣{p.overflowCount}</span> : null}
+            </div>
+            <div className="mini-chips marks-line">
+              {p.marks.xianqu > 0 ? <span className="mini-mark">驱{p.marks.xianqu}</span> : null}
+              {p.marks.zhulian > 0 ? <span className="mini-mark">珠{p.marks.zhulian}</span> : null}
+              {p.marks.yinyang > 0 ? <span className="mini-mark">鱼{p.marks.yinyang}</span> : null}
+            </div>
+            {Object.keys(p.equip).length + p.judge.length > 0 ? (
+              <div className="mini-chips opp-equips">
+                {Object.entries(p.equip).map(([k, c]) => c ? (
+                  <span key={k} className="chip equip-chip" title={CARD_INFO[c.name].desc}>{cardLabel(c)}</span>
+                ) : null)}
+                {p.judge.map(c => <span key={c.uid} className="chip chip-judge" title={CARD_INFO[c.name].desc}>{cardLabel(c)}</span>)}
+              </div>
+            ) : null}
+            {!p.alive ? <div className="dead-stamp">阵 亡</div> : null}
+            {myTurn && p.alive ? <div className="turn-flag">行动中…</div> : null}
+          </div>
+        </div>
       </div>
     );
   };
 
   return (
-    <div style={{ width: "100%" }}>
+    <div className="board-page">
+      {/* 顶部状态栏 */}
+      <div className="board-topbar">
+        <div className="row" style={{ gap: 10 }}>
+          <span className="board-seal">国</span>
+          {game.phase === "playing" ? <span className="board-round">第 {game.turnNumber} 回合</span> : null}
+          <span className="board-phase">{game.phaseLabel}</span>
+          <span className="muted">牌堆余 {game.deckCount}</span>
+        </div>
+        <div className="row" style={{ gap: 6 }}>
+          <button className="btn btn-sm" onClick={() => setShowPeeks(true)}>密报{game.myPeeks.length ? `·${game.myPeeks.length}` : ""}</button>
+          <button className="btn btn-sm" onClick={() => setShowDiscard(true)}>弃牌堆·{game.discard.length}</button>
+          <button className="btn btn-sm" onClick={() => setShowRule(true)}>规则</button>
+        </div>
+      </div>
+
       {game.phase === "choose" ? (
         <ChoosePhaseView
           game={game}
           roomId={room.roomId}
           onGameCmd={onGameCmd}
-          renderSeatsSummary={true}
+          onInspect={id => setInspectId(id)}
         />
       ) : (
-        <>
-          {/* 状态摘要条 */}
-          <div className="topbar" style={{ marginBottom: 8 }}>
-            <div className="row" style={{ gap: 12 }}>
-              <span className="badge badge-gold">第 {game.turnNumber} 回合</span>
-              <span style={{ fontWeight: 700 }}>{game.phaseLabel}</span>
-              <span className="muted">当前行动：{game.players[game.currentTurn]?.name || "-"}</span>
-            </div>
-            <div className="row" style={{ gap: 8 }}>
-              <span className="muted">牌堆 {game.deckCount} 张</span>
-              <button className="btn btn-sm" onClick={() => setShowDiscard(true)}>弃牌堆({game.discard.length})</button>
-              <button className="btn btn-sm" onClick={() => setShowRule(true)}>规则</button>
-            </div>
-          </div>
-
-          {/* 游戏结束横幅 */}
+        <div
+          className="arena-table"
+          style={{
+            backgroundImage: `linear-gradient(rgba(20,14,9,0.42), rgba(18,12,8,0.55)), url(${tableBgUrl()})`,
+          }}
+        >
+          {/* 结束横幅 */}
           {game.phase === "over" && game.winner ? (
-            <div className="panel" style={{ borderColor: "#d4af37", background: "linear-gradient(90deg, rgba(212,175,55,0.24), rgba(35,27,18,0.95))", textAlign: "center", padding: 16 }}>
-              <div style={{ fontSize: 24, fontWeight: 900, color: "#ffd76a" }}>🏆 {publicFactionLabel(game.winner.faction)}势力 获胜！</div>
-              <div className="muted mt8 mb8">
-                胜者：{game.winner.seats.map(s => `${s + 1}号位·${game.players[s]?.name}`).join("、")}（全场武将已亮出，点击武将卡可查看技能复盘）
+            <div className="win-banner">
+              <div className="win-banner-title">【{publicFactionLabel(game.winner.faction)}】势力 天下归心</div>
+              <div className="win-banner-sub">
+                胜者：{game.winner.seats.map(s => `${game.players[s]?.name}`).join("、")}（点击武将牌可放大复盘技能）
               </div>
-              <div className="row" style={{ justifyContent: "center" }}>
+              <div className="mt8">
                 {isHost ? (
-                  <button className="btn btn-primary" onClick={() => onRoomCmd({ type: "rematch" })}>再来一局（回到房间大厅）</button>
+                  <button className="btn btn-primary" onClick={() => onRoomCmd({ type: "rematch" })}>再来一局</button>
                 ) : (
-                  <span className="muted">等待房主点击「再来一局」…</span>
+                  <span className="badge badge-gold">等待房主发起下一局…</span>
                 )}
               </div>
             </div>
           ) : null}
 
-          {/* 选目标提示横幅 */}
+          {/* 选目标 / 等待提示 */}
           {flow ? (
-            <div className="pending-banner mine">
-              <div>
+            <div className="target-flow-bar">
+              <span>
                 {flow.option.pairTargets
                   ? flow.pairFirst === undefined
-                    ? `【${flow.option.label}】第1步：点击高亮的【持有武器】座位`
-                    : `【${flow.option.label}】第2步：点击高亮的【让 TA 攻击】座位`
-                  : `【${flow.option.label}】请点击牌桌上金色高亮的座位指定目标`}
-              </div>
-              <button className="btn btn-sm" onClick={() => setFlow(null)}>取消出牌</button>
+                    ? `【${flow.option.label}】第1步：点击发光的【持有武器】座位`
+                    : `【${flow.option.label}】第2步：点击发光的【让 TA 攻击】座位`
+                  : `【${flow.option.label}】请点击发光的座位指定目标`}
+              </span>
+              <button className="btn btn-sm" onClick={() => setFlow(null)}>取消</button>
+            </div>
+          ) : game.pending ? (
+            <div className={`pending-strip ${game.pending.playerId === mySeat ? "mine" : ""}`}>
+              <span>{game.pending.playerId === mySeat ? `⚔ 轮到你响应：${game.pending.title}` : `⏳ ${game.pending.publicSummary}`}</span>
             </div>
           ) : null}
 
-          {/* 全场公共 pending 提示（非自己作答时也显示进度） */}
-          {game.pending && game.pending.playerId !== mySeat ? (
-            <div className="pending-banner">
-              <span>⏳ {game.pending.publicSummary}</span>
-              <span className="muted">请稍候，倒计时结束将自动托管响应</span>
-            </div>
-          ) : null}
-
-          {/* 其他座位 */}
-          <div className={room.mySeat !== null ? "board-other-grid" : "board-other-grid"} style={room.mySeat === null ? { gridTemplateColumns: "repeat(auto-fill, minmax(230px, 1fr))" } : undefined}>
-            {otherPlayers.map(p => renderPlayerSeatCard(p))}
-          </div>
-
-          {/* 中央弃牌与日志 */}
-          <div className="center-strip">
-            <div className="panel" style={{ marginBottom: 0, padding: 10 }}>
-              <div className="row space-between mb8">
-                <b className="gold-text">桌面近况</b>
-                <div className="row" style={{ gap: 4 }}>
-                  <button className="btn btn-sm" onClick={() => setShowRule(true)}>玩法规则</button>
-                  <button className="btn btn-sm" onClick={() => setShowPeeks(true)}>密报{game.myPeeks.length > 0 ? `(${game.myPeeks.length})` : ""}</button>
-                </div>
-              </div>
-              {lastDiscardCards.length > 0 ? (
-                <>
-                  <div className="muted mb8">最近弃置的牌：</div>
-                  <div className="row" style={{ gap: 6, alignItems: "flex-start", overflowX: "auto" }}>
-                    {lastDiscardCards.map(c => (
-                      <div key={c.uid} style={{ transform: "scale(0.72)", transformOrigin: "top left", width: 66, marginRight: -24, marginBottom: -36 }}>
-                        <MiniCardFace card={c} />
-                      </div>
-                    ))}
-                  </div>
-                </>
-              ) : (
-                <div className="muted">尚未有牌进入弃牌堆</div>
-              )}
-            </div>
-            <div className="panel" style={{ marginBottom: 0, padding: 10 }}>
-              <div className="row space-between mb8"><b className="gold-text">战局日志</b><span className="muted">实时</span></div>
-              <div className="log-box" ref={logRef} style={{ maxHeight: 150 }}>
-                {game.logs.map(l => (
-                  <div key={l.seq} className={`log-entry log-${l.kind || "play"}`}>{l.text}</div>
-                ))}
-              </div>
+          {/* 环绕座位牌桌 */}
+          <div className="arena-ring">
+            <div className="ring-top">{top.map(p => renderOpponentCard(p))}</div>
+            <div className="ring-middle">
+              <div className="ring-side left">{left.map(p => renderOpponentCard(p))}</div>
+              <CenterStage game={game} showFullLog={showFullLog} onToggleLog={() => setShowFullLog(v => !v)} logRef={logRef} />
+              <div className="ring-side right">{right.map(p => renderOpponentCard(p))}</div>
             </div>
           </div>
 
-          {/* 自己手牌与操作区 */}
+          {/* 自己的主将台 */}
           {myPlayer ? (
-            <div className="self-panel">
-              <div className="row space-between mb8">
-                <div className="row">
-                  <b>{mySeat! + 1}号位 · {myPlayer.name}（你）</b>
-                  <span className={`badge faction-${myPlayer.realFactionForViewer || myPlayer.publicFaction}`}>
-                    真实势力：{publicFactionLabel(myPlayer.realFactionForViewer || myPlayer.publicFaction)}
-                  </span>
-                  {myPlayer.chained ? <span className="chip chip-chain">🔗 连环中</span> : null}
-                  {myPlayer.overflowCount > 0 ? <span className="chip">空城扣置 {myPlayer.overflowCount} 张（下回合摸牌收回）</span> : null}
+            <div className={`self-dais ${game.currentTurn === mySeat && myPlayer.alive ? "is-my-turn" : ""}`}>
+              <div className="self-dais-main">
+                <div className="self-portraits">
+                  <GeneralSlotCard
+                    slotLabel="主将"
+                    general={myPlayer.mainGeneral}
+                    hidden={myPlayer.mainHidden}
+                    isSelf={true}
+                    onClick={() => myPlayer.mainGeneral && setInspectId(myPlayer.mainGeneral.id)}
+                    onReveal={controls?.canShow[0] ? () => onGameCmd({ kind: "show_general", slot: 0 }) : undefined}
+                  />
+                  <GeneralSlotCard
+                    slotLabel="副将"
+                    general={myPlayer.viceGeneral}
+                    hidden={myPlayer.viceHidden}
+                    isSelf={true}
+                    onClick={() => myPlayer.viceGeneral && setInspectId(myPlayer.viceGeneral.id)}
+                    onReveal={controls?.canShow[1] ? () => onGameCmd({ kind: "show_general", slot: 1 }) : undefined}
+                  />
                 </div>
-                <div className="row">
+
+                <div className="self-status-col">
+                  <div className="row" style={{ gap: 6 }}>
+                    <b className="self-name">{myPlayer.name}</b>
+                    <span className={`badge faction-${myPlayer.realFactionForViewer || myPlayer.publicFaction}`}>
+                      {publicFactionLabel(myPlayer.realFactionForViewer || myPlayer.publicFaction)}
+                    </span>
+                    {!myPlayer.alive ? <span className="badge badge-red">已阵亡</span> : null}
+                    {myPlayer.chained ? <span className="chip chip-chain">连环</span> : null}
+                    {myPlayer.turnedOver ? <span className="chip chip-judge">已翻面</span> : null}
+                    {myPlayer.overflowCount > 0 ? <span className="chip">空城扣置 {myPlayer.overflowCount} 张</span> : null}
+                  </div>
+                  <HpRow hp={myPlayer.hp} maxHp={myPlayer.maxHp} singleHp={myPlayer.singleHp} />
+                  <div className="mini-chips">
+                    {Object.entries(myPlayer.equip).map(([k, c]) => c ? (
+                      <button
+                        key={k}
+                        className={`chip equip-chip ${selectedUids.includes(c.uid) ? "selected-chip" : ""}`}
+                        style={{ cursor: canAct ? "pointer" : "default" }}
+                        title={`${CARD_INFO[c.name].desc}（点击可选中用于技能/转化）`}
+                        onClick={() => toggleCardUid(c.uid)}
+                      >
+                        {slotLabelShort(k)}·{cardLabel(c)}
+                      </button>
+                    ) : null)}
+                    {myPlayer.judge.map(c => <span key={c.uid} className="chip chip-judge" title={CARD_INFO[c.name].desc}>{cardLabel(c)}</span>)}
+                  </div>
+                </div>
+
+                {/* 操作与技能区 */}
+                <div className="self-actions-col">
+                  {canAct && controls ? (
+                    <>
+                      {controls.activeSkills.length > 0 ? (
+                        <div className="skill-btn-row">
+                          {controls.activeSkills.map(sk => (
+                            <button
+                              key={sk.skillId}
+                              className={`btn btn-sm skill-trigger-btn ${sk.limited ? "limit-skill" : ""}`}
+                              disabled={!sk.enabled}
+                              title={sk.enabled ? sk.desc : sk.reason || sk.desc}
+                              onClick={() => setActiveSkill(sk)}
+                            >
+                              {sk.name}
+                            </button>
+                          ))}
+                        </div>
+                      ) : null}
+                      {controls.marksUsable.length > 0 ? (
+                        <div className="skill-btn-row mt8">
+                          {controls.marksUsable.map(m => (
+                            <button
+                              key={m.mark}
+                              className="btn btn-sm mark-trigger-btn"
+                              onClick={() => {
+                                if (m.mark === "xianqu") setShowMark(true);
+                                else onGameCmd({ kind: "use_mark", mark: m.mark });
+                              }}
+                              title="点击使用标记"
+                            >
+                              {m.mark === "xianqu" ? "先驱" : m.mark === "zhulian" ? "珠联" : "阴阳鱼"}×{m.count}
+                              {m.mark !== "xianqu" ? (m.mark === "zhulian" ? "摸2" : "摸1") : ""}
+                            </button>
+                          ))}
+                        </div>
+                      ) : null}
+
+                      {selectedUids.length > 0 ? (
+                        <div className="play-choice-bar">
+                          {matchedPlayOptions.length > 0 ? (
+                            matchedPlayOptions.map((opt, idx) => (
+                              <button key={`${opt.cardName}_${opt.viaSkillId || ""}_${opt.option || ""}_${idx}`} className="btn btn-sm btn-primary" onClick={() => handlePlayOptionClick(opt)}>
+                                {opt.recast ? `重铸所选${selectedUids.length}张(摸${selectedUids.length})` : `${opt.label}${opt.needsTargets.min > 0 ? "→" : ""}`}
+                              </button>
+                            ))
+                          ) : (
+                            <span className="muted">所选牌暂无可用出法</span>
+                          )}
+                          <button className="btn btn-sm btn-ghost" onClick={() => setSelectedUids([])}>清空</button>
+                        </div>
+                      ) : (
+                        <div className="turn-tip-line">
+                          {game.currentTurn === myPlayer.seat && !game.pending ? "轮到你了：点手牌出牌 / 点技能发动 / 明置武将" : "提示：点武将牌看技能大图；暗将可在响应时预明置"}
+                        </div>
+                      )}
+                    </>
+                  ) : (
+                    <div className="turn-tip-line">
+                      {!myPlayer.alive ? "你已阵亡，静观队友逐鹿。" : game.pending ? (game.pending.playerId === mySeat ? "请处理响应窗口" : "正在等待其他玩家响应…") : `正在观看 ${game.players[game.currentTurn]?.name || ""} 的行动…`}
+                    </div>
+                  )}
+                </div>
+
+                <div className="self-turn-btns">
                   {myPlayer.alive ? (
                     <button
                       className={`btn btn-sm ${myPlayer.autoPlay ? "btn-primary" : ""}`}
@@ -385,151 +447,54 @@ export function GameScreen(props: {
                       {myPlayer.autoPlay ? "取消托管" : "托管"}
                     </button>
                   ) : null}
-                </div>
-              </div>
-
-              <div className="row" style={{ alignItems: "stretch", gap: 10, flexWrap: "wrap" }}>
-                <div style={{ flex: "0 0 260px", maxWidth: "100%" }}>
-                  <div className="general-slots">
-                    <GeneralSlotCard
-                      slotLabel="主将"
-                      general={myPlayer.mainGeneral}
-                      hidden={myPlayer.mainHidden}
-                      isSelf={true}
-                      onClick={() => myPlayer.mainGeneral && setInspectId(myPlayer.mainGeneral.id)}
-                      onReveal={controls?.canShow[0] ? () => onGameCmd({ kind: "show_general", slot: 0 }) : undefined}
-                    />
-                    <GeneralSlotCard
-                      slotLabel="副将"
-                      general={myPlayer.viceGeneral}
-                      hidden={myPlayer.viceHidden}
-                      isSelf={true}
-                      onClick={() => myPlayer.viceGeneral && setInspectId(myPlayer.viceGeneral.id)}
-                      onReveal={controls?.canShow[1] ? () => onGameCmd({ kind: "show_general", slot: 1 }) : undefined}
-                    />
-                  </div>
-                  <HpRow hp={myPlayer.hp} maxHp={myPlayer.maxHp} singleHp={myPlayer.singleHp} />
-                  <div className="mini-chips">
-                    {Object.entries(myPlayer.equip).map(([k, c]) => c ? (
-                      <button
-                        key={k}
-                        className={`chip ${selectedUids.includes(c.uid) ? "chip-chain" : ""}`}
-                        style={{ cursor: canAct ? "pointer" : "default", borderColor: selectedUids.includes(c.uid) ? "#d4af37" : undefined }}
-                        title={`${CARD_INFO[c.name].desc}（出牌阶段点击可选中用于技能/转化）`}
-                        onClick={() => canAct && toggleHandUid(c.uid)}
-                      >
-                        {slotShortName(k)}:{cardLabel(c)}
-                      </button>
-                    ) : null)}
-                    {myPlayer.judge.map(c => <span key={c.uid} className="chip chip-judge" title={CARD_INFO[c.name].desc}>判定:{cardLabel(c)}</span>)}
-                  </div>
-                </div>
-
-                {/* 技能、标记、结束回合按钮 */}
-                <div style={{ flex: 1, minWidth: 220 }}>
                   {canAct ? (
-                    <>
-                      {controls && controls.activeSkills.length > 0 ? (
-                        <div className="mb8">
-                          <div className="muted mb8">主动技能：</div>
-                          <div className="row" style={{ gap: 6 }}>
-                            {controls.activeSkills.map(sk => (
-                              <button
-                                key={sk.skillId}
-                                className="btn btn-sm"
-                                disabled={!sk.enabled}
-                                title={sk.enabled ? sk.desc : sk.reason || sk.desc}
-                                onClick={() => setActiveSkill(sk)}
-                              >
-                                {sk.name}
-                              </button>
-                            ))}
-                          </div>
-                        </div>
-                      ) : null}
-                      {controls && controls.marksUsable.length > 0 ? (
-                        <div className="mb8">
-                          <div className="muted mb8">使用标记：</div>
-                          <div className="row" style={{ gap: 6 }}>
-                            {controls.marksUsable.map(m => (
-                              <button
-                                key={m.mark}
-                                className="btn btn-sm"
-                                onClick={() => {
-                                  if (m.mark === "xianqu") setShowMark(true);
-                                  else onGameCmd({ kind: "use_mark", mark: m.mark });
-                                }}
-                              >
-                                {m.mark === "xianqu" ? "先驱" : m.mark === "zhulian" ? "珠联璧合" : "阴阳鱼"}×{m.count}
-                                {m.mark === "zhulian" ? "（摸2）" : m.mark === "yinyang" ? "（摸1）" : ""}
-                              </button>
-                            ))}
-                          </div>
-                        </div>
-                      ) : null}
-                      <div className="row mt8" style={{ justifyContent: "space-between" }}>
-                        <div className="muted">
-                          {selectedUids.length > 0 ? `已选 ${selectedUids.length} 张牌` : "点选下方手牌即可查看可用出法"}
-                        </div>
-                        <button className="btn btn-primary" onClick={() => onGameCmd({ kind: "end_play" })}>结束出牌</button>
-                      </div>
-                    </>
-                  ) : (
-                    <div className="muted" style={{ padding: "10px 0" }}>
-                      {!myPlayer.alive
-                        ? "你已阵亡，正在旁观本局剩余战斗。"
-                        : game.pending
-                          ? game.pending.playerId === mySeat
-                            ? "请处理屏幕中央的响应窗口"
-                            : `等待其他玩家响应（${game.pending.publicSummary}）`
-                          : `现在是 ${game.players[game.currentTurn]?.name || "其他玩家"} 的${game.phaseLabel}，请稍候…`}
-                    </div>
-                  )}
+                    <button data-testid="end-turn" className="end-turn-btn" onClick={() => onGameCmd({ kind: "end_play" })}>结束<br />回合</button>
+                  ) : null}
                 </div>
               </div>
 
-              {/* 出牌选项操作栏 */}
-              {canAct && selectedUids.length > 0 ? (
-                <div className="action-bar">
-                  {matchedPlayOptions.length > 0 ? (
-                    matchedPlayOptions.map((opt, idx) => (
-                      <button key={`${opt.cardName}_${opt.viaSkillId || ""}_${opt.option || ""}_${idx}`} className="btn btn-sm btn-primary" onClick={() => handlePlayOptionClick(opt)}>
-                        {opt.recast ? `重铸已选${selectedUids.length}张（摸${selectedUids.length}）` : `使用【${opt.label}】${opt.needsTargets.min > 0 ? "→" : ""}`}
-                      </button>
-                    ))
-                  ) : (
-                    <span className="muted">当前所选牌在此刻没有可用的出牌方式（可取消选择或换其他牌；也可试试下方技能按钮）</span>
-                  )}
-                  <button className="btn btn-sm btn-ghost" onClick={() => setSelectedUids([])}>取消选牌</button>
-                </div>
-              ) : null}
-
-              {/* 手牌区 */}
-              <div className="hand-scroll">
+              {/* 手牌扇 */}
+              <div className="hand-fan-wrap">
                 {myPlayer.hand.length === 0 ? (
-                  <div className="muted" style={{ padding: 20 }}>{myPlayer.alive ? "你的手牌已空" : "—"}</div>
+                  <div className="muted" style={{ padding: "18px 0" }}>{myPlayer.alive ? "手牌已空" : "—"}</div>
                 ) : (
-                  myPlayer.hand.map(c => (
-                    <HandCardView
-                      key={c.uid}
-                      card={c}
-                      selected={selectedUids.includes(c.uid)}
-                      disabled={!canAct}
-                      onClick={() => toggleHandUid(c.uid)}
-                    />
-                  ))
+                  <div className={`hand-fan ${myPlayer.hand.length > 9 ? "many" : ""}`}>
+                    {myPlayer.hand.map((c, idx) => {
+                      const n = myPlayer.hand.length;
+                      const center = (n - 1) / 2;
+                      const rot = n <= 12 ? (idx - center) * 1.6 : 0;
+                      const arcY = n <= 12 ? Math.pow(Math.abs(idx - center), 1.4) * 1.3 : 0;
+                      const selected = selectedUids.includes(c.uid);
+                      return (
+                        <div
+                          key={c.uid}
+                          className={`fan-card-item ${selected ? "is-up" : ""}`}
+                          style={{
+                            ["--fan-rot" as string]: `${rot}deg`,
+                            ["--fan-y" as string]: `${arcY}px`,
+                            zIndex: selected ? 60 : idx + 1,
+                          }}
+                        >
+                          <HandCardView
+                            card={c}
+                            selected={selected}
+                            disabled={!canAct}
+                            onClick={() => toggleCardUid(c.uid)}
+                          />
+                        </div>
+                      );
+                    })}
+                  </div>
                 )}
               </div>
             </div>
           ) : (
-            <div className="panel mt8" style={{ textAlign: "center" }}>
-              <div className="muted mb8">你正在以观众身份观看本场国战（看不到任何人的手牌和暗将）</div>
-            </div>
+            <div className="spectator-strip">观众视角 · 所有人的暗将与手牌均受保护不可见</div>
           )}
-        </>
+        </div>
       )}
 
-      {/* 各类弹窗 */}
+      {/* 弹窗 */}
       {game.pending && game.pending.playerId === mySeat ? (
         <PendingModal
           key={`${game.pending.tag}_${game.pending.playerId}_${game.pending.deadline}_${game.turnNumber}`}
@@ -569,23 +534,88 @@ export function GameScreen(props: {
   );
 }
 
-// 选将阶段独立组件（管理本地主/副将选择）
+// 中央战局舞台
+function CenterStage(props: {
+  game: GameView;
+  showFullLog: boolean;
+  onToggleLog: () => void;
+  logRef: React.RefObject<HTMLDivElement | null>;
+}) {
+  const { game } = props;
+  const play = game.lastCardPlay;
+  const curName = game.players[game.currentTurn]?.name || "";
+  const highlightLog = [...game.logs].reverse().find(l => l.kind === "win" || l.kind === "skill" || l.kind === "reveal" || l.kind === "death");
+
+  return (
+    <div className="center-stage">
+      <div className="stage-turn-plaque">
+        <span className="stage-plaque-turn">{game.phase === "over" ? "对局落幕" : `第 ${game.turnNumber} 回合`}</span>
+        <span className="stage-plaque-sep">·</span>
+        <span className="stage-plaque-player">{curName}</span>
+        <span className="stage-plaque-phase">{game.phaseLabel}</span>
+      </div>
+
+      <div className="stage-show-zone">
+        {play ? (
+          <div key={play.seq} className="stage-card-anim">
+            <div className="stage-big-card">
+              <HandCardView card={{
+                uid: "stage_show",
+                name: play.cardName,
+                suit: play.suit,
+                rank: play.rank,
+                ...(play.nature ? { nature: play.nature } : {}),
+                ...(play.guo ? { guo: true } : {}),
+              } as Card} />
+            </div>
+            <div className="stage-card-caption">
+              <b>{game.players[play.sourceSeat]?.name || ""}</b>
+              {play.targetSeats.length > 0 ? (
+                <span className="muted"> → {play.targetSeats.map(s => game.players[s]?.name || "").join("、")}</span>
+              ) : null}
+            </div>
+            <div className="stage-card-title">【{play.label}】</div>
+          </div>
+        ) : (
+          <div className="stage-idle">
+            <img src={cardBackUrl()} alt="牌堆" className="stage-back-img" />
+            <div className="stage-idle-text">烽火将起 · 静候出招</div>
+          </div>
+        )}
+      </div>
+
+      {highlightLog ? <div className="stage-highlight-log">{highlightLog.text}</div> : null}
+
+      <div className="stage-log-box">
+        <div className="row space-between mb8">
+          <span className="muted" style={{ fontSize: 11 }}>战局纪要</span>
+          <button className="btn btn-ghost btn-sm" style={{ padding: "0 4px", fontSize: 11 }} onClick={props.onToggleLog}>
+            {props.showFullLog ? "收起" : "展开全部"}
+          </button>
+        </div>
+        <div className="log-box" ref={props.logRef} style={{ maxHeight: props.showFullLog ? 260 : 76, minHeight: 64 }}>
+          {game.logs.slice(props.showFullLog ? -120 : -25).map(l => (
+            <div key={l.seq} className={`log-entry log-${l.kind || "play"}`}>{l.text}</div>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// 选将界面：立绘大卡片 + 主副将缩略预览
 function ChoosePhaseView(props: {
   game: GameView;
   roomId: string;
   onGameCmd: (cmd: GameCommand) => void;
-  renderSeatsSummary: boolean;
+  onInspect: (id: string) => void;
 }) {
-  const { game, onGameCmd } = props;
+  const { game, onGameCmd, onInspect } = props;
   const [sel, setSel] = useState<{ main: string | null; vice: string | null }>({ main: null, vice: null });
-  const mainSel = sel.main;
-  const viceSel = sel.vice;
   const [error, setError] = useState("");
-
   const candidates = game.candidates || [];
   const hasChosen = game.viewerSeat !== null && game.chooseReadySeats.includes(game.viewerSeat);
 
-  // 使用函数式状态更新：即使同一帧内连续快速点击两次，也严格按顺序推进主/副槽，绝不读旧闭包
   const handleClickCand = (id: string) => {
     setError("");
     setSel(prev => {
@@ -593,94 +623,87 @@ function ChoosePhaseView(props: {
       if (id === prev.vice) return { ...prev, vice: null };
       if (!prev.main) return { main: id, vice: prev.vice };
       if (!prev.vice) {
-        if (factionOf(id) === factionOf(prev.main)) {
-          return { main: prev.main, vice: id };
-        } else {
-          setError("国战双将须同一势力，已替换主将选择，请再选一张同势力的副将");
-          return { main: id, vice: null };
-        }
+        if (factionOf(id) === factionOf(prev.main)) return { main: prev.main, vice: id };
+        setError("国战双将须同一势力：已替换主将，请再选一张同势力副将");
+        return { main: id, vice: null };
       }
-      if (factionOf(id) === factionOf(prev.main)) {
-        return { main: prev.main, vice: id };
-      }
-      const nextVice = prev.vice && factionOf(prev.vice) === factionOf(id) ? prev.vice : null;
-      return { main: id, vice: nextVice };
+      if (factionOf(id) === factionOf(prev.main)) return { main: prev.main, vice: id };
+      return { main: id, vice: prev.vice && factionOf(prev.vice) === factionOf(id) ? prev.vice : null };
     });
   };
 
   const pairHintFor = (id: string): string | undefined => {
     for (const other of candidates) {
-      if (other !== id && isPerfectPair(id, other)) {
-        return `与候选中的【${nameOf(other)}】珠联璧合`;
-      }
+      if (other !== id && isPerfectPair(id, other)) return `与【${nameOf(other)}】珠联璧合`;
     }
     return undefined;
   };
 
-  const validPair = !!mainSel && !!viceSel && factionOf(mainSel) === factionOf(viceSel);
+  const validPair = !!sel.main && !!sel.vice && factionOf(sel.main) === factionOf(sel.vice);
 
   return (
-    <div style={{ maxWidth: 1080, margin: "0 auto" }}>
-      <div className="panel">
-        <div className="row space-between mb8">
-          <div>
-            <h3 className="panel-title" style={{ marginBottom: 4 }}>国战选将阶段</h3>
-            <div className="muted">房间 {props.roomId} · 请选择 2 名<b>同势力</b>武将组成双将（暗置出战）</div>
-          </div>
-          <span className="badge badge-gold">已选完 {game.chooseReadySeats.length}/{game.players.length} 人</span>
+    <div className="choose-stage">
+      <div className="choose-header-bar">
+        <div>
+          <div className="choose-title">择 将 出 战</div>
+          <div className="muted">点选 2 名同势力武将（点选顺序自动入主/副将槽，可交换）· 房间 {props.roomId}</div>
         </div>
-        <div className="row" style={{ gap: 6, flexWrap: "wrap" }}>
+        <div className="choose-progress">
+          <span className="badge badge-gold">已选 {game.chooseReadySeats.length}/{game.players.length}</span>
           {game.players.map(p => (
-            <span key={p.seat} className={`badge ${game.chooseReadySeats.includes(p.seat) ? "badge-green" : ""}`}>
-              {p.seat + 1}号位·{p.name}{game.chooseReadySeats.includes(p.seat) ? " ✓" : "…"}
-            </span>
+            <span key={p.seat} className={`seat-dot ${game.chooseReadySeats.includes(p.seat) ? "done" : ""}`} title={`${p.name} ${game.chooseReadySeats.includes(p.seat) ? "已选好" : "选将中"}`} />
           ))}
         </div>
       </div>
 
       {game.viewerSeat !== null && !hasChosen ? (
-        <div className="panel">
-          <div className="row space-between mb8" style={{ background: "#19140f", padding: 10, borderRadius: 8 }}>
-            <div className="row">
-              <span className="badge badge-gold">主将：{mainSel ? `${nameOf(mainSel)}（${factionNameLabel(factionOf(mainSel))}）` : "未选"}</span>
-              <span className="badge badge-gold">副将：{viceSel ? `${nameOf(viceSel)}（${factionNameLabel(factionOf(viceSel))}）` : "未选"}</span>
+        <>
+          <div className="choose-dock">
+            <div className="choose-slot">
+              <span className="muted">主将</span>
+              {sel.main ? (
+                <div className="choose-slot-card"><img src={generalArtUrl(sel.main)} alt="" /><span>{nameOf(sel.main)}</span></div>
+              ) : <div className="choose-slot-empty">未选</div>}
             </div>
-            <div className="row">
+            <div className="choose-slot">
+              <span className="muted">副将</span>
+              {sel.vice ? (
+                <div className="choose-slot-card"><img src={generalArtUrl(sel.vice)} alt="" /><span>{nameOf(sel.vice)}</span></div>
+              ) : <div className="choose-slot-empty">未选</div>}
+            </div>
+            <div className="choose-dock-actions">
+              <button className="btn btn-sm" disabled={!sel.main && !sel.vice} onClick={() => setSel({ main: null, vice: null })}>重选</button>
+              <button className="btn btn-sm" disabled={!sel.main || !sel.vice} onClick={() => setSel(prev => ({ main: prev.vice, vice: prev.main }))}>交换主副</button>
               <button
-                className="btn btn-sm"
-                disabled={!mainSel || !viceSel}
-                onClick={() => setSel(prev => ({ main: prev.vice, vice: prev.main }))}
-              >
-                交换主副将
-              </button>
-              <button
-                className="btn btn-primary"
+                data-testid="confirm-choose"
+                className="btn btn-primary choose-confirm-btn"
                 disabled={!validPair}
-                onClick={() => mainSel && viceSel && onGameCmd({ kind: "choose_generals", mainId: mainSel, viceId: viceSel })}
+                onClick={() => sel.main && sel.vice && onGameCmd({ kind: "choose_generals", mainId: sel.main, viceId: sel.vice })}
               >
-                确认出战
+                出 战
               </button>
             </div>
           </div>
-          {error ? <div style={{ color: "#ff9b91", marginBottom: 8, fontSize: 13 }}>{error}</div> : null}
-          <div className="candidates-grid">
+          {error ? <div className="choose-error">{error}</div> : null}
+          <div className="choose-heroes-grid">
             {candidates.map(id => (
               <GeneralCandidateCard
                 key={id}
                 id={id}
-                selectedRole={mainSel === id ? "main" : viceSel === id ? "vice" : null}
+                selectedRole={sel.main === id ? "main" : sel.vice === id ? "vice" : null}
                 pairHint={pairHintFor(id)}
                 onClick={() => handleClickCand(id)}
+                onInspect={() => onInspect(id)}
               />
             ))}
           </div>
-        </div>
+        </>
       ) : (
-        <div className="panel" style={{ textAlign: "center", padding: 30 }}>
-          <div style={{ fontSize: 18, color: "#d4af37", fontWeight: 700 }}>
-            {game.viewerSeat !== null ? "你已选定双将，正在等待其他玩家选将…" : "玩家们正在选将中…"}
+        <div className="panel" style={{ textAlign: "center", padding: 36 }}>
+          <div style={{ fontSize: 22, color: "#e8c465", fontFamily: "STKaiti, KaiTi, serif", fontWeight: 700 }}>
+            {game.viewerSeat !== null ? "双将已定，静待群雄落座…" : "群雄择将中…"}
           </div>
-          <div className="muted mt8">机器人几秒后会自动完成选将。选将结果对其他玩家保密，开局后暗置出战。</div>
+          <div className="muted mt8">选将进度实时同步，机器人几秒后自动完成。</div>
         </div>
       )}
     </div>
@@ -694,8 +717,7 @@ function factionOf(id: string): string {
 function nameOf(id: string): string {
   return GENERALS[id]?.name || id;
 }
-
-function slotShortName(k: string): string {
-  const m: Record<string, string> = { weapon: "武器", armor: "防具", horsePlus: "+1马", horseMinus: "-1马", treasure: "宝物" };
-  return m[k] || "装备";
+function slotLabelShort(k: string): string {
+  const m: Record<string, string> = { weapon: "武", armor: "防", horsePlus: "+1", horseMinus: "-1", treasure: "宝" };
+  return m[k] || "装";
 }
