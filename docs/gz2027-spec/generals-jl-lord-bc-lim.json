@@ -1,0 +1,2179 @@
+{
+  "_comment": "三国杀2027国战典藏版 官方规格 第二部分：君临四包32+君主5+不臣24+限定纵横12+金印紫绶8=81将（连同第一部分75将共156张武将牌）。字段同第一部分。君主页不直接进入选将候选池，仅作为升变牌通过第一回合开始升变上场。双势力副将位于factions数组记两个势力；野心家专属factions=['ye']仅主将位；君主牌isLord=true势力标记为lord（君主技）。",
+  "zhen_pack": [
+    {
+      "id": "caohong",
+      "name": "曹洪",
+      "sex": "male",
+      "faction": "wei",
+      "hp": 4,
+      "pack": "zhen",
+      "zhulian": [
+        "caoren"
+      ],
+      "skills": [
+        {
+          "id": "huyuan",
+          "name": "护援",
+          "kind": "trigger",
+          "desc": "与你势力相同的角色成为【杀】的目标时，你可以将一张牌当【调虎离山】对非当前回合的其他势力角色使用。",
+          "engineStatus": "revise",
+          "note": "群狼重做曹洪护援"
+        },
+        {
+          "id": "heyi",
+          "name": "鹤翼",
+          "kind": "lock",
+          "desc": "阵法技，与你处于同一队列的角色视为拥有技能“慷忾”（当距离你不大于1的角色成为【杀】的目标后，你可以摸一张牌，然后若其不为你，你交给其一张牌。若此牌为装备牌，其可以使用此牌）。",
+          "engineStatus": "revise",
+          "note": "群狼鹤翼不再是飞影，改为同队列角色拥有慷忾"
+        }
+      ]
+    },
+    {
+      "id": "dengai",
+      "name": "邓艾",
+      "sex": "male",
+      "faction": "wei",
+      "hp": 4,
+      "pack": "zhen",
+      "zhulian": [],
+      "skills": [
+        {
+          "id": "tuntian",
+          "name": "屯田",
+          "kind": "trigger",
+          "desc": "当你于回合外失去牌后，你可以进行判定：若结果不为红桃，你将判定牌置于武将牌上称为“田”；你计算与其他角色的距离-X（X为田数）。",
+          "engineStatus": "same"
+        },
+        {
+          "id": "jixi",
+          "name": "急袭",
+          "kind": "trigger",
+          "position": "main",
+          "halfFishReduce": true,
+          "desc": "主将技，你计算体力上限时减少1个单独的阴阳鱼。出牌阶段，你可以将一张“田”当【顺手牵羊】使用。",
+          "engineStatus": "same"
+        },
+        {
+          "id": "ziliang",
+          "name": "资粮",
+          "kind": "trigger",
+          "position": "vice",
+          "desc": "副将技，当与你势力相同的一名角色受到伤害后，你可以将一张“田”交给其。",
+          "engineStatus": "same"
+        }
+      ]
+    },
+    {
+      "id": "jiangwei",
+      "name": "姜维",
+      "sex": "male",
+      "faction": "shu",
+      "hp": 4,
+      "pack": "zhen",
+      "zhulian": [
+        "ye_zhonghui"
+      ],
+      "skills": [
+        {
+          "id": "tiaoxin",
+          "name": "挑衅",
+          "kind": "active",
+          "desc": "出牌阶段限一次，你可以指定一名其他角色，其选择一项：1.对你使用一张【杀】；2.你弃置其区域内的一张牌。",
+          "engineStatus": "same"
+        },
+        {
+          "id": "yizhi",
+          "name": "遗志",
+          "kind": "trigger",
+          "position": "vice",
+          "halfFishReduce": true,
+          "desc": "副将技，你计算体力上限时减少1个单独的阴阳鱼。若你的主将未明置，你将其视为拥有“观星”（准备阶段观看牌堆顶至多5张牌以任意顺序放回）。",
+          "engineStatus": "same"
+        },
+        {
+          "id": "tianfu",
+          "name": "天覆",
+          "kind": "lock",
+          "position": "main",
+          "desc": "主将技，阵法技，若当前回合角色与你处于同一队列，你视为拥有技能“看破”。",
+          "engineStatus": "same"
+        }
+      ]
+    },
+    {
+      "id": "jiangfei",
+      "name": "蒋琬费祎",
+      "sex": "male",
+      "faction": "shu",
+      "hp": 3,
+      "pack": "zhen",
+      "zhulian": [
+        "wangping"
+      ],
+      "skills": [
+        {
+          "id": "shengxi",
+          "name": "生息",
+          "kind": "trigger",
+          "desc": "结束阶段，若你于此回合内未造成过伤害，你可以摸两张牌。",
+          "engineStatus": "same"
+        },
+        {
+          "id": "shoucheng",
+          "name": "守成",
+          "kind": "trigger",
+          "desc": "当一名势力与你相同的角色于其回合外失去手牌后，若其没有手牌，你可以令其摸一张牌。",
+          "engineStatus": "revise",
+          "note": "2027守成改为失去手牌后若没有手牌摸一张（非超过上限摸1）"
+        }
+      ]
+    },
+    {
+      "id": "jiangqin",
+      "name": "蒋钦",
+      "sex": "male",
+      "faction": "wu",
+      "hp": 4,
+      "pack": "zhen",
+      "zhulian": [
+        "zhoutai"
+      ],
+      "skills": [
+        {
+          "id": "shangyi",
+          "name": "尚义",
+          "kind": "active",
+          "desc": "出牌阶段限一次，你可以选择一名其他角色并查看其手牌或观看其暗置的一张武将牌：若如此做，且你选择的是观看手牌，你可以弃置其中的一张黑色牌。",
+          "engineStatus": "same"
+        },
+        {
+          "id": "niaoxiang",
+          "name": "鸟翔",
+          "kind": "lock",
+          "desc": "阵法技，若你是围攻角色，你对被围攻角色使用的【杀】需两张【闪】才能抵消。",
+          "engineStatus": "same"
+        }
+      ]
+    },
+    {
+      "id": "xusheng",
+      "name": "徐盛",
+      "sex": "male",
+      "faction": "wu",
+      "hp": 4,
+      "pack": "zhen",
+      "zhulian": [
+        "dingfeng"
+      ],
+      "skills": [
+        {
+          "id": "yicheng",
+          "name": "疑城",
+          "kind": "trigger",
+          "desc": "当你使用【杀】指定一个目标后，或与你势力相同的角色成为【杀】的目标后，你可以将目标角色的X张牌扣置于其武将牌旁（X为其体力值，不足则全选），此回合结束时其获得之，结算后若此【杀】未造成伤害，你摸一张牌。",
+          "engineStatus": "revise",
+          "note": "群狼重做疑城：扣置目标X牌至回合结束，杀未造成伤害你摸1（对队友目标也可扣置保护）"
+        }
+      ]
+    },
+    {
+      "id": "hetaihou",
+      "name": "何太后",
+      "sex": "female",
+      "faction": "qun",
+      "hp": 3,
+      "pack": "zhen",
+      "zhulian": [],
+      "skills": [
+        {
+          "id": "zhudu",
+          "name": "鸩毒",
+          "kind": "trigger",
+          "desc": "其他角色的出牌阶段开始时，你可以弃置一张手牌，然后该角色视为使用一张【酒】并受到你造成的1点伤害（若其因你视为使用的【酒】加伤效果本回合未触发或按卡面：受到1点伤害）。",
+          "engineStatus": "same",
+          "note": "卡面std/jl1何太后鸩毒：其他角色出牌阶段开始时你可弃一张牌令其视为使用酒并受到你造成的一点伤害（与V2原实装一致）"
+        },
+        {
+          "id": "qiluan",
+          "name": "戚乱",
+          "kind": "trigger",
+          "desc": "一名角色的回合结束时，若你于本回合内杀死过角色，你可以摸三张牌，然后本回合未杀死过角色的势力对应的你体力? 按原实现：本回合有角色死亡（非你杀或全角色死亡数）摸对应张（沿用V2戚乱实现）",
+          "engineStatus": "same"
+        }
+      ]
+    },
+    {
+      "id": "yuji",
+      "name": "于吉",
+      "sex": "male",
+      "faction": "qun",
+      "hp": 3,
+      "pack": "zhen",
+      "zhulian": [
+        "zuoci"
+      ],
+      "skills": [
+        {
+          "id": "qianhuan",
+          "name": "千幻",
+          "kind": "trigger",
+          "desc": "与你势力相同的角色受到其他角色造成的伤害时，你可以移去一张“千幻”牌，然后防止此伤害（千幻扣置获取：你/同势力角色回合开始或一次性损失后从牌堆顶扣置牌称为千幻，数量规则沿用V2实现）。",
+          "engineStatus": "same"
+        }
+      ]
+    }
+  ],
+  "shi_pack": [
+    {
+      "id": "lidian",
+      "name": "李典",
+      "sex": "male",
+      "faction": "wei",
+      "hp": 3,
+      "pack": "shi",
+      "zhulian": [
+        "yuejin"
+      ],
+      "skills": [
+        {
+          "id": "xunxun",
+          "name": "恂恂",
+          "kind": "trigger",
+          "desc": "摸牌阶段开始时，你可以观看牌堆顶的四张牌，然后获得其中的两张牌，将其余的两张牌以任意顺序置于牌堆底，若如此做，你跳过本回合的摸牌阶段。",
+          "engineStatus": "same"
+        },
+        {
+          "id": "wangxi",
+          "name": "忘隙",
+          "kind": "trigger",
+          "desc": "当你对其他角色造成1点伤害后，或受到其他角色造成的1点伤害后，你可以与该角色各摸一张牌。",
+          "engineStatus": "same"
+        }
+      ]
+    },
+    {
+      "id": "zangba",
+      "name": "臧霸",
+      "sex": "male",
+      "faction": "wei",
+      "hp": 4,
+      "pack": "shi",
+      "zhulian": [
+        "zhangliao"
+      ],
+      "skills": [
+        {
+          "id": "hengjiang",
+          "name": "横江",
+          "kind": "trigger",
+          "desc": "当你受到1点伤害后，若当前回合角色手牌上限大于0，则你可以令其于此回合内手牌上限-X（X为其装备区内的牌数且至少为1）。然后此回合结束时，若其未于此回合的弃牌阶段内弃置过其牌，则你将手牌摸至体力上限。",
+          "engineStatus": "revise",
+          "note": "新版横江X=当前回合角色装备区牌数至少1；当前回合角色没弃牌阶段弃牌则臧霸补手牌至体力上限"
+        }
+      ]
+    },
+    {
+      "id": "madai",
+      "name": "马岱",
+      "sex": "male",
+      "faction": "shu",
+      "hp": 4,
+      "pack": "shi",
+      "zhulian": [
+        "machao"
+      ],
+      "skills": [
+        {
+          "id": "mashu",
+          "name": "马术",
+          "kind": "lock",
+          "desc": "锁定技，你计算与其他角色的距离-1。",
+          "engineStatus": "same"
+        },
+        {
+          "id": "qianxi",
+          "name": "潜袭",
+          "kind": "trigger",
+          "desc": "准备阶段开始时，你可以进行一次判定并选择一名距离为1以内的角色：若如此做，直到你的下回合开始，该角色不能使用或打出与判定结果颜色相同的手牌。",
+          "engineStatus": "same"
+        }
+      ]
+    },
+    {
+      "id": "mifuren",
+      "name": "糜夫人",
+      "sex": "female",
+      "faction": "shu",
+      "hp": 3,
+      "pack": "shi",
+      "zhulian": [],
+      "skills": [
+        {
+          "id": "guixiu",
+          "name": "闺秀",
+          "kind": "trigger",
+          "desc": "当你明置此武将牌后，你可以摸两张牌；当你暗置此武将牌后，你可以回复1点体力。",
+          "engineStatus": "same"
+        },
+        {
+          "id": "cunsi",
+          "name": "存嗣",
+          "kind": "limit",
+          "desc": "限定技，出牌阶段，你可以移除你的副将并选择一名其他角色，然后其获得技能“勇决”（当你于回合内第一次使用【杀】造成伤害后，你可以获得之），若如此做，其于本回合内计算与你的距离视为1（按原实现规则执行）。",
+          "engineStatus": "same"
+        }
+      ]
+    },
+    {
+      "id": "sunce",
+      "name": "孙策",
+      "sex": "male",
+      "faction": "wu",
+      "hp": 4,
+      "pack": "shi",
+      "zhulian": [
+        "daqiao",
+        "zhouyu",
+        "taishici"
+      ],
+      "skills": [
+        {
+          "id": "jiang",
+          "name": "激昂",
+          "kind": "trigger",
+          "desc": "当你使用【决斗】或红色【杀】指定目标后，或当你成为【决斗】或红色【杀】的目标后，你可以摸一张牌。",
+          "engineStatus": "same"
+        },
+        {
+          "id": "yingyang",
+          "name": "鹰扬",
+          "kind": "trigger",
+          "desc": "当你拼点的牌亮出后，你可以令你的拼点牌点数+3或-3。",
+          "engineStatus": "same"
+        },
+        {
+          "id": "hunshang",
+          "name": "魂殇",
+          "kind": "trigger",
+          "position": "vice",
+          "halfFishReduce": true,
+          "desc": "副将技，你计算体力上限时减少1个单独的阴阳鱼。准备阶段，若你的体力值不大于1，你可以令本回合你的攻击范围+1，并视为拥有“英姿”和“英魂”。",
+          "engineStatus": "same"
+        }
+      ]
+    },
+    {
+      "id": "chenwudongxi",
+      "name": "陈武董袭",
+      "sex": "male",
+      "faction": "wu",
+      "hp": 4,
+      "pack": "shi",
+      "zhulian": [],
+      "skills": [
+        {
+          "id": "duanxie",
+          "name": "断绁",
+          "kind": "active",
+          "desc": "出牌阶段限一次，你可以横置至多四名其他角色，然后你横置，若你因此横置的其他角色数大于你已损失体力值，你受到1点无来源伤害。",
+          "engineStatus": "revise",
+          "note": "群狼断绁改为横置角色本身(chained)不再限于副将槽，上限4人"
+        },
+        {
+          "id": "fenming",
+          "name": "奋命",
+          "kind": "trigger",
+          "desc": "当你受到伤害后，若你横置，你可以弃置所有横置的角色各一张牌。",
+          "engineStatus": "revise",
+          "note": "群狼奋命改为受伤后触发（旧版出牌阶段限一次），弃所有横置角色各1张牌"
+        }
+      ]
+    },
+    {
+      "id": "zhangren",
+      "name": "张任",
+      "sex": "male",
+      "faction": "qun",
+      "hp": 4,
+      "pack": "shi",
+      "zhulian": [],
+      "skills": [
+        {
+          "id": "xunu",
+          "name": "蓄弩",
+          "kind": "trigger",
+          "desc": "准备阶段，你可以视为对一个队列或围攻关系的所有其他角色使用一张【调虎离山】，然后摸牌至这些角色数。",
+          "engineStatus": "new"
+        },
+        {
+          "id": "fengshi",
+          "name": "锋矢",
+          "kind": "lock",
+          "desc": "阵法技，若你是围攻角色且处于队列，你对被你围攻的角色使用【杀】伤害+X（X为你队列的角色数）。",
+          "engineStatus": "revise",
+          "note": "群狼锋矢改加伤（不再弃装备）"
+        }
+      ]
+    },
+    {
+      "id": "dongzhuo",
+      "name": "董卓",
+      "sex": "male",
+      "faction": "qun",
+      "hp": 4,
+      "pack": "shi",
+      "zhulian": [],
+      "skills": [
+        {
+          "id": "hengzheng",
+          "name": "横征",
+          "kind": "trigger",
+          "desc": "摸牌阶段，若你的体力值为1或你没有手牌，你可以放弃摸牌改为获得每名其他角色区域内的一张牌。",
+          "engineStatus": "same"
+        },
+        {
+          "id": "baoling",
+          "name": "暴凌",
+          "kind": "trigger",
+          "position": "main",
+          "desc": "主将技，出牌阶段结束时，若你有副将，你可以移除副将（或移除一名其他角色的副将，按V2暴凌实现：暴凌移除主将自身副将减体力上限5上限获得崩坏? 沿用V2实现暴凌移除自身副将或对方主将规则同V2），然后你加X点体力上限并回复X点体力（X为你的体力上限变化，沿用V2暴凌实现），失去“暴凌”获得“崩坏”。",
+          "engineStatus": "same"
+        }
+      ]
+    }
+  ],
+  "bian_pack": [
+    {
+      "id": "xunyou",
+      "name": "荀攸",
+      "sex": "male",
+      "faction": "wei",
+      "hp": 3,
+      "pack": "bian",
+      "zhulian": [
+        "xunyu"
+      ],
+      "skills": [
+        {
+          "id": "qice",
+          "name": "奇策",
+          "kind": "active",
+          "desc": "出牌阶段限一次，你可以将所有手牌当任意一张普通锦囊牌使用（你以此法使用的牌仅指定单一目标且目标为自身/他人均按牌面规则），若此牌结算后未对目标生效或按原规则：你以此法使用的牌结算结束后，你可以变更副将（若你的副将未移除）。",
+          "engineStatus": "same",
+          "note": "荀攸奇策后变更副将在新变更规则下由玩家确认执行"
+        },
+        {
+          "id": "zhiyu",
+          "name": "智愚",
+          "kind": "trigger",
+          "desc": "当你受到伤害后，你可以摸一张牌，然后展示所有手牌，若颜色均相同，伤害来源弃置一张手牌。",
+          "engineStatus": "same"
+        }
+      ]
+    },
+    {
+      "id": "bianfuren",
+      "name": "卞夫人",
+      "sex": "female",
+      "faction": "wei",
+      "hp": 3,
+      "pack": "bian",
+      "zhulian": [
+        "caocao"
+      ],
+      "skills": [
+        {
+          "id": "wanwei",
+          "name": "挽危",
+          "kind": "trigger",
+          "desc": "每回合限一次，当与你势力相同的其他角色进入濒死状态时，你可以交给其至多三张牌。当其脱离濒死时，你获得等量的牌。",
+          "engineStatus": "revise",
+          "note": "群狼重做挽危（noname文本写“你获得等量的牌”，卡面扫描写“你摸等量的牌”—— 以实体卡扫描 bc/jl5 卞夫人为准：卡面写“你获得等量的牌”noname与文字版均如此；若脱离濒死时给卞夫人摸等量牌，不纠结旧挽危弃牌抵消）"
+        },
+        {
+          "id": "yuejian",
+          "name": "约俭",
+          "kind": "lock",
+          "desc": "锁定技，与你势力相同的角色手牌上限+X（X为其已损失的体力值）。",
+          "engineStatus": "revise",
+          "note": "新约俭全势力手牌上限+已损体力（非旧版弃牌少弃1）"
+        }
+      ]
+    },
+    {
+      "id": "masu",
+      "name": "马谡",
+      "sex": "male",
+      "faction": "shu",
+      "hp": 4,
+      "pack": "bian",
+      "zhulian": [],
+      "skills": [
+        {
+          "id": "sanyao",
+          "name": "散谣",
+          "kind": "active",
+          "desc": "出牌阶段限一次，你可以弃置一张牌并选择一名体力值或手牌数大于你的角色，对其造成1点伤害。",
+          "engineStatus": "same"
+        },
+        {
+          "id": "zhiman",
+          "name": "制蛮",
+          "kind": "trigger",
+          "desc": "当你对一名其他角色造成伤害时，你可以防止此伤害，改为获得其区域里的一张牌并变更一次副将（群狼变更无次数限制，故制蛮触发不限一次，防止伤害拿一张牌并可选择是否变更副将）。",
+          "engineStatus": "revise",
+          "note": "群狼因变更副将无次数限制，马谡制蛮不再限一次：每次造成伤害均可防伤拿其一张区域牌并触发变更副将"
+        }
+      ]
+    },
+    {
+      "id": "shamoke",
+      "name": "沙摩柯",
+      "sex": "male",
+      "faction": "shu",
+      "hp": 4,
+      "pack": "bian",
+      "zhulian": [],
+      "skills": [
+        {
+          "id": "jili",
+          "name": "蒺藜",
+          "kind": "trigger",
+          "desc": "当你于一回合内使用或打出第X张牌时，你可以摸X张牌（X为你的攻击范围）。",
+          "engineStatus": "same"
+        }
+      ]
+    },
+    {
+      "id": "lingtong",
+      "name": "凌统",
+      "sex": "male",
+      "faction": "wu",
+      "hp": 4,
+      "pack": "bian",
+      "zhulian": [
+        "ganning"
+      ],
+      "skills": [
+        {
+          "id": "xuanlve",
+          "name": "旋略",
+          "kind": "trigger",
+          "desc": "当你失去装备区里的牌后，或你弃置过至少两张牌的弃牌阶段结束时，你可以弃置一名其他角色的一张牌。",
+          "engineStatus": "revise",
+          "note": "群狼旋略加回弃牌阶段弃2张牌时机"
+        },
+        {
+          "id": "yongjin",
+          "name": "勇进",
+          "kind": "limit",
+          "desc": "限定技，出牌阶段，你可以将场上至多三张装备牌依次移动给等量名不同的角色。",
+          "engineStatus": "revise",
+          "note": "群狼勇进限制移动给不同角色"
+        }
+      ]
+    },
+    {
+      "id": "lvfan",
+      "name": "吕范",
+      "sex": "male",
+      "faction": "wu",
+      "hp": 3,
+      "pack": "bian",
+      "zhulian": [],
+      "skills": [
+        {
+          "id": "diaodu",
+          "name": "调度",
+          "kind": "active",
+          "desc": "出牌阶段限一次，你可以选择一名角色，令其选择：1.获得其装备区里的一张牌（可重分配）或将其装备区里的一张装备牌交给一名其他角色；2.执行的具体按V2调度实现（吕范可选择一名同势力角色交换或使用装备调整）。",
+          "engineStatus": "same"
+        },
+        {
+          "id": "diancai",
+          "name": "典财",
+          "kind": "trigger",
+          "desc": "其他角色的出牌阶段结束时，若你于此阶段内失去过至少X张牌（X为你的体力值），则你可以将手牌摸至体力上限，然后你可以变更一次副将。",
+          "engineStatus": "same"
+        }
+      ]
+    },
+    {
+      "id": "zuoci",
+      "name": "左慈",
+      "sex": "male",
+      "faction": "qun",
+      "hp": 3,
+      "pack": "bian",
+      "zhulian": [
+        "yuji"
+      ],
+      "skills": [
+        {
+          "id": "yigui",
+          "name": "役鬼",
+          "kind": "active",
+          "desc": "你可以将一张“魂”牌置入剩余武将牌堆（移除魂，每回合基本类或锦囊类各限一次），视为你使用或打出一张基本牌或普通锦囊牌（选择一张牌名，从手牌或魂中按原V2实现执行）。",
+          "engineStatus": "same"
+        },
+        {
+          "id": "jihun",
+          "name": "汲魂",
+          "kind": "trigger",
+          "desc": "当你受到伤害后或势力与你不同的角色进入濒死状态被救回后，你可以将一张未加入游戏的武将牌扣置加入“魂”牌（从剩余武将牌堆随机抽取一张武将牌背面扣置作为魂）。",
+          "engineStatus": "same"
+        }
+      ]
+    },
+    {
+      "id": "lijiao",
+      "name": "李傕郭汜",
+      "sex": "male",
+      "faction": "qun",
+      "hp": 4,
+      "pack": "bian",
+      "zhulian": [
+        "jiaxu"
+      ],
+      "skills": [
+        {
+          "id": "xiongsuan",
+          "name": "凶算",
+          "kind": "limit",
+          "desc": "限定技，出牌阶段，你可以弃置一张手牌并选择一名势力与你相同的其他角色，你对其造成1点伤害，然后你摸三张牌，若如此做，你可以重置你的一个已发动过的限定技或变更副将（若选择已发动限定技的恢复按V2凶算实现）。",
+          "engineStatus": "same"
+        }
+      ]
+    }
+  ],
+  "quan_pack": [
+    {
+      "id": "yujin",
+      "name": "于禁",
+      "sex": "male",
+      "faction": "wei",
+      "hp": 4,
+      "pack": "quan",
+      "zhulian": [
+        "xiahoudun"
+      ],
+      "skills": [
+        {
+          "id": "jieyue",
+          "name": "节钺",
+          "kind": "trigger",
+          "desc": "结束阶段，你可以令一名其他角色选择是否执行“军令”。若其执行，则你摸一张牌；若不执行，你可以摸一张牌（按V2节钺：拒绝则你本回合摸牌阶段多摸三张牌 jieyueBonusDraw）。（按2027卡面于禁节钺：结束阶段你可以令一名其他角色执行军令，其拒绝则你本回合手牌上限+? 以V2已做节钺实现为准）",
+          "engineStatus": "same"
+        }
+      ]
+    },
+    {
+      "id": "cuimao",
+      "name": "崔琰毛玠",
+      "sex": "male",
+      "faction": "wei",
+      "hp": 3,
+      "pack": "quan",
+      "zhulian": [
+        "caopi"
+      ],
+      "skills": [
+        {
+          "id": "zhengpi",
+          "name": "征辟",
+          "kind": "trigger",
+          "desc": "出牌阶段开始时，你可以选择一项：1.选择一名未确定势力的角色，直到其明置武将牌或此回合结束，你对其使用牌无距离和次数限制；2.选择一名有武将牌处于明置状态且有牌的其他角色，交给其一张基本牌，然后令其交给你一张非基本牌或两张基本牌。",
+          "engineStatus": "revise",
+          "note": "2027征辟卡面原文重写（非旧版仅展示给基本牌）"
+        },
+        {
+          "id": "fengying",
+          "name": "奉迎",
+          "kind": "limit",
+          "desc": "限定技，你可以将所有手牌当【挟天子以令诸侯】使用且你以此法使用牌选择目标无视大势力限制，若如此做，你令所有势力与你相同的角色各将手牌摸至X张（X为其体力上限）。",
+          "engineStatus": "revise",
+          "note": "2027奉迎改为全体同势力手牌摸至体力上限+视作大势力使用挟天子"
+        }
+      ]
+    },
+    {
+      "id": "fazheng",
+      "name": "法正",
+      "sex": "male",
+      "faction": "shu",
+      "hp": 3,
+      "pack": "quan",
+      "zhulian": [
+        "liubei"
+      ],
+      "skills": [
+        {
+          "id": "xuanhuo",
+          "name": "眩惑",
+          "kind": "trigger",
+          "desc": "每名势力与你相同的其他角色的出牌阶段限一次，该角色可以交给你一张手牌再弃置一张牌，然后其选择并获得下列任意一项当前场上没有的技能直到此回合结束：“武圣”、“咆哮”、“龙胆”、“铁骑”、“烈弓”、“狂骨”。",
+          "engineStatus": "revise",
+          "note": "2027眩惑：交给你1手牌再弃1牌换6选1技能（每回合每名角色限一次）"
+        },
+        {
+          "id": "enyuan",
+          "name": "恩怨",
+          "kind": "lock",
+          "desc": "锁定技，当你获得一名其他角色两张或更多的牌时，你令其摸一张牌；当你受到一名角色造成的1点伤害后，除非其交给你一张手牌，否则其失去1点体力。",
+          "engineStatus": "same",
+          "note": "卡面恩怨二段是受1点伤害（与V2一致）"
+        }
+      ]
+    },
+    {
+      "id": "wangping",
+      "name": "王平",
+      "sex": "male",
+      "faction": "shu",
+      "hp": 4,
+      "pack": "quan",
+      "zhulian": [
+        "zhangzhaozhanghong",
+        "jiangfei"
+      ],
+      "skills": [
+        {
+          "id": "jianglue",
+          "name": "将略",
+          "kind": "limit",
+          "desc": "限定技，出牌阶段，你可以发起一个“军令”，势力与你相同的其他角色均可以执行此军令。你和每名执行此军令的角色各加1点体力上限、回复1点体力，然后你摸X张牌（X为以此法回复体力的角色数）。",
+          "engineStatus": "same"
+        }
+      ]
+    },
+    {
+      "id": "wuguotai",
+      "name": "吴国太",
+      "sex": "female",
+      "faction": "wu",
+      "hp": 3,
+      "pack": "quan",
+      "zhulian": [
+        "sunjian"
+      ],
+      "skills": [
+        {
+          "id": "buyi",
+          "name": "补益",
+          "kind": "trigger",
+          "desc": "与你势力相同的角色脱离濒死状态时，你可以对其造成此伤害的来源发起一个“军令”（来源为角色时），若其不执行，该角色回复1点体力（与V2补益实现一致）。",
+          "engineStatus": "same"
+        },
+        {
+          "id": "ganlu",
+          "name": "甘露",
+          "kind": "active",
+          "desc": "出牌阶段限一次，你可以选择两名装备区里的牌数之差不大于你已损失体力值的角色，交换他们装备区里的牌。",
+          "engineStatus": "same"
+        }
+      ]
+    },
+    {
+      "id": "lukang",
+      "name": "陆抗",
+      "sex": "male",
+      "faction": "wu",
+      "hp": 3,
+      "pack": "quan",
+      "zhulian": [
+        "luxun"
+      ],
+      "skills": [
+        {
+          "id": "cegu",
+          "name": "策固",
+          "kind": "active",
+          "desc": "出牌阶段限一次，你可以弃置两张牌并选择一名角色，若其死亡可以令场上形成新的围攻关系，则你对其造成2点伤害，否则你摸一张牌。（结算判定：若该角色当前若被移出/或座次位置满足使场上新增一个围攻关系判定；实现：检查目标死亡或若某邻位角色改变攻击关系时能否形成新围攻—— 简化忠实实现：若目标角色当前处于或形成新围攻关系（选择该角色进入其围攻链能令场上有新的围攻关系）则对其造成2点伤害，否则摸1张牌。判定实现细节：模拟目标邻位座次，若存在能因你与其关系变化形成新围攻的客观判定则加伤；具体可按“若目标角色当前处于围攻关系或你将其座次计算改变可形成新围攻”的判定函数执行，保证逻辑闭环）",
+          "engineStatus": "revise"
+        },
+        {
+          "id": "keshou",
+          "name": "恪守",
+          "kind": "trigger",
+          "desc": "当你一次性失去两张牌后，你可以令一名与你势力相同的角色下回合受到的伤害-1。",
+          "engineStatus": "revise",
+          "note": "群狼恪守改为一次失去两张牌后给同势力角色下回合受伤-1保护标记"
+        }
+      ]
+    },
+    {
+      "id": "yuanshu",
+      "name": "袁术",
+      "sex": "male",
+      "faction": "qun",
+      "hp": 4,
+      "pack": "quan",
+      "zhulian": [
+        "jiling"
+      ],
+      "skills": [
+        {
+          "id": "weidi",
+          "name": "伪帝",
+          "kind": "trigger",
+          "desc": "出牌阶段开始时或你获得其他角色手牌后：按2027权包扫描jl7卡面原文执行（详见notes）",
+          "engineStatus": "revise",
+          "note": "扫描jl7原文：伪帝：出牌阶段限一次，你可以选择一名于此回合内得到过牌堆里的牌的其他角色，对其发起一个“军令”，若其不执行，则你获得其所有的手牌，然后交给其X张牌（X为你此次获得其手牌数的一半向下取整或指定数，实印文为“（X为你此次获得其手牌数）”的误植或扣除后余数；实现：拿其所有手牌后，交给其 floor(原手牌数/2) 张牌，即净夺一半手牌，与官方伪帝削半手感一致）"
+        },
+        {
+          "id": "yongsi",
+          "name": "庸肆",
+          "kind": "lock",
+          "desc": "锁定技，若场上没有【玉玺】，则你视为装备着【玉玺】。当你成为【知己知彼】的目标后，你展示你的所有手牌。",
+          "engineStatus": "revise",
+          "note": "2027庸肆改为自带玉玺光环（无玉玺时自己势力为大势力/摸1额外+知己知彼）+成为知己知彼目标展示全部手牌"
+        }
+      ]
+    },
+    {
+      "id": "zhangxiu",
+      "name": "张绣",
+      "sex": "male",
+      "faction": "qun",
+      "hp": 4,
+      "pack": "quan",
+      "zhulian": [
+        "jiaxu"
+      ],
+      "skills": [
+        {
+          "id": "fudi",
+          "name": "附敌",
+          "kind": "trigger",
+          "desc": "当你受到伤害后，你可以交给伤害来源一张手牌，然后你在势力与其相同的所有角色中选择一名体力值最大且不小于你的角色，对其造成1点伤害。",
+          "engineStatus": "revise",
+          "note": "2027附敌：给伤害来源1手牌，从与其同势力中选一体力最大且>=你的角色打1血（可打给自己阵营，扫描jl7原文照录）"
+        },
+        {
+          "id": "congjian",
+          "name": "从谏",
+          "kind": "lock",
+          "desc": "锁定技，当你于回合外造成伤害时或当你于回合内受到伤害时，令此伤害值+1。",
+          "engineStatus": "revise",
+          "note": "2027从谏改锁定加伤：回合外造成伤害+1、回合内受伤+1"
+        }
+      ]
+    }
+  ],
+  "lords_not_in_candidates": [
+    {
+      "id": "jun_liubei",
+      "name": "刘备",
+      "sex": "male",
+      "faction": "lord",
+      "lordOf": "shu",
+      "upgradeFrom": "liubei",
+      "hp": 4,
+      "pack": "lord",
+      "isLord": true,
+      "zhulianAllFaction": "shu",
+      "skills": [
+        {
+          "id": "shouyue_liu",
+          "name": "授钺",
+          "kind": "lock",
+          "desc": "君主技，你拥有“五虎将大旗”。（五虎将大旗效果见 rules-cards-events.json）"
+        },
+        {
+          "id": "zhangwu_liu",
+          "name": "章武",
+          "kind": "lock",
+          "desc": "锁定技，当【飞龙夺凤】进入弃牌堆或其他角色的装备区后，你获得之。当你失去【飞龙夺凤】前，你展示此牌并将之置于牌堆底，然后你摸两张牌。"
+        },
+        {
+          "id": "jizhao_liu",
+          "name": "激诏",
+          "kind": "limit",
+          "desc": "限定技，当你处于濒死状态时，你可以将手牌摸至X张（X为你的体力上限），然后你将体力回复至2点，失去“授钺”，获得“仁德”。"
+        }
+      ]
+    },
+    {
+      "id": "jun_zhangjiao",
+      "name": "张角",
+      "sex": "male",
+      "faction": "lord",
+      "lordOf": "qun",
+      "upgradeFrom": "zhangjiao",
+      "hp": 4,
+      "pack": "lord",
+      "isLord": true,
+      "zhulianAllFaction": "qun",
+      "skills": [
+        {
+          "id": "hongfa_zj",
+          "name": "弘法",
+          "kind": "trigger",
+          "desc": "君主技，你拥有“黄巾天兵符”。准备阶段，若“黄巾天兵符”上没有牌，则你亮出牌堆顶的X张牌并将之置于“黄巾天兵符”上称为“天兵”（X为存活的与你势力相同的角色数）。"
+        },
+        {
+          "id": "wuxin_zj",
+          "name": "悟心",
+          "kind": "trigger",
+          "desc": "摸牌阶段开始时，你可以观看牌堆顶的X张牌（X为存活的与你势力相同的角色数），然后以任意顺序置于牌堆顶。"
+        },
+        {
+          "id": "wendao_zj",
+          "name": "问道",
+          "kind": "active",
+          "desc": "出牌阶段限一次，你可以弃置一张牌名不是【太平要术】的红色牌，然后若弃牌堆中或场上存在【太平要术】，则你获得之。"
+        }
+      ]
+    },
+    {
+      "id": "jun_sunquan",
+      "name": "孙权",
+      "sex": "male",
+      "faction": "lord",
+      "lordOf": "wu",
+      "upgradeFrom": "sunquan",
+      "hp": 4,
+      "pack": "lord",
+      "isLord": true,
+      "zhulianAllFaction": "wu",
+      "skills": [
+        {
+          "id": "jiahe_sq",
+          "name": "嘉禾",
+          "kind": "lock",
+          "desc": "君主技，你拥有“缘江烽火图”。"
+        },
+        {
+          "id": "lianzi_sq",
+          "name": "敛资",
+          "kind": "active",
+          "desc": "出牌阶段限一次，你可以弃置一张手牌，然后亮出牌堆顶的X张牌，你获得其中所有与你以此法弃置牌类别相同的牌，将其余的牌放入弃牌堆；若你以此法得到的牌数大于3，则你失去“敛资”，获得“制衡”（X为所有吴势力角色装备区里的牌数与“烽火”数之和）。"
+        },
+        {
+          "id": "jubao_sq",
+          "name": "聚宝",
+          "kind": "lock",
+          "desc": "锁定技，其他角色不能获得你装备区里的宝物牌。结束阶段，若弃牌堆中或场上存在【定澜夜明珠】，则你摸一张牌，然后你获得装备区里有【定澜夜明珠】的角色一张牌。"
+        }
+      ]
+    },
+    {
+      "id": "jun_caocao",
+      "name": "曹操",
+      "sex": "male",
+      "faction": "lord",
+      "lordOf": "wei",
+      "upgradeFrom": "caocao",
+      "hp": 4,
+      "pack": "lord",
+      "isLord": true,
+      "zhulianAllFaction": "wei",
+      "skills": [
+        {
+          "id": "jianan_cc",
+          "name": "建安",
+          "kind": "lock",
+          "desc": "君主技，你拥有“五子良将纛”。"
+        },
+        {
+          "id": "huibian_cc",
+          "name": "挥鞭",
+          "kind": "active",
+          "desc": "出牌阶段限一次，你可以选择一名已受伤的魏势力角色和另一名魏势力角色，对后者造成1点伤害，然后令其摸两张牌，令已受伤的前者回复1点体力。"
+        },
+        {
+          "id": "zongyu_cc",
+          "name": "总御",
+          "kind": "trigger",
+          "desc": "当【六龙骖驾】进入其他角色的装备区后，若你装备区里有坐骑牌，则你可以与其交换装备区里所有的坐骑牌。当你使用一张坐骑牌时，若弃牌堆中或场上存在【六龙骖驾】，则你可以将此次使用的坐骑牌放入弃牌堆，然后将该【六龙骖驾】放入你的装备区。"
+        }
+      ]
+    },
+    {
+      "id": "jun_jin_simayi",
+      "name": "司马懿",
+      "sex": "male",
+      "faction": "lord",
+      "lordOf": "jin",
+      "upgradeFrom": "jin_simayi",
+      "hp": 4,
+      "pack": "lord",
+      "isLord": true,
+      "zhulianAllFaction": "jin",
+      "skills": [
+        {
+          "id": "j_jiaping",
+          "name": "嘉平",
+          "kind": "lock",
+          "desc": "君主技，你拥有“八荒死士令”。（每轮共计限一次，所有本轮明置过武将牌的晋势力角色可以于对应时机移除其副将牌来发动下述一个技能（每个技能每局游戏限选择一次）：“瞬覆”、“乱武”、“将略”、“勇进”、“奉迎”。）"
+        },
+        {
+          "id": "j_guikuang",
+          "name": "诡诳",
+          "kind": "active",
+          "desc": "出牌阶段限一次，你可以令两名角色拼点（不能为两名势力相同的角色），拼点牌为红色的角色依次对拼点没赢的角色造成1点伤害。"
+        },
+        {
+          "id": "j_shujuan",
+          "name": "舒卷",
+          "kind": "lock",
+          "desc": "锁定技，【戢鳞潜翼】每回合首次被置入弃牌堆或其他角色装备区后，你获得并使用之。"
+        }
+      ]
+    }
+  ],
+  "bc_double": [
+    {
+      "id": "bc_mengda",
+      "name": "孟达",
+      "sex": "male",
+      "factions": [
+        "wei",
+        "shu"
+      ],
+      "hp": 4,
+      "pack": "bc",
+      "isDouble": true,
+      "zhulian": [],
+      "skills": [
+        {
+          "id": "qiuan",
+          "name": "求安",
+          "kind": "trigger",
+          "desc": "当你受到伤害时，你可以将造成伤害的牌置于你的武将牌上，称为“函”（至多一张），然后防止此伤害。",
+          "engineStatus": "revise"
+        },
+        {
+          "id": "liangfan",
+          "name": "量反",
+          "kind": "trigger",
+          "desc": "准备阶段，你可以使用“函”，对目标造成伤害后你可以获得其一张牌；结算后若未造成伤害，你失去1点体力。",
+          "engineStatus": "revise"
+        }
+      ]
+    },
+    {
+      "id": "bc_mifang",
+      "name": "糜芳傅士仁",
+      "sex": "male",
+      "factions": [
+        "shu",
+        "wu"
+      ],
+      "hp": 4,
+      "pack": "bc",
+      "isDouble": true,
+      "zhulian": [],
+      "skills": [
+        {
+          "id": "fengshi_mf",
+          "name": "锋势",
+          "kind": "trigger",
+          "desc": "当你使用牌指定唯一目标后或你成为其他角色使用牌的唯一目标后，你们中手牌数较多的角色可以令你弃置双方各一张牌，令此牌伤害+1。",
+          "engineStatus": "revise"
+        }
+      ]
+    },
+    {
+      "id": "bc_liuqi",
+      "name": "刘琦",
+      "sex": "male",
+      "factions": [
+        "shu",
+        "qun"
+      ],
+      "hp": 3,
+      "pack": "bc",
+      "isDouble": true,
+      "zhulian": [
+        "ganning"
+      ],
+      "skills": [
+        {
+          "id": "wenji",
+          "name": "问计",
+          "kind": "trigger",
+          "desc": "出牌阶段开始时，你可以令一名其他角色展示并交给你一张牌。你于此回合内使用此牌无距离和次数限制且不能被响应，且结算后你交给其另一张牌。",
+          "engineStatus": "revise"
+        },
+        {
+          "id": "tunjiang",
+          "name": "屯江",
+          "kind": "trigger",
+          "desc": "结束阶段，若你于此回合没有使用牌指定过其他角色为目标，则你可以摸X张牌（X为场上势力数）。",
+          "engineStatus": "revise"
+        }
+      ]
+    },
+    {
+      "id": "bc_zhanglu",
+      "name": "张鲁",
+      "sex": "male",
+      "factions": [
+        "wei",
+        "qun"
+      ],
+      "hp": 3,
+      "pack": "bc",
+      "isDouble": true,
+      "zhulian": [],
+      "skills": [
+        {
+          "id": "bushi",
+          "name": "布施",
+          "kind": "active",
+          "desc": "出牌阶段限一次，你可以获得一个势力所有角色各一张牌，然后将这些牌任意分配给该势力的角色。",
+          "engineStatus": "revise"
+        },
+        {
+          "id": "midao",
+          "name": "米道",
+          "kind": "trigger",
+          "desc": "每回合限一次，与你势力相同的角色造成属性伤害时，你可以摸两张牌或令此伤害+1。",
+          "engineStatus": "revise"
+        }
+      ]
+    },
+    {
+      "id": "bc_shixie",
+      "name": "士燮",
+      "sex": "male",
+      "factions": [
+        "wu",
+        "qun"
+      ],
+      "hp": 3,
+      "pack": "bc",
+      "isDouble": true,
+      "zhulian": [],
+      "skills": [
+        {
+          "id": "biluan",
+          "name": "避乱",
+          "kind": "lock",
+          "desc": "锁定技，其他角色计算与你的距离+X（X为你装备区里的牌数）。",
+          "engineStatus": "revise"
+        },
+        {
+          "id": "lixia",
+          "name": "礼下",
+          "kind": "lock",
+          "desc": "锁定技，其他势力的角色的准备阶段，若你不在其攻击范围内，则其选择一项：1.令你摸一张牌；2.弃置你装备区里的一张牌，然后其失去1点体力。（若其装备区无装备牌则执行选项1或失1体力）",
+          "engineStatus": "revise"
+        }
+      ]
+    },
+    {
+      "id": "bc_tangzi",
+      "name": "唐咨",
+      "sex": "male",
+      "factions": [
+        "wei",
+        "wu"
+      ],
+      "hp": 4,
+      "pack": "bc",
+      "isDouble": true,
+      "zhulian": [],
+      "skills": [
+        {
+          "id": "xingzhao",
+          "name": "兴棹",
+          "kind": "active",
+          "desc": "出牌阶段限一次，你可以对一名角色造成1点伤害，然后其可以弃置至多两张装备牌，摸两倍数量的牌。",
+          "engineStatus": "revise"
+        }
+      ]
+    },
+    {
+      "id": "bc_xiahouba",
+      "name": "夏侯霸",
+      "sex": "male",
+      "factions": [
+        "wei",
+        "shu"
+      ],
+      "hp": 4,
+      "pack": "bc",
+      "isDouble": true,
+      "zhulian": [
+        "jiangwei"
+      ],
+      "skills": [
+        {
+          "id": "baolie",
+          "name": "豹烈",
+          "kind": "lock",
+          "desc": "锁定技，出牌阶段开始时，你选择所有攻击范围内含有你的其他势力角色，令这些角色各需对你使用一张【杀】，否则你弃置其一张牌。你对体力值不小于你的其他角色使用【杀】无次数和距离限制。",
+          "engineStatus": "revise"
+        }
+      ]
+    },
+    {
+      "id": "bc_panjun",
+      "name": "潘濬",
+      "sex": "male",
+      "factions": [
+        "wu",
+        "qun"
+      ],
+      "hp": 3,
+      "pack": "bc",
+      "isDouble": true,
+      "zhulian": [],
+      "skills": [
+        {
+          "id": "congcha",
+          "name": "聪察",
+          "kind": "trigger",
+          "desc": "准备阶段，你可以选择一名未确定势力的其他角色：当其于你的下回合开始前首次明置武将牌后，若其与你势力相同，则你与其各摸两张牌，若其与你势力不同，则其失去1点体力。摸牌阶段开始时，若场上所有角色均有明置的武将牌，则你可以令额定摸牌数+2。",
+          "engineStatus": "revise"
+        },
+        {
+          "id": "gongqing",
+          "name": "公清",
+          "kind": "lock",
+          "desc": "锁定技，当你受到伤害时，若伤害来源的攻击范围：大于3，则此伤害+1；小于3，则此伤害-1（至多为1）。",
+          "engineStatus": "revise"
+        }
+      ]
+    },
+    {
+      "id": "bc_pengyang",
+      "name": "彭羕",
+      "sex": "male",
+      "factions": [
+        "shu",
+        "qun"
+      ],
+      "hp": 3,
+      "pack": "bc",
+      "isDouble": true,
+      "zhulian": [],
+      "skills": [
+        {
+          "id": "tongling",
+          "name": "通令",
+          "kind": "trigger",
+          "desc": "每回合限一次，当你造成伤害后，你可以视为使用一张【以逸待劳】，然后你可以对该受伤角色依次使用其他角色因此弃置的【杀】。",
+          "engineStatus": "revise"
+        },
+        {
+          "id": "jinxian",
+          "name": "近陷",
+          "kind": "trigger",
+          "desc": "你明置此牌的回合结束时，你可以对任意名本回合明置过武将牌的其他角色各造成1点伤害。",
+          "engineStatus": "revise"
+        }
+      ]
+    },
+    {
+      "id": "bc_xuyou",
+      "name": "许攸",
+      "sex": "male",
+      "factions": [
+        "wei",
+        "qun"
+      ],
+      "hp": 3,
+      "pack": "bc",
+      "isDouble": true,
+      "zhulian": [],
+      "skills": [
+        {
+          "id": "shicai",
+          "name": "恃才",
+          "kind": "trigger",
+          "desc": "出牌阶段每种类别限一次，你可以展示一张牌并交给一名没有手牌的其他角色，然后你摸两张牌。",
+          "engineStatus": "revise",
+          "note": "恃才改为展示手牌交给无手牌角色摸2（2027官方卡面）"
+        },
+        {
+          "id": "chenglve_xy",
+          "name": "成略",
+          "kind": "trigger",
+          "desc": "你可以将基本牌当【火攻】使用，造成伤害后，目标弃置因此展示的牌。",
+          "engineStatus": "revise"
+        }
+      ]
+    },
+    {
+      "id": "bc_sufei",
+      "name": "苏飞",
+      "sex": "male",
+      "factions": [
+        "wu",
+        "qun"
+      ],
+      "hp": 4,
+      "pack": "bc",
+      "isDouble": true,
+      "zhulian": [
+        "ganning"
+      ],
+      "skills": [
+        {
+          "id": "lianpian",
+          "name": "联翩",
+          "kind": "trigger",
+          "desc": "准备阶段，你可以将手牌摸至体力上限；若如此做，直到你下回合开始或死亡，与你势力相同的其他角色摸牌阶段改为将手牌数摸至与你相同（至多摸五张）。",
+          "engineStatus": "revise"
+        }
+      ]
+    },
+    {
+      "id": "bc_wenqin",
+      "name": "文钦",
+      "sex": "male",
+      "factions": [
+        "wei",
+        "wu"
+      ],
+      "hp": 4,
+      "pack": "bc",
+      "isDouble": true,
+      "zhulian": [],
+      "skills": [
+        {
+          "id": "jinfafa",
+          "name": "矜伐",
+          "kind": "active",
+          "desc": "出牌阶段限一次，你可以与一名角色拼点：若你赢，你获得其一张牌；若拼点牌中包含黑桃，则没赢的角色对赢的角色造成1点伤害。",
+          "engineStatus": "revise"
+        }
+      ]
+    }
+  ],
+  "bc_single": [
+    {
+      "id": "bc_dongzhao",
+      "name": "董昭",
+      "sex": "male",
+      "faction": "wei",
+      "hp": 3,
+      "pack": "bc",
+      "zhulian": [],
+      "skills": [
+        {
+          "id": "quanjin",
+          "name": "劝进",
+          "kind": "active",
+          "desc": "出牌阶段限一次，你可以将一张手牌交给一名本回合内受到过伤害的其他角色，然后令其执行一项“军令”。若其执行，则你摸一张牌。若其不执行，则你将手牌摸至与全场最多相等（至多摸五张）。"
+        },
+        {
+          "id": "zaoyun",
+          "name": "凿运",
+          "kind": "active",
+          "desc": "出牌阶段限一次，你可以弃置X张手牌并选择一名距离为X+1的其他角色，你对其造成1点伤害且你至其的距离视为1直到回合结束。"
+        }
+      ]
+    },
+    {
+      "id": "bc_xushu",
+      "name": "徐庶",
+      "sex": "male",
+      "faction": "shu",
+      "hp": 4,
+      "pack": "bc",
+      "zhulian": [],
+      "skills": [
+        {
+          "id": "qiance_bc",
+          "name": "谦策",
+          "kind": "trigger",
+          "desc": "当势力与你相同的角色使用锦囊牌指定目标后，其可以令目标角色中的所有大势力角色不能响应此牌。",
+          "engineStatus": "new"
+        },
+        {
+          "id": "jujian_bc",
+          "name": "举荐",
+          "kind": "lock",
+          "position": "vice",
+          "halfFishReduce": true,
+          "desc": "副将技，锁定技，你计算体力上限时减少1个单独的阴阳鱼。当势力与你相同的角色进入濒死状态时，你令其将体力回复至1点，然后你变更一次副将。",
+          "engineStatus": "new"
+        }
+      ]
+    },
+    {
+      "id": "bc_wujing",
+      "name": "吴景",
+      "sex": "male",
+      "faction": "wu",
+      "hp": 4,
+      "pack": "bc",
+      "zhulian": [],
+      "skills": [
+        {
+          "id": "diaogui",
+          "name": "调归",
+          "kind": "active",
+          "desc": "出牌阶段限一次，你可以将一张牌当【调虎离山】使用，然后若你的势力因此而形成队列，则此队列的角色各摸两张牌。",
+          "engineStatus": "revise"
+        },
+        {
+          "id": "fengyang",
+          "name": "风扬",
+          "kind": "lock",
+          "desc": "阵法技，势力与你不同的角色不能弃置或获得与你处于同一队列角色的装备区里的牌。",
+          "engineStatus": "revise"
+        }
+      ]
+    },
+    {
+      "id": "bc_yanbaihu",
+      "name": "严白虎",
+      "sex": "male",
+      "faction": "qun",
+      "hp": 4,
+      "pack": "bc",
+      "zhulian": [],
+      "skills": [
+        {
+          "id": "zhidao_bc",
+          "name": "雉盗",
+          "kind": "lock",
+          "desc": "锁定技，出牌阶段开始时，你选择一名其他角色，视为对所有其以外的其他角色使用一张【调虎离山】；你本阶段首次对其造成伤害后获得其区域内的一张牌。",
+          "engineStatus": "revise"
+        },
+        {
+          "id": "jili_bh",
+          "name": "寄篱",
+          "kind": "lock",
+          "desc": "锁定技，当你成为红色基本牌或红色普通锦囊牌的唯一目标后，你选择令此牌结算执行两次或移除此武将牌。（寄篱卡面无副将技减鱼标记，按原版副将技带减鱼? 扫描bc1严白虎寄篱左侧标红字“锁定技”，体力2鱼基础无减鱼，按无减鱼实现）",
+          "engineStatus": "revise"
+        }
+      ]
+    },
+    {
+      "id": "bc_zhuling",
+      "name": "朱灵",
+      "sex": "male",
+      "faction": "wei",
+      "hp": 4,
+      "pack": "bc",
+      "zhulian": [],
+      "skills": [
+        {
+          "id": "juejue",
+          "name": "决绝",
+          "kind": "trigger",
+          "desc": "你杀死势力与你相同的角色不执行奖惩。弃牌阶段开始时，你可以失去1点体力，令你此阶段结束时，可对所有体力值小于你此阶段弃牌数的其他角色各造成1点伤害。",
+          "engineStatus": "revise"
+        },
+        {
+          "id": "fangyuan",
+          "name": "方圆",
+          "kind": "lock",
+          "desc": "阵法技，若你是围攻角色或被围攻角色，你对该围攻关系中的其他势力角色造成的伤害+1。",
+          "engineStatus": "revise"
+        }
+      ]
+    },
+    {
+      "id": "bc_liuba",
+      "name": "刘巴",
+      "sex": "male",
+      "faction": "shu",
+      "hp": 3,
+      "pack": "bc",
+      "zhulian": [],
+      "skills": [
+        {
+          "id": "tongdu",
+          "name": "统度",
+          "kind": "trigger",
+          "desc": "每名势力与你相同的角色的结束阶段，该角色可以摸X张牌（X为其此回合弃牌阶段弃置的牌数且至多为2）。",
+          "engineStatus": "revise"
+        },
+        {
+          "id": "qingyin",
+          "name": "清隐",
+          "kind": "limit",
+          "desc": "限定技，出牌阶段，你可以令所有势力与你相同的角色各回复1点体力，然后你移除此武将牌。",
+          "engineStatus": "revise"
+        }
+      ]
+    },
+    {
+      "id": "bc_zhugeke",
+      "name": "诸葛恪",
+      "sex": "male",
+      "faction": "wu",
+      "hp": 3,
+      "pack": "bc",
+      "zhulian": [
+        "dingfeng"
+      ],
+      "skills": [
+        {
+          "id": "aocai",
+          "name": "傲才",
+          "kind": "trigger",
+          "desc": "当你于回合外需要使用或打出基本牌时，你可以观看牌堆顶的两张牌，若其中有此牌，你可以使用或打出之。",
+          "engineStatus": "same"
+        },
+        {
+          "id": "duwu",
+          "name": "黩武",
+          "kind": "limit",
+          "desc": "限定技，出牌阶段，你可以失去1点体力对你攻击范围内所有其他势力的角色发起一个“军令”。若其中每有一名角色不执行，则你对该角色造成1点伤害，然后你摸一张牌。",
+          "engineStatus": "revise"
+        }
+      ]
+    },
+    {
+      "id": "bc_huangzu",
+      "name": "黄祖",
+      "sex": "male",
+      "faction": "qun",
+      "hp": 4,
+      "pack": "bc",
+      "zhulian": [],
+      "skills": [
+        {
+          "id": "xishe",
+          "name": "袭射",
+          "kind": "trigger",
+          "desc": "每名其他角色的准备阶段，你可以弃置你装备区里的一张牌，视为对其使用一张无距离限制的【杀】，若其体力值小于你，则此【杀】不能被响应，然后你可以重复此流程。此回合结束时，若你因此而杀死过其他角色，你可以变更一次副将且变更后的副将武将牌处于暗置状态。",
+          "engineStatus": "revise"
+        }
+      ]
+    }
+  ],
+  "bc_yexinjia": [
+    {
+      "id": "ye_simazhao",
+      "name": "司马昭",
+      "sex": "male",
+      "faction": "ye",
+      "hp": 3,
+      "pack": "bc",
+      "isYexinjiaGeneral": true,
+      "zhulian": [
+        "simayi"
+      ],
+      "skills": [
+        {
+          "id": "y_suzhi",
+          "name": "夙智",
+          "kind": "lock",
+          "desc": "锁定技，每回合累计限三次：①当你于回合内因执行【杀】或【决斗】造成伤害时，此伤害+1；②你于回合内使用非转化的锦囊牌时摸一张牌，且无距离限制；③当有其他角色于你的回合内弃置牌后，你获得该角色的一张牌；④结束阶段，你获得“反馈”直到下回合开始。",
+          "engineStatus": "revise"
+        },
+        {
+          "id": "y_zhaoxin",
+          "name": "昭心",
+          "kind": "trigger",
+          "desc": "当你受到伤害后，你可以展示所有手牌，然后与一名手牌数不大于你的其他角色交换手牌。",
+          "engineStatus": "revise"
+        }
+      ]
+    },
+    {
+      "id": "ye_zhonghui",
+      "name": "钟会",
+      "sex": "male",
+      "faction": "ye",
+      "hp": 4,
+      "pack": "bc",
+      "isYexinjiaGeneral": true,
+      "zhulian": [
+        "jiangwei"
+      ],
+      "skills": [
+        {
+          "id": "y_quanji",
+          "name": "权计",
+          "kind": "trigger",
+          "desc": "每名角色的回合各限一次，当你受到伤害后或当你造成伤害后，你可以摸一张牌，然后将一张牌置于你的武将牌上称为“权”；你的手牌上限+X（X为“权”的数量）。"
+        },
+        {
+          "id": "y_paiyi",
+          "name": "排异",
+          "kind": "active",
+          "desc": "出牌阶段限一次，你可以移去一张“权”，然后令一名角色摸X张牌，若其手牌数大于你，则你对其造成1点伤害（X为“权”的数量且至多为7）。"
+        }
+      ]
+    },
+    {
+      "id": "ye_sunchen",
+      "name": "孙綝",
+      "sex": "male",
+      "faction": "ye",
+      "hp": 4,
+      "pack": "bc",
+      "isYexinjiaGeneral": true,
+      "zhulian": [],
+      "skills": [
+        {
+          "id": "y_shilu",
+          "name": "嗜戮",
+          "kind": "trigger",
+          "desc": "有角色死亡时，你可以将其所有武将牌置于你的武将牌旁，称为“戮”；若杀死其的角色为你，你可以移除一名与其势力相同的角色的副将牌并置为“戮”。",
+          "engineStatus": "revise"
+        },
+        {
+          "id": "y_xiongnve",
+          "name": "凶虐",
+          "kind": "trigger",
+          "desc": "准备阶段，你可以将你的副将牌变更为一张“戮”，然后你摸两张牌且本回合对此“戮”相同势力的角色造成的伤害+1。",
+          "engineStatus": "revise"
+        }
+      ]
+    },
+    {
+      "id": "ye_gongsunyuan",
+      "name": "公孙渊",
+      "sex": "male",
+      "faction": "ye",
+      "hp": 4,
+      "pack": "bc",
+      "isYexinjiaGeneral": true,
+      "zhulian": [],
+      "skills": [
+        {
+          "id": "y_huaiyi",
+          "name": "怀异",
+          "kind": "active",
+          "desc": "出牌阶段限一次，你可以展示所有手牌：若其中包含两种颜色，则你可以弃置其中一种颜色的所有牌，然后获得至多等量名角色的各一张牌。然后你将以此法得到的装备牌置于武将牌上，称为“异”。",
+          "engineStatus": "revise"
+        },
+        {
+          "id": "y_zisui",
+          "name": "恣睢",
+          "kind": "lock",
+          "desc": "锁定技，摸牌阶段，你多摸X张牌。结束阶段，若X大于你的体力上限，你死亡（X为“异”数）。",
+          "engineStatus": "revise"
+        }
+      ]
+    }
+  ],
+  "limited4": [
+    {
+      "id": "jiangan",
+      "name": "蒋干",
+      "sex": "male",
+      "faction": "wei",
+      "hp": 3,
+      "pack": "limited",
+      "zhulian": [],
+      "skills": [
+        {
+          "id": "daoshu",
+          "name": "盗书",
+          "kind": "active",
+          "desc": "出牌阶段限一次，你可以声明一种花色并选择一名其他角色，然后获得其一张手牌并展示之，若此牌与你声明的花色相同，你对其造成1点伤害且此技能视为未发动过；若花色不同，你展示并交给该角色一张其他花色的手牌（若没有则展示全部手牌）。",
+          "engineStatus": "new"
+        },
+        {
+          "id": "weicheng",
+          "name": "伪诚",
+          "kind": "trigger",
+          "desc": "当你交给其他角色手牌或你的手牌被其他角色获得后，若你的手牌数小于你的体力值，你可以摸一张牌。",
+          "engineStatus": "new"
+        }
+      ]
+    },
+    {
+      "id": "yangwan",
+      "name": "杨婉",
+      "sex": "female",
+      "faction": "shu",
+      "hp": 4,
+      "pack": "limited",
+      "zhulian": [
+        "machao"
+      ],
+      "skills": [
+        {
+          "id": "youyan",
+          "name": "诱言",
+          "kind": "trigger",
+          "desc": "你的回合内限一次，当你的牌因弃置而置入弃牌堆时，你可以亮出牌堆顶的四张牌，然后获得其中与你此次弃置的牌花色均不相同的牌。",
+          "engineStatus": "new"
+        },
+        {
+          "id": "zhuihuan",
+          "name": "追还",
+          "kind": "trigger",
+          "desc": "回合结束时，你可以选择至多两名角色，直到你下回合开始，其中一名角色下一次受到伤害后，其对伤害来源造成1点伤害，另一名角色下一次受到伤害后，伤害来源弃置两张手牌。",
+          "engineStatus": "new"
+        }
+      ]
+    },
+    {
+      "id": "zhouyi",
+      "name": "周夷",
+      "sex": "female",
+      "faction": "wu",
+      "hp": 4,
+      "pack": "limited",
+      "zhulian": [],
+      "skills": [
+        {
+          "id": "zhukou",
+          "name": "逐寇",
+          "kind": "trigger",
+          "desc": "当你于每名角色的出牌阶段第一次造成伤害后，你可以摸X张牌（X为本回合你使用过的牌数且至多为5）。",
+          "engineStatus": "new"
+        },
+        {
+          "id": "duannian",
+          "name": "断念",
+          "kind": "trigger",
+          "desc": "出牌阶段结束时，若你有手牌，你可以弃置所有手牌，然后将手牌摸至体力上限。",
+          "engineStatus": "new"
+        },
+        {
+          "id": "lianyou",
+          "name": "莲佑",
+          "kind": "trigger",
+          "desc": "你死亡时，可以选择一名其他角色，该角色获得“兴火”（锁定技，你造成的火焰伤害+1）。",
+          "engineStatus": "new"
+        }
+      ]
+    },
+    {
+      "id": "lvlingqi",
+      "name": "吕玲绮",
+      "sex": "female",
+      "faction": "qun",
+      "hp": 4,
+      "pack": "limited",
+      "zhulian": [],
+      "skills": [
+        {
+          "id": "guowu",
+          "name": "帼武",
+          "kind": "trigger",
+          "desc": "出牌阶段开始时，你可以展示全部手牌，根据你展示的类别数，你获得对应效果：至少一类，从弃牌堆获得一张【杀】；至少两类，此阶段使用牌无距离限制；至少三类，此阶段使用【杀】可以多指定两名角色为目标（此效果每回合限一次）。",
+          "engineStatus": "new"
+        },
+        {
+          "id": "j_shenwei",
+          "name": "神威",
+          "kind": "trigger",
+          "position": "main",
+          "halfFishReduce": true,
+          "desc": "主将技，你计算体力上限时减少1个单独的阴阳鱼。摸牌阶段，若你的体力值为全场最多，你额外摸两张牌；你的手牌上限+2。",
+          "engineStatus": "new"
+        },
+        {
+          "id": "zhuangrong",
+          "name": "妆戎",
+          "kind": "active",
+          "desc": "出牌阶段限一次，你可以弃置一张锦囊牌，若如此做你视为拥有“无双”直到此阶段结束。",
+          "engineStatus": "new"
+        }
+      ]
+    }
+  ],
+  "zongheng8": [
+    {
+      "id": "huaxin",
+      "name": "华歆",
+      "sex": "male",
+      "faction": "wei",
+      "hp": 3,
+      "pack": "zongheng",
+      "zhulian": [],
+      "skills": [
+        {
+          "id": "wanggui",
+          "name": "望归",
+          "kind": "trigger",
+          "desc": "每回合限一次，当你造成或受到伤害后，若你仅明置此武将牌，你可以对一名与你势力不同的角色造成1点伤害；若你武将牌均明置，你可以令与你势力相同的所有角色各摸一张牌。",
+          "engineStatus": "revise"
+        },
+        {
+          "id": "xibing",
+          "name": "息兵",
+          "kind": "trigger",
+          "desc": "当一名其他角色于其出牌阶段使用第一张黑色【杀】或黑色普通锦囊牌指定唯一目标后，若其手牌数小于其体力值，你可令该角色将手牌摸至其当前体力值（至多摸至五张），若如此做其本回合不能再使用手牌。若你与其均明置所有武将牌，则你可以暗置你与其各一张武将牌且本回合不能再明置这些武将牌。",
+          "engineStatus": "revise"
+        }
+      ]
+    },
+    {
+      "id": "wei_yanghu",
+      "name": "羊祜",
+      "sex": "male",
+      "faction": "wei",
+      "hp": 3,
+      "pack": "zongheng",
+      "zhulian": [],
+      "skills": [
+        {
+          "id": "deshao",
+          "name": "德劭",
+          "kind": "trigger",
+          "desc": "每回合限X次，其他角色使用黑色牌指定你为唯一目标后，若其明置的武将牌数不大于你，你可以弃置其一张牌（X为你的体力值）。",
+          "engineStatus": "revise"
+        },
+        {
+          "id": "mingfa",
+          "name": "明伐",
+          "kind": "trigger",
+          "desc": "出牌阶段限一次，你可以选择一名其他势力的角色，该角色下个回合结束时，若其手牌数不小于你，你将手牌摸至其手牌数（至多摸五张），若其手牌数小于你，你对其造成1点伤害并获得其一张手牌。",
+          "engineStatus": "revise"
+        }
+      ]
+    },
+    {
+      "id": "zongyu",
+      "name": "宗预",
+      "sex": "male",
+      "faction": "shu",
+      "hp": 3,
+      "pack": "zongheng",
+      "zhulian": [],
+      "skills": [
+        {
+          "id": "qiao_zy",
+          "name": "气傲",
+          "kind": "trigger",
+          "desc": "每名角色的回合限两次，当你成为其他势力的角色使用牌的目标后，你可以弃置其一张牌，若如此做，你弃置一张牌。",
+          "engineStatus": "revise"
+        },
+        {
+          "id": "chengshang",
+          "name": "承赏",
+          "kind": "trigger",
+          "desc": "每名角色回合限一次，当你对其他势力的角色使用牌结算完成后，若此牌未造成过伤害，你可以令其中一名目标角色展示并交给你一张牌，若其交给你的牌与你使用的牌花色且点数相同，你失去此技能。",
+          "engineStatus": "revise"
+        }
+      ]
+    },
+    {
+      "id": "dengzhi",
+      "name": "邓芝",
+      "sex": "male",
+      "faction": "shu",
+      "hp": 3,
+      "pack": "zongheng",
+      "zhulian": [],
+      "skills": [
+        {
+          "id": "jianliang",
+          "name": "简亮",
+          "kind": "trigger",
+          "desc": "摸牌阶段开始时，若你的手牌数为全场最少，你可以令与你势力相同的所有角色各摸一张牌。",
+          "engineStatus": "revise"
+        },
+        {
+          "id": "weimeng",
+          "name": "危盟",
+          "kind": "active",
+          "desc": "出牌阶段限一次，你可以获得一名其他角色至多X张手牌，若如此做，你交给其等量的牌（X为你的体力值）。结算完成后你可以令其获得纵横“危盟”直到其下回合结束。",
+          "zonghengSkill": "weimeng_zongheng",
+          "engineStatus": "revise"
+        }
+      ]
+    },
+    {
+      "id": "luyusheng",
+      "name": "陆郁生",
+      "sex": "female",
+      "faction": "wu",
+      "hp": 3,
+      "pack": "zongheng",
+      "zhulian": [],
+      "skills": [
+        {
+          "id": "zhente",
+          "name": "贞特",
+          "kind": "trigger",
+          "desc": "每回合限一次，当你成为其他角色使用黑色普通锦囊牌或黑色基本牌的目标后，你可以令使用者选择一项：1.本回合其不能使用与之颜色相同的牌；2.此牌对你无效。",
+          "engineStatus": "revise"
+        },
+        {
+          "id": "zhiwei",
+          "name": "至微",
+          "kind": "trigger",
+          "desc": "当你明置此武将牌时，你可以选择一名其他角色。该角色造成伤害后，你摸一张牌；该角色受到伤害后，你弃置一张手牌；弃牌阶段结束时，该角色获得你此阶段弃置的牌；其死亡时，若你所有武将牌均明置，你暗置此武将牌；若其未死亡，此武将牌不能被暗置。",
+          "engineStatus": "revise"
+        }
+      ]
+    },
+    {
+      "id": "fengxi",
+      "name": "冯熙",
+      "sex": "male",
+      "faction": "wu",
+      "hp": 3,
+      "pack": "zongheng",
+      "zhulian": [],
+      "skills": [
+        {
+          "id": "yusui",
+          "name": "玉碎",
+          "kind": "trigger",
+          "desc": "每回合限一次，当你成为黑色牌的目标后，若你与使用者势力不同，你可以失去1点体力，然后选择一项：1.令其弃置X张手牌（X为其体力上限）；2.令其失去体力至与你体力值相等。",
+          "engineStatus": "revise"
+        },
+        {
+          "id": "boyan",
+          "name": "驳言",
+          "kind": "active",
+          "desc": "出牌阶段限一次，你可以选择一名其他角色，令其将手牌摸至体力上限且其本回合内不能使用或打出手牌。结算完成后你可以令其获得纵横“驳言”直到其下回合结束。",
+          "zonghengSkill": "boyan_zongheng",
+          "engineStatus": "revise"
+        }
+      ]
+    },
+    {
+      "id": "miheng",
+      "name": "祢衡",
+      "sex": "male",
+      "faction": "qun",
+      "hp": 3,
+      "pack": "zongheng",
+      "zhulian": [],
+      "skills": [
+        {
+          "id": "kuangcai",
+          "name": "狂才",
+          "kind": "lock",
+          "desc": "锁定技，你于回合内使用牌无距离和次数限制；弃牌阶段开始时，若你本回合使用过牌且未造成过伤害，本回合你的手牌上限-1；若你本回合未使用过牌，本回合你的手牌上限+1。",
+          "engineStatus": "revise"
+        },
+        {
+          "id": "shejian",
+          "name": "舌剑",
+          "kind": "trigger",
+          "desc": "当你成为其他角色使用牌的唯一目标后，你可以弃置所有手牌（至少一张），然后选择一项：1.弃置其等量的牌；2.若没有角色处于濒死状态，你对其造成1点伤害。",
+          "engineStatus": "revise"
+        }
+      ]
+    },
+    {
+      "id": "xunchen",
+      "name": "荀谌",
+      "sex": "male",
+      "faction": "qun",
+      "hp": 3,
+      "pack": "zongheng",
+      "zhulian": [],
+      "skills": [
+        {
+          "id": "fenglve",
+          "name": "锋略",
+          "kind": "active",
+          "desc": "出牌阶段限一次，你可以与一名角色拼点。若你赢，该角色交给你其区域内的两张牌；若其赢，你交给其一张牌。结算完成后你可以令其获得纵横“锋略”直到其下回合结束。",
+          "zonghengSkill": "fenglve_zongheng",
+          "engineStatus": "revise"
+        },
+        {
+          "id": "anyong",
+          "name": "暗涌",
+          "kind": "trigger",
+          "desc": "每回合限一次，与你势力相同的角色造成伤害时，你可以令此伤害加倍，然后若受伤角色武将牌均明置，你失去1点体力并失去“暗涌”，若其仅明置一张武将牌，你弃置两张手牌。",
+          "engineStatus": "revise"
+        }
+      ]
+    }
+  ],
+  "jinyin8": [
+    {
+      "id": "jin_duyu",
+      "name": "杜预",
+      "sex": "male",
+      "faction": "jin",
+      "hp": 4,
+      "pack": "jinyin",
+      "zhulian": [
+        "jin_yanghu"
+      ],
+      "skills": [
+        {
+          "id": "sanchen",
+          "name": "三陈",
+          "kind": "active",
+          "desc": "出牌阶段对每名角色限一次，若你的武将牌均明置，你可以令一名角色摸三张牌然后弃置三张牌，若因此弃置了类别相同的牌，你暗置此武将牌。",
+          "engineStatus": "new"
+        },
+        {
+          "id": "pozhu",
+          "name": "破竹",
+          "kind": "trigger",
+          "position": "main",
+          "halfFishReduce": true,
+          "desc": "主将技，你计算体力上限时减少1个单独的阴阳鱼。准备阶段，你可以将一张牌当【杀】使用，结算后你展示唯一目标一张手牌，若两张牌花色不同，你可以重复此流程。",
+          "engineStatus": "new"
+        }
+      ]
+    },
+    {
+      "id": "jin_wangxiang",
+      "name": "王祥",
+      "sex": "male",
+      "faction": "jin",
+      "hp": 3,
+      "pack": "jinyin",
+      "zhulian": [],
+      "skills": [
+        {
+          "id": "bingxin",
+          "name": "冰心",
+          "kind": "trigger",
+          "desc": "每回合每种牌名限一次，当你需要使用一张基本牌时，你可以展示所有手牌（无牌则跳过），若颜色均相同且数量等于你的体力值，你可以摸一张牌，然后视为使用此基本牌。",
+          "engineStatus": "new"
+        }
+      ]
+    },
+    {
+      "id": "jin_sunxiu",
+      "name": "孙秀",
+      "sex": "male",
+      "faction": "jin",
+      "hp": 3,
+      "pack": "jinyin",
+      "zhulian": [
+        "jin_simalun"
+      ],
+      "skills": [
+        {
+          "id": "xiejian",
+          "name": "挟奸",
+          "kind": "active",
+          "desc": "出牌阶段限一次，你可以向一名其他角色发起一次“军令”（你抽取两张军令并选择一张，另一张对目标不可见），若其不执行，其须执行未被你选择的军令。",
+          "engineStatus": "new"
+        },
+        {
+          "id": "yinsha",
+          "name": "引杀",
+          "kind": "trigger",
+          "desc": "你可以将所有手牌当【借刀杀人】使用，目标须使用【杀】（没有则将所有手牌当【杀】使用）。",
+          "engineStatus": "new"
+        }
+      ]
+    },
+    {
+      "id": "jin_wenyang",
+      "name": "文鸯",
+      "sex": "male",
+      "faction": "jin",
+      "hp": 5,
+      "pack": "jinyin",
+      "zhulian": [],
+      "skills": [
+        {
+          "id": "duanqiu",
+          "name": "断虬",
+          "kind": "trigger",
+          "desc": "准备阶段，你可以视为对一个确定势力的所有其他角色使用一张【决斗】，结算后所有角色本回合仅能再使用共计X张手牌（X为结算过程共计打出【杀】的数量）。",
+          "engineStatus": "new"
+        }
+      ]
+    },
+    {
+      "id": "jin_baifuren",
+      "name": "柏夫人",
+      "sex": "female",
+      "faction": "jin",
+      "hp": 3,
+      "pack": "jinyin",
+      "zhulian": [
+        "jin_simayi"
+      ],
+      "skills": [
+        {
+          "id": "xiaoce",
+          "name": "黠策",
+          "kind": "trigger",
+          "desc": "若当前回合角色有【杀】的剩余使用次数，你可以将一张牌当【无懈可击】使用，并令其剩余次数-1，然后你可以变更副将牌。",
+          "engineStatus": "new"
+        },
+        {
+          "id": "limeng",
+          "name": "离梦",
+          "kind": "trigger",
+          "desc": "结束阶段，你可以弃置一张非基本牌并选择场上两张珠联璧合的武将牌，若不为同一名角色的武将，则这两名角色依次对对方造成1点伤害。",
+          "engineStatus": "new"
+        }
+      ]
+    },
+    {
+      "id": "jin_zhanghuyuechen",
+      "name": "张虎乐綝",
+      "sex": "male",
+      "faction": "jin",
+      "hp": 4,
+      "pack": "jinyin",
+      "zhulian": [],
+      "skills": [
+        {
+          "id": "xijue",
+          "name": "袭爵",
+          "kind": "trigger",
+          "desc": "你可以于对应时机弃置一张牌以发动“突袭”或“骁果”。（拥有张辽突袭与乐进骁果的触发入口）",
+          "engineStatus": "new"
+        },
+        {
+          "id": "lvxian",
+          "name": "履险",
+          "kind": "trigger",
+          "position": "main",
+          "desc": "主将技，当你每回合首次受到伤害后，你可以摸上回合（不能为你的回合）你失去的牌数的牌（上回合失去的牌数记录全局变量lastTurnLostCardCount，若上回合为你自己回合则按规则不摸）。",
+          "engineStatus": "new"
+        },
+        {
+          "id": "yingwei",
+          "name": "盈威",
+          "kind": "trigger",
+          "position": "vice",
+          "desc": "副将技，结束阶段，若你本回合内摸牌数与你造成伤害数相同，你可以重铸至多两张牌。",
+          "engineStatus": "new"
+        }
+      ]
+    },
+    {
+      "id": "jin_yanghu",
+      "name": "羊祜",
+      "sex": "male",
+      "faction": "jin",
+      "hp": 4,
+      "pack": "jinyin",
+      "zhulian": [
+        "jin_duyu"
+      ],
+      "skills": [
+        {
+          "id": "huaiyuan",
+          "name": "怀远",
+          "kind": "trigger",
+          "desc": "与你势力相同角色的准备阶段，你可以选择一项令其获得直到回合结束：1.攻击范围+1；2.手牌上限+1；3.【杀】的使用次数上限+1。",
+          "engineStatus": "new"
+        },
+        {
+          "id": "fushou",
+          "name": "付授",
+          "kind": "lock",
+          "desc": "锁定技，与你势力相同的角色无视主副将条件拥有其所有主将技和副将技（不重新计算阴阳鱼）。",
+          "engineStatus": "new"
+        }
+      ]
+    },
+    {
+      "id": "jin_yangjun",
+      "name": "杨骏",
+      "sex": "male",
+      "faction": "jin",
+      "hp": 4,
+      "pack": "jinyin",
+      "zhulian": [],
+      "skills": [
+        {
+          "id": "neiji",
+          "name": "内忌",
+          "kind": "active",
+          "desc": "出牌阶段开始时，你可以与一名其他势力角色同时展示两张手牌，然后弃置展示的【杀】，若合计弃置的数量大于1，你与其各摸三张牌；否则未弃置的角色视为对弃置的角色使用一张【决斗】。",
+          "engineStatus": "new"
+        }
+      ]
+    }
+  ]
+}

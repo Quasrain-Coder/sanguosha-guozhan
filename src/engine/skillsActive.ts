@@ -17,6 +17,7 @@ import { canPlayerHelpDying } from "./damageFlow";
 import type { EngineState, QueueStep } from "./types";
 import { validateActiveSkill } from "./query";
 import { isV2ActiveButton, executeV2ActiveButton } from "./v2/activeSkillsV2";
+import { isGz2027ActiveSkill, executeActiveGz2027 } from "./gz2027/active2027";
 
 // 免费视为使用一张虚拟基本牌（仁德奖励桃/酒、神速杀等）
 export function performFreeCard(
@@ -83,6 +84,7 @@ export function executeActiveSkill(
   targetSeats: number[] = [],
   option?: string
 ): { ok: boolean; reason?: string } {
+  if (state.ruleset === "gz2027" && isGz2027ActiveSkill(skillId)) return executeActiveGz2027(state, playerId, skillId, cardUids, targetSeats, option);
   if (isV2ActiveButton(skillId)) return executeV2ActiveButton(state, playerId, skillId, cardUids, targetSeats, option);
   const check = validateActiveSkill(state, playerId, skillId, cardUids, targetSeats, option);
   if (!check.ok) return { ok: false, reason: check.reason };

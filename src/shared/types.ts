@@ -11,7 +11,12 @@ export type CardName =
   | "bagua" | "renwang" | "tengjia" | "baiyin"
   | "jueying" | "dilu" | "zhuahuang"
   | "dawan" | "chitu" | "zixin"
-  | "xietianzi";
+  | "xietianzi"
+  | "diaohulishan" | "lulitongxin" | "lianjunshengyan" | "huoshaolianying" | "shuiyanqijun" | "chiling"
+  | "haolingtianxia" | "kefuzhongyuan" | "guoguobang" | "wenheluanwu"
+  | "wuliujian" | "qinglong" | "fangtian" | "mingguangkai" | "huxinjing" | "yuxi" | "muniu" | "jingfan" | "zhaoshu"
+  | "feilongduofeng" | "taipingyaoshu" | "dinglanyemingzhu" | "liulongcanjia" | "jilinqianyi"
+  | "siming" | "tianxingluji" | "yanwangxuezhou" | "xuesezhixi";
 
 export type CardCategory = "basic" | "trick" | "delay" | "equip";
 export type EquipSlot = "weapon" | "armor" | "horsePlus" | "horseMinus" | "treasure";
@@ -25,9 +30,10 @@ export interface Card {
   guo?: boolean;
   // 仅存在于判定区的“转化延时锦囊”：记录实体牌原本的牌名，离开判定区时还原，避免污染牌堆
   origName?: CardName;
+  hezong?: boolean; // 带「合纵」标记的势备牌
 }
 
-export type Faction = "wei" | "shu" | "wu" | "qun" | "jin";
+export type Faction = "wei" | "shu" | "wu" | "qun" | "jin" | "ye";
 export type PublicFaction = Faction | "ye" | "unknown";
 export type Sex = "male" | "female";
 
@@ -39,6 +45,15 @@ export interface GeneralDef {
   hp: number;
   skills: string[];
   pack: string;
+  // 2027 国战典藏扩展元数据
+  isLord?: boolean;
+  lordOf?: Faction;
+  upgradeFrom?: string;
+  isDouble?: boolean;
+  factions?: Faction[];
+  isYexinjiaGeneral?: boolean;
+  zhulianAllFaction?: Faction;
+  zhulian?: string[];
 }
 
 export type SkillKind = "active" | "trigger" | "lock" | "viewAs" | "limit";
@@ -90,7 +105,7 @@ export type GameCommand =
   | { kind: "activate_skill"; skillId: string; cardUids?: string[]; targetSeats?: number[]; option?: string }
   | {
       kind: "use_mark";
-      mark: "xianqu" | "zhulian" | "yinyang";
+      mark: "xianqu" | "zhulian" | "yinyang" | "yexinjia";
       targetSeat?: number;
       generalSlot?: 0 | 1;
     }
@@ -173,6 +188,19 @@ export interface PlayerView {
   grantedSkills: string[];
   tempSkills: string[];
   marks: Marks;
+  // 2027 国战典藏附加信息
+  isYexinjia?: boolean;
+  originFaction?: Faction | null;
+  yeTokens?: number;
+  noRevealMain?: boolean;
+  noRevealVice?: boolean;
+  muniuCount?: number;
+  ownMuniuCards?: Card[];
+  zhaoshuCardsCount?: number;
+  ownZhaoshuCards?: Card[];
+  zhongCount?: number;
+  luCount?: number;
+  ziFuCount?: number;
   lastAction?: string;
 }
 
@@ -239,8 +267,16 @@ export interface GameView {
   pending: PendingView | null;
   winner: { faction: PublicFaction; seats: number[] } | null;
   logs: LogEntry[];
-  ruleset?: "classic" | "v2";
+  ruleset?: "classic" | "v2" | "gz2027";
   aozhan?: boolean;
+  bannedFaction?: Faction | null;
+  allowFiveFactions?: boolean;
+  aozhanEvent?: { id: string; name: string; desc: string } | null;
+  zhaoshuHolderSeat?: number | null;
+  zhaoshuCardsCount?: number;
+  zhaoshuSuits?: string[];
+  fenghuoCount?: number;
+  tianbingCount?: number;
   v2Relations?: {
     queues: number[][];
     sieges: { victim: number; attackers: number[] }[];
@@ -254,7 +290,7 @@ export interface GameView {
     canShow: boolean[];
     activeSkills: ActiveSkillOption[];
     playableCards: PlayableCardOption[];
-    marksUsable: { mark: "xianqu" | "zhulian" | "yinyang"; count: number }[];
+    marksUsable: { mark: "xianqu" | "zhulian" | "yinyang" | "yexinjia"; count: number }[];
   };
 }
 
@@ -274,24 +310,25 @@ export interface RoomView {
   hostSeat: number | null;
   mySeat: number | null;
   playerCount: number;
-  ruleset?: "classic" | "v2";
+  ruleset?: "classic" | "v2" | "gz2027";
   turnSeconds: number;
   actionSeconds: number;
   seats: RoomSeatView[];
   spectators: string[];
   game: GameView | null;
+  allowFiveFactions?: boolean;
 }
 
 export type ClientMessage =
   | { type: "auth"; accessCode: string; nickname: string; token?: string }
-  | { type: "create_room"; playerCount?: number; turnSeconds?: number; actionSeconds?: number; ruleset?: "classic" | "v2" }
+  | { type: "create_room"; playerCount?: number; turnSeconds?: number; actionSeconds?: number; ruleset?: "classic" | "v2" | "gz2027"; allowFiveFactions?: boolean }
   | { type: "join_room"; roomId: string }
   | { type: "leave_room" }
   | { type: "sit"; seat: number }
   | { type: "stand" }
   | { type: "add_bot"; seat?: number }
   | { type: "remove_seat"; seat: number }
-  | { type: "set_room_config"; playerCount?: number; turnSeconds?: number; actionSeconds?: number; ruleset?: "classic" | "v2" }
+  | { type: "set_room_config"; playerCount?: number; turnSeconds?: number; actionSeconds?: number; ruleset?: "classic" | "v2" | "gz2027"; allowFiveFactions?: boolean }
   | { type: "ready"; ready: boolean }
   | { type: "start_game" }
   | { type: "rematch" }

@@ -17,6 +17,7 @@ import {
 import { shuffle } from "./prng";
 import { getResponseAllowedUids } from "./query";
 import type { EngineState, PlayerState, ShaContext } from "./types";
+import { isV2Engine } from "./v2/meta";
 
 export function drawTopCardOnly(state: EngineState): Card | null {
   if (state.deck.length === 0) {
@@ -336,7 +337,7 @@ function finishJudgeCardSkipDefault(_state: EngineState, _card: Card, _seat: num
 export function finishJudgeCard(state: EngineState, judgeCard: Card, ownerSeat: number, allowTiandu: boolean): void {
   if (judgeCard.uid === "none") return;
   const owner = state.players[ownerSeat];
-  if (state.ruleset === "v2" && owner && owner.alive && state.currentTurn === ownerSeat && isShownGeneralSkill(state, owner, "shuangxiong")) {
+  if (isV2Engine(state) && owner && owner.alive && state.currentTurn === ownerSeat && isShownGeneralSkill(state, owner, "shuangxiong")) {
     owner.hand.push(judgeCard);
     log(state, `【双雄】回合内判定牌生效，${playerLabel(owner)}获得判定牌【${cardFullLabel(judgeCard)}】`, "skill");
     bump(state);

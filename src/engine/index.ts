@@ -1,4 +1,17 @@
 import type { GameCommand } from "../shared/types";
+import "./gz2027/active2027";
+import "./gz2027/phase2027Tasks";
+import "./gz2027/phase2027Turn";
+import "./gz2027/damage2027";
+import "./gz2027/dying2027";
+import "./gz2027/tricks2027";
+import "./gz2027/activePart3";
+import "./gz2027/junling2027";
+import "./gz2027/specialSkills2027";
+import "./gz2027/hooksPlay2027";
+import "./gz2027/passiveExtra2027";
+import "./gz2027/lostHooks2027";
+import "./gz2027/play2027";
 import { createGame, dispatch, advance, stepEngine, ensureSeatHasPairCandidates } from "./runner";
 import type { DispatchOptions, StepResult } from "./runner";
 import { botChooseGenerals, botPlayStep, botAnswer } from "./ai";

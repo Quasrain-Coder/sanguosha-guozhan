@@ -19,10 +19,10 @@ import {
 } from "../helpers";
 import { shuffle } from "../prng";
 import type { EngineState, PlayerState } from "../types";
-import { HALF_YINYANG_MAIN_SKILLS, HALF_YINYANG_VICE_SKILLS } from "./meta";
+import { isV2Engine, HALF_YINYANG_MAIN_SKILLS, HALF_YINYANG_VICE_SKILLS } from "./meta";
 
 export function halfYinYangPenalty(state: EngineState, p: PlayerState): number {
-  if (state.ruleset !== "v2") return 0;
+  if (!isV2Engine(state)) return 0;
   let penalty = 0;
   // 主将位带减鱼主将技（急袭、决堰）
   if (p.mainId && !p.removedMain && GENERALS[p.mainId].skills.some(s => HALF_YINYANG_MAIN_SKILLS.has(s))) {
@@ -35,7 +35,9 @@ export function halfYinYangPenalty(state: EngineState, p: PlayerState): number {
   return penalty;
 }
 
+import { recalcHp2027 } from "../../engine/gz2027/state2027";
 export function recalcHpLimitForState(state: EngineState, p: PlayerState, initial: boolean): void {
+  if (state.ruleset === "gz2027") { recalcHp2027(state, p, initial); return; }
   const sumHalf = (p.removedMain ? 0 : (p.mainId ? GENERALS[p.mainId].hp : 4)) + (p.removedVice ? 0 : (p.viceId ? GENERALS[p.viceId].hp : 4));
   const totalHalf = Math.max(2, sumHalf - halfYinYangPenalty(state, p));
   const bonus = p.maxHpBonus || 0;
@@ -46,8 +48,10 @@ export function recalcHpLimitForState(state: EngineState, p: PlayerState, initia
 }
 
 // 变更副将：从剩余武将牌堆按势力随机抽至多 3 张候选，让玩家选择（或取消）
+import { offerChangeVice2027, canOfferChangeVice2027, removeGeneralSlot2027 } from "../../engine/gz2027/state2027";
 export function canOfferChangeVice(state: EngineState, seat: number): boolean {
-  if (state.ruleset !== "v2" || state.phase !== "playing") return false;
+  if (state.ruleset === "gz2027") return canOfferChangeVice2027(state, seat);
+  if (!isV2Engine(state) || state.phase !== "playing") return false;
   const p = state.players[seat];
   if (!p || !p.alive || p.removedVice) return false;
   const group = viceChangeGroupOf(p);
@@ -61,6 +65,9 @@ export function viceChangeGroupOf(p: PlayerState): string | null {
 }
 
 export function offerChangeVice(state: EngineState, seat: number, opts?: { force?: boolean; reasonLabel?: string; hiddenAfter?: boolean; tagAfter?: string; ctxAfter?: Record<string, any> }): boolean {
+  if (state.ruleset === "gz2027") {
+    return offerChangeVice2027(state, seat, opts);
+  }
   if (!canOfferChangeVice(state, seat)) {
     return false;
   }
@@ -120,6 +127,7 @@ export function executeChangeVice(state: EngineState, seat: number, newGeneralId
 
 // 移除武将牌（存嗣、暴凌）：该位置技能永久失效（不可再明置或恢复），体力上限保留
 export function removeGeneralSlot(state: EngineState, seat: number, slot: 0 | 1): void {
+  if (state.ruleset === "gz2027") { removeGeneralSlot2027(state, seat, slot); return; }
   const p = state.players[seat];
   if (!p || !p.alive) return;
   const gid = slot === 0 ? p.mainId : p.viceId;
@@ -141,6 +149,20 @@ export function removeGeneralSlot(state: EngineState, seat: number, slot: 0 | 1)
 export function hideGeneralCard(state: EngineState, targetSeat: number, slot: 0 | 1, bySkillLabel: string): boolean {
   const p = state.players[targetSeat];
   if (!p || !p.alive) return false;
+  if (state.ruleset === "gz2027") {
+    if (slot === 0 && p.mainId && GENERALS[p.mainId]?.isLord) {
+      log(state, `${playerLabel(p)}的主将为君主武将，不可被暗置！`, "skill");
+      return false;
+    }
+    if (slot === 0 && (p.flags.zhiweiLockMain || p.flags.wuziLockMain)) {
+      log(state, `该主将武将牌当前不能暗置/锁定中`, "skill");
+      return false;
+    }
+    if (slot === 1 && (p.flags.zhiweiLockVice || p.flags.wuziLockVice)) {
+      log(state, `该副将武将牌当前不能暗置/锁定中`, "skill");
+      return false;
+    }
+  }
   if (slot === 0) {
     if (!p.shownMain || p.removedMain || !p.mainId) return false;
     p.shownMain = false;

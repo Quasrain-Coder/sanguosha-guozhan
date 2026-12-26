@@ -7,6 +7,7 @@ export const FACTION_LABEL: Record<Faction, string> = {
   wu: "吴",
   qun: "群",
   jin: "晋",
+  ye: "野",
 };
 
 export const PUBLIC_FACTION_LABEL: Record<string, string> = {
@@ -224,7 +225,16 @@ export const ZHULIAN_PAIRS: [string, string][] = [
   ["sunjian", "wuguotai"],
 ];
 
+import { G27_GENERALS, G27_SKILL_DEFS } from "../gz2027/data2027";
+Object.assign(GENERALS, G27_GENERALS);
+Object.assign(SKILL_DEFS, G27_SKILL_DEFS);
+import { G27_ZHULIAN_PAIRS } from "../gz2027/zhulian2027";
+for (const pair of G27_ZHULIAN_PAIRS) ZHULIAN_PAIRS.push(pair);
+
 export function isPerfectPair(id1: string | null, id2: string | null): boolean {
   if (!id1 || !id2) return false;
+  if (id1.startsWith("g27_") || id2.startsWith("g27_")) {
+    return G27_ZHULIAN_PAIRS.some(([a, b]) => (a === id1 && b === id2) || (a === id2 && b === id1));
+  }
   return ZHULIAN_PAIRS.some(([a, b]) => (a === id1 && b === id2) || (a === id2 && b === id1));
 }

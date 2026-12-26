@@ -1,4 +1,4 @@
-import type { Card, CardCategory, CardName, EquipSlot, Nature, Suit } from "../../shared/types";
+import type { Card, CardCategory, CardName, EquipSlot, Faction, Nature, Suit } from "../../shared/types";
 import { CLASSIC_108_DECK } from "./deckData";
 
 export interface CardInfo {
@@ -14,6 +14,10 @@ export interface CardInfo {
   targetType: "none" | "self" | "other" | "any" | "oneOrTwo";
   maxTargets: number;
   desc: string;
+  hezong?: boolean;
+  factionTag?: Faction;
+  dualHorse?: boolean;
+  factionTrick?: boolean;
 }
 
 export const SUIT_LABEL: Record<Suit, string> = {
@@ -95,6 +99,40 @@ export const CARD_INFO: Record<CardName, CardInfo> = {
   dawan: info("dawan", "大宛", "equip", "self", 0, "-1坐骑：你计算与其他角色的距离时-1。", { slot: "horseMinus" }),
   chitu: info("chitu", "赤兔", "equip", "self", 0, "-1坐骑：你计算与其他角色的距离时-1。", { slot: "horseMinus" }),
   zixin: info("zixin", "紫骍", "equip", "self", 0, "-1坐骑：你计算与其他角色的距离时-1。", { slot: "horseMinus" }),
+
+  // ===== 2027 国战典藏版新增卡牌（含势备锦囊/装备、君主专武、不臣4专武与诏书、势力锦囊） =====
+  diaohulishan: info("diaohulishan", "调虎离山", "trick", "oneOrTwo", 2, "出牌阶段，对一至两名其他角色使用。目标角色本回合移出游戏（至回合结束时移回：移出期间视为不存在，不计距离、不能成为目标或发动/承受效果）。", { trick: true, normalTrick: true }),
+  lulitongxin: info("lulitongxin", "勠力同心", "trick", "none", 0, "出牌阶段，对所有大势力角色或所有小势力角色使用（可选择目标阵营）：目标角色横置，若其已横置则摸一张牌。可重铸摸一张牌。", { trick: true, normalTrick: true, recastable: true }),
+  lianjunshengyan: info("lianjunshengyan", "联军盛宴", "trick", "none", 0, "出牌阶段，对你和一个不同势力的所有角色使用：其他目标角色各摸一张牌并重置（解除横置）；你获得等同于其他目标角色数的次数，每次选择回复1点体力或摸一张牌。", { trick: true, normalTrick: true }),
+  huoshaolianying: info("huoshaolianying", "火烧连营", "trick", "none", 0, "出牌阶段，对你下家和除其外与其处于同一队列的角色使用：对每名目标角色各造成1点火焰伤害。", { trick: true, normalTrick: true }),
+  shuiyanqijun: info("shuiyanqijun", "水淹七军", "trick", "other", 1, "出牌阶段，对一名装备区里有牌的其他角色使用：目标选择弃置装备区里的所有牌，或受到你造成的1点雷电伤害。", { trick: true, normalTrick: true }),
+  chiling: info("chiling", "敕令", "trick", "none", 0, "出牌阶段，对所有未确定势力的角色使用：目标角色各选择一项：1.明置一张武将牌并摸一张牌；2.弃置一张装备牌；3.失去1点体力。此牌置入弃牌堆的回合结束时：若此牌未触发效果，未确定势力的角色执行此牌的效果；若所有存活角色均确定势力，此牌移出游戏并将【诏书】置入牌堆底。", { trick: true, normalTrick: true }),
+
+  haolingtianxia: info("haolingtianxia", "号令天下", "trick", "other", 1, "魏势力锦囊：出牌阶段，对体力值不是最少的一名角色使用。除其外的每名角色选择：1.弃置一张手牌视为对其使用【杀】；2.弃置其一张牌。魏：魏势力角色选1无需弃牌，选2可获得弃置的牌。使用后移出游戏。", { trick: true, normalTrick: true, factionTag: "wei" } as Partial<CardInfo>),
+  kefuzhongyuan: info("kefuzhongyuan", "克复中原", "trick", "any", 8, "蜀势力锦囊：出牌阶段，对任意名角色使用。目标角色选择：1.视为使用一张【杀】；2.摸一张牌。蜀：蜀势力角色选1时【杀】伤害+1，选2时改为摸两张牌。使用后移出游戏。", { trick: true, normalTrick: true, factionTag: "shu" } as Partial<CardInfo>),
+  guoguobang: info("guoguobang", "固国安邦", "trick", "self", 0, "吴势力锦囊：出牌阶段，对你使用。你摸八张牌然后弃置至少六张手牌。吴：你可以将弃置的这些牌交给吴势力角色（每名限两张）。使用后移出游戏。", { trick: true, normalTrick: true, factionTag: "wu" } as Partial<CardInfo>),
+  wenheluanwu: info("wenheluanwu", "文和乱武", "trick", "none", 0, "群势力锦囊：出牌阶段，对所有角色使用。每名角色展示所有手牌，你选择：1.令其弃置两张类别不同的手牌；2.弃置其一张牌。群：群势力角色结算后若无手牌则摸至当前体力值。使用后移出游戏。", { trick: true, normalTrick: true, factionTag: "qun" } as Partial<CardInfo>),
+
+  wuliujian: info("wuliujian", "吴六剑", "equip", "self", 0, "武器（攻击范围2）：锁定技，与你势力相同的其他角色的攻击范围+1。", { slot: "weapon", attackRange: 2 }),
+  qinglong: info("qinglong", "青龙偃月刀", "equip", "self", 0, "武器（攻击范围3）：锁定技，你使用【杀】指定目标时，令其不能明置武将牌且不能使用此【杀】花色的手牌直到此【杀】结算结束。", { slot: "weapon", attackRange: 3 }),
+  fangtian: info("fangtian", "方天画戟", "equip", "self", 0, "武器（攻击范围4）：你使用【杀】可以额外指定目标（至多3个目标），若指定多个目标则此【杀】对目标的要求按方天规则结算。", { slot: "weapon", attackRange: 4 }),
+  mingguangkai: info("mingguangkai", "黑光铠", "equip", "self", 0, "防具：锁定技，当你成为伤害牌或黑色非伤害锦囊牌的目标后，若你不是此牌的唯一目标，此牌对你无效。", { slot: "armor" }),
+  huxinjing: info("huxinjing", "护心镜", "equip", "self", 0, "防具：出牌阶段可将手牌中此牌置于其他角色装备区。当你受到致命伤害或大于1点的伤害时，可将此牌置入弃牌堆防止此伤害。", { slot: "armor" }),
+  yuxi: info("yuxi", "玉玺", "equip", "self", 0, "宝物：锁定技，若你已确定势力，你的势力视为大势力，其余势力视为小势力；摸牌阶段多摸一张牌；出牌阶段开始时可视为使用一张【知己知彼】。", { slot: "treasure" }),
+  muniu: info("muniu", "木牛流马", "equip", "self", 0, "宝物：出牌阶段限一次，若你装备区里的【木牛流马】下的牌少于五张，可将一张手牌扣置于此牌下，然后你可以移动此牌。你可以将此牌下的牌如手牌般使用或打出。", { slot: "treasure" }),
+  jingfan: info("jingfan", "惊帆", "equip", "self", 0, "进攻坐骑（-1马）：你计算与其他角色的距离时-1。", { slot: "horseMinus" }),
+  zhaoshu: info("zhaoshu", "诏书", "equip", "self", 0, "宝物：置于武将牌上后，同势力角色出牌阶段限一次将一张手牌（小势力至多两张）置于此牌上；出牌阶段限一次若压牌含四种花色，移去这些牌并随机获得一张势力锦囊。", { slot: "treasure" }),
+
+  feilongduofeng: info("feilongduofeng", "飞龙夺凤", "equip", "self", 0, "君主武器（攻击范围2）：当你使用【杀】指定目标后，可令目标弃置一张牌；你的【杀】伤害令目标进入濒死时，你可获得其一张手牌。", { slot: "weapon", attackRange: 2 }),
+  taipingyaoshu: info("taipingyaoshu", "太平要术", "equip", "self", 0, "君主防具：锁定技，防止你受到的属性伤害；你的手牌上限+X（X为与你势力相同的角色数）；当你失去此装备牌后摸两张牌，然后若体力大于1失去1点体力。", { slot: "armor" }),
+  dinglanyemingzhu: info("dinglanyemingzhu", "定澜夜明珠", "equip", "self", 0, "君主宝物：出牌阶段限一次，你可以弃置至多X张牌（X为你的体力上限），然后摸等量的牌（含制衡强化）。", { slot: "treasure" }),
+  liulongcanjia: info("liulongcanjia", "六龙骖驾", "equip", "self", 0, "君主双属性坐骑（进攻与防御坐骑）：你计算与其他角色的距离-1，其他角色计算与你的距离+1；装备时移除其他坐骑牌。", { slot: "horsePlus", dualHorse: true } as Partial<CardInfo>),
+  jilinqianyi: info("jilinqianyi", "戢鳞潜翼", "equip", "self", 0, "君主武器（攻击范围X=X为你的已损失体力值，至少为1）：你使用【杀】的结算过程中，你攻击范围内的非目标角色不能使用牌。", { slot: "weapon", attackRange: 1 }),
+
+  siming: info("siming", "司命", "equip", "self", 0, "野心家专武·宝物：锁定技，你使用此牌时，你回复体力至上限并摸牌至五张；你失去装备区的【司命】后，你失去所有体力。", { slot: "treasure" }),
+  tianxingluji: info("tianxingluji", "天刑戮脊", "equip", "self", 0, "野心家专武·武器（攻击范围3）：锁定技，你使用的【杀】对唯一目标造成的伤害+1；结算后若此【杀】未造成伤害，唯一目标获得此装备牌。", { slot: "weapon", attackRange: 3 }),
+  yanwangxuezhou: info("yanwangxuezhou", "燕王血胄", "equip", "self", 0, "野心家专武·防具：锁定技，当你受到【杀】造成的伤害时，若你有手牌则须弃置一张手牌防止此伤害；若你没有手牌此伤害+1。", { slot: "armor" }),
+  xuesezhixi: info("xuesezhixi", "血色之玺", "equip", "self", 0, "野心家专武·宝物：摸牌阶段你多摸两张牌；其他未确定势力角色出牌阶段开始时，其可以视为对你使用一张【知己知彼】。", { slot: "treasure" }),
   xietianzi: info("xietianzi", "挟天子以令诸侯", "trick", "self", 0, "出牌阶段对自己使用：结束你的出牌阶段；本回合结束时你可以弃置一张手牌，获得一个额外的回合（崔琰毛玠奉迎转化专用）。", { trick: true, normalTrick: true }),
 };
 

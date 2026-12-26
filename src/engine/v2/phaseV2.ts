@@ -25,7 +25,11 @@ import { nextRandom } from "../prng";
 import { discardCardsWithHooks } from "./activeSkillsV2";
 import { startPindian } from "./pindian";
 
+import { runGz2027StartTurn } from "../gz2027/phase2027Turn";
+import { PHASE_TASKS_2027, runGz2027PhaseTask } from "../gz2027/phase2027Tasks";
+
 export function runV2StartTurn(state: EngineState, inputSeat: number): void {
+  if (state.ruleset === "gz2027") { runGz2027StartTurn(state, inputSeat); return; }
   let seat = inputSeat;
   if (!state.players[seat]?.alive) {
     // 若指定座位已死亡，重定向到下一个存活座位，避免 currentTurn 卡在死人身上
@@ -153,7 +157,7 @@ function nextPhaseStepType(phase: string): any {
 export function runV2PhaseChain(state: EngineState, phase: string, seat: number, taskIndex: number): void {
   if (state.phase === "over") return;
   const p = state.players[seat];
-  const tasks = PHASE_TASKS[phase];
+  const tasks = (state.ruleset === "gz2027" && PHASE_TASKS_2027[phase]) ? PHASE_TASKS_2027[phase] : PHASE_TASKS[phase];
   if (!tasks) return;
 
   let idx = taskIndex;
@@ -182,6 +186,7 @@ export function runV2PhaseChain(state: EngineState, phase: string, seat: number,
 }
 
 function runPhaseTask(state: EngineState, task: string, phase: string, seat: number): void {
+  if (task.startsWith("g27_")) { runGz2027PhaseTask(state, task, phase, seat); return; }
   const p = state.players[seat];
   if (!p) return;
 
@@ -725,7 +730,9 @@ export function performNormalDrawV2(state: EngineState, p: PlayerState, count: n
   log(state, `${playerLabel(p)}摸了${count}张牌`, "play");
 }
 
+import { runGz2027AfterTurn } from "../gz2027/phase2027Turn";
 export function runV2AfterTurn(state: EngineState, seat: number): void {
+  if (state.ruleset === "gz2027") { runGz2027AfterTurn(state, seat); return; }
   pushNext(state, { type: "skill_followup", action: "v2_phase_chain", ctx: { phase: "after_turn", seat, taskIndex: 0 } });
   bump(state);
 }

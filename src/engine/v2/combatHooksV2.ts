@@ -199,7 +199,7 @@ export function runV2CombatFollowup(state: EngineState, action: string, ctx: any
 
 // 在回到出牌自由状态前对潘凤狂斧未命中进行清算（返回 true 表示弹出了弃牌 pending）
 export function tryReconcileKuangfu(state: EngineState): boolean {
-  if (state.ruleset !== "v2" || state.pending || state.phase !== "playing") return false;
+  if (!isV2Engine(state) || state.pending || state.phase !== "playing") return false;
   if (state.turnStep !== "play" || state.queue.length > 0) return false;
   const cur = state.players[state.currentTurn];
   if (!cur || !cur.alive || !cur.flags.kuangfuPendingCheck) return false;
@@ -221,6 +221,7 @@ export function tryReconcileKuangfu(state: EngineState): boolean {
 }
 
 import { continueShaOnTargetHooks } from "../cardsFlow";
+import { isV2Engine } from "./meta";
 function continueShaRef(state: EngineState, shaCtx: ShaContext): void {
   continueShaOnTargetHooks(state, shaCtx);
 }

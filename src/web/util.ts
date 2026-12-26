@@ -5,7 +5,7 @@ import { FACTION_LABEL, GENERALS, SKILL_DEFS } from "../engine/data/generals";
 export { CARD_INFO, cardLabel, rankLabel, SUIT_LABEL, suitColor, GENERALS, SKILL_DEFS, FACTION_LABEL };
 
 export function factionNameLabel(f: string): string {
-  const map: Record<string, string> = { wei: "魏", shu: "蜀", wu: "吴", qun: "群", jin: "晋" };
+  const map: Record<string, string> = { wei: "魏", shu: "蜀", wu: "吴", qun: "群", jin: "晋", ye: "野" };
   return map[f] || f;
 }
 
@@ -50,7 +50,8 @@ export function formatSecondsLeft(deadline: number | null | undefined): number |
 }
 
 export function generalArtUrl(id: string): string {
-  return `./art/generals/${id}.webp`;
+  const fileId = id.startsWith("g27_") ? id.slice(4) : id;
+  return `./art/generals/${fileId}.webp`;
 }
 
 export function cardBackUrl(): string {

@@ -70,9 +70,9 @@ export function GeneralSlotCard(props: {
 
   if (removed) {
     return (
-      <div className="gen-portrait-card is-removed-slot" title={`${slotLabel}已移除（技能失效）`}>
-        <div className="removed-slot-text">已移除</div>
-        <div className="gp-nameplate" style={{ position: "static", background: "transparent", marginTop: 4 }}>{slotLabel}</div>
+      <div className="gen-portrait-card is-removed-slot is-soldier-slot" title={`士兵牌（移除武将牌后无技能，体力上限不变）`}>
+        <div className="removed-slot-text" style={{ fontSize: 16, fontWeight: 900, color: "#f3d27a", marginTop: 14 }}>士兵</div>
+        <div style={{ fontSize: 10, color: "#cbb894", marginTop: 4, textAlign: "center" }}>无武将技能</div>
       </div>
     );
   }
@@ -90,9 +90,11 @@ export function GeneralSlotCard(props: {
   }
 
   const skillsText = general.skills.map(s => SKILL_DEFS[s]?.name || s).join("·");
+  const fullG = GENERALS[general.id];
+  const isJin = general.faction === "jin" || fullG?.faction === "jin";
   return (
     <div
-      className={`gen-portrait-card ${hidden ? "is-own-hidden" : "is-shown"} fc-frame-${general.faction}`}
+      className={`gen-portrait-card ${hidden ? "is-own-hidden" : "is-shown"} fc-frame-${general.faction} ${isJin ? "frame-jin-purple" : ""}`}
       onClick={onClick}
       style={{ cursor: onClick ? "pointer" : "default" }}
       title={`${general.name}（点击查看完整技能）`}
@@ -100,6 +102,7 @@ export function GeneralSlotCard(props: {
       <img src={generalArtUrl(general.id)} alt={general.name} className="gp-img" draggable={false} loading="lazy" />
       {hidden ? <div className="gp-mask" /> : null}
       {hidden ? <div className="gp-seal-dark">暗</div> : null}
+      {fullG?.isLord ? <div className="gp-lord-stamp">君</div> : null}
       <div className={`gp-faction-tag faction-${general.faction}`}>{factionNameLabel(general.faction)}</div>
       <div className="gp-bottom-plate">
         <div className="gp-name-row">
@@ -142,13 +145,15 @@ export function GeneralCandidateCard(props: {
       style={{ opacity: props.disabled ? 0.55 : 1 }}
       onClick={props.onClick}
     >
-      <div className={`hero-cand-art fc-frame-${g.faction}`}>
+      <div className={`hero-cand-art fc-frame-${g.faction} ${g.faction === "jin" ? "frame-jin-purple" : ""}`}>
         <img src={generalArtUrl(g.id)} alt={g.name} draggable={false} style={props.disabled ? { filter: "grayscale(0.85)" } : undefined} />
         {props.takenLabel ? <div className="hero-cand-taken-stamp">已被选</div> : null}
-        <div className={`hero-cand-faction faction-${g.faction}`}>{FACTION_LABEL[g.faction]}势力</div>
+        <div className={`hero-cand-faction faction-${g.faction} ${g.isYexinjiaGeneral ? "faction-ye-badge" : ""}`}>
+          {g.isYexinjiaGeneral ? "野心家专属" : g.isDouble && g.factions ? `${g.factions.map(f => FACTION_LABEL[f]).join("")}·双势力` : `${FACTION_LABEL[g.faction]}势力`}
+        </div>
         <div className="hero-cand-pack">{packLabelOf(g.pack)}</div>
-        <div className="hero-cand-hp">
-          {Array.from({ length: g.hp }).map((_, i) => <span key={i}>♥</span>)}
+        <div className="hero-cand-hp" style={{ fontSize: 12, fontWeight: 800 }}>
+          {g.hp / 2} 勾玉
         </div>
         {props.selectedRole === "main" ? <div className="hero-cand-stamp">主将</div> : null}
         {props.selectedRole === "vice" ? <div className="hero-cand-stamp">副将</div> : null}
@@ -299,11 +304,13 @@ export function GeneralDetailModal({ id, onClose }: { id: string | null; onClose
 }
 
 export function packLabelOf(pack: string): string {
-  if (pack === "zhen") return "阵包";
-  if (pack === "shi") return "势包";
-  if (pack === "quan") return "权包";
-  if (pack === "bian") return "变包";
-  return "标包";
+  const map: Record<string, string> = {
+    standard: "标包", jin_std: "紫气·晋",
+    zhen: "君临·镇", shi: "君临·势", bian: "君临·变", quan: "君临·权",
+    zhen_pack: "君临·镇", shi_pack: "君临·势", bian_pack: "君临·变", quan_pack: "君临·权",
+    bc: "不臣篇", limited: "限定", zongheng: "纵横", jinyin: "金印紫绶", lord: "君主",
+  };
+  return map[pack] || "标包";
 }
 
 function kindLabel(kind: string): string {

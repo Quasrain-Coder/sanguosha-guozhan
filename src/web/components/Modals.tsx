@@ -291,6 +291,8 @@ export function PendingModal(props: {
                 {renderCardButtons(hints.allowedCardUids || [], uid => send({ kind: "answer", cardUids: [uid] }))}
               </div>
             )}
+            {extra.canAocai ? <button className="btn btn-primary" style={{ background: "linear-gradient(180deg,#d97706,#b45309)" }} onClick={() => send({ kind: "answer", option: "aocai" })}>傲才（看牌堆顶找响应牌）</button> : null}
+            {extra.canBingxin ? <button className="btn btn-primary" style={{ background: "linear-gradient(180deg,#0891b2,#0e7490)" }} onClick={() => send({ kind: "answer", option: "bingxin" })}>冰心（摸1视为打出）</button> : null}
             <button className="btn btn-danger" onClick={() => send({ kind: "pass" })}>
               {isJiedao ? "不出杀（交出武器）" : "不打出（受到1点伤害）"}
             </button>
@@ -312,6 +314,8 @@ export function PendingModal(props: {
           </div>
           <div className="modal-actions" style={{ justifyContent: "flex-start" }}>
             {combos[0] ? <button className="btn btn-primary" onClick={() => send({ kind: "answer", cardUids: combos[0] })}>一键打出杀</button> : null}
+            {extra.canAocai ? <button className="btn btn-primary" style={{ background: "linear-gradient(180deg,#d97706,#b45309)" }} onClick={() => send({ kind: "answer", option: "aocai" })}>傲才（观牌堆顶2张找杀）</button> : null}
+            {extra.canBingxin ? <button className="btn btn-primary" style={{ background: "linear-gradient(180deg,#0891b2,#0e7490)" }} onClick={() => send({ kind: "answer", option: "bingxin" })}>冰心（展示手牌摸1视为出杀）</button> : null}
             <button className="btn" disabled={!match} onClick={() => match && send({ kind: "answer", cardUids: match })}>打出所选杀牌</button>
             <button className="btn btn-danger" onClick={() => send({ kind: "pass" })}>认输不出（受1点伤害）</button>
           </div>

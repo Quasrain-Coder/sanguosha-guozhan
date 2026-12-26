@@ -49,7 +49,7 @@ import {
 import { executeActiveSkill } from "./skillsActive";
 import { shuffle } from "./prng";
 import { ALL_V2_GENERAL_IDS } from "./data/generalBase";
-import { V1_CLASSIC_POOL_IDS } from "./v2/meta";
+import { isV2Engine, V1_CLASSIC_POOL_IDS } from "./v2/meta";
 import { recalcHpLimitForState } from "./v2/stateOps";
 import { tryReconcileKuangfu } from "./v2/combatHooksV2";
 import type { EngineState, PlayerState, QueueStep, ShaContext, WuxieContext } from "./types";
@@ -62,13 +62,19 @@ export interface PlayerInitInfo {
 // 创建游戏：发将候选（保证每人至少一对同势力可组），进入选将阶段
 export function createGame(
   playerInfos: PlayerInitInfo[],
-  opts?: { seed?: number; characterPoolIds?: string[]; initShowDraw?: "mark" | "draw2"; playerNames?: string[]; ruleset?: "classic" | "v2" }
+  opts?: { seed?: number; characterPoolIds?: string[]; initShowDraw?: "mark" | "draw2"; playerNames?: string[]; ruleset?: "classic" | "v2" | "gz2027"; allowFiveFactions?: boolean }
 ): EngineState {
-  const ruleset: "classic" | "v2" = opts?.ruleset ?? "classic";
+  const ruleset: "classic" | "v2" | "gz2027" = opts?.ruleset ?? "classic";
   const n = playerInfos.length;
   const seed = opts?.seed ?? ((Date.now() ^ Math.floor(Math.random() * 0xffffffff)) >>> 0);
-  const defaultPool = ruleset === "v2" ? ALL_V2_GENERAL_IDS : V1_CLASSIC_POOL_IDS;
-  const pool = (opts?.characterPoolIds ?? defaultPool).slice();
+  const defaultPool = ruleset === "gz2027" ? G27_POOL_IDS : ruleset === "v2" ? ALL_V2_GENERAL_IDS : V1_CLASSIC_POOL_IDS;
+  let pool = (opts?.characterPoolIds ?? defaultPool).slice();
+  let bannedFaction2027: Faction | null = null;
+  if (ruleset === "gz2027" && !opts?.characterPoolIds) {
+    const built = buildPool2027(opts?.seed ?? Date.now(), !!opts?.allowFiveFactions);
+    pool = built.pool;
+    bannedFaction2027 = built.bannedFaction;
+  }
   const rngHolder = { rngState: seed || 1 };
   let poolShuffled = shuffle(rngHolder, pool);
 
@@ -76,9 +82,20 @@ export function createGame(
   // 池子为魏/蜀/吴/群四个势力，任意 8 张不同武将由鸽巢原理保证至少存在一对同势力。
   const CANDIDATE_COUNT = 8;
   const candidates: Record<number, string[]> = {};
+  const usedCand = new Set<string>();
   for (let pIdx = 0; pIdx < n; pIdx++) {
-    const hand = shuffle(rngHolder, pool);
-    candidates[pIdx] = hand.slice(0, Math.min(CANDIDATE_COUNT, hand.length));
+    if (ruleset === "gz2027") {
+      // 2027：全场候选互不重叠（避免抢重），由 dealCandidatesForSeat2027 保底至少一对合法主副将
+      const tmpS: any = { rngState: rngHolder.rngState };
+      const avail = pool.filter(id => !usedCand.has(id));
+      const list = dealCandidatesForSeat2027(tmpS, pIdx, avail, new Set());
+      for (const id of list) usedCand.add(id);
+      rngHolder.rngState = tmpS.rngState;
+      candidates[pIdx] = list;
+    } else {
+      const hand = shuffle(rngHolder, pool);
+      candidates[pIdx] = hand.slice(0, Math.min(CANDIDATE_COUNT, hand.length));
+    }
   }
 
   const players: PlayerState[] = playerInfos.map((info, idx) => ({
@@ -147,7 +164,7 @@ export function createGame(
     cardsUsedCount: 0,
   }));
 
-  const deck = shuffle(rngHolder, makeFreshDeck());
+  const deck = shuffle(rngHolder, ruleset === "gz2027" ? buildDeck2027() : makeFreshDeck());
   const state: EngineState = {
     rngState: rngHolder.rngState,
     config: {
@@ -185,11 +202,22 @@ export function createGame(
     version: 1,
     lastCardPlay: null,
   };
-  log(state, `国战开局！共${n}名玩家，双将暗置模式（每人${CANDIDATE_COUNT}名候选选2名同势力武将）。`, "system");
+  if (ruleset === "gz2027") {
+    state.bannedFaction = bannedFaction2027;
+    state.allowFiveFactions = !!opts?.allowFiveFactions;
+    for (const p of state.players) ensure2027Fields(p);
+  }
+  log(state, ruleset === "gz2027" ? `三国杀·国战典藏2027版 选将开始！共${n}名玩家，每人8张候选（含晋势力/双势力/野心家专属武将，君主可通过第一回合升变登场）。` : `国战开局！共${n}名玩家，双将暗置模式（每人${CANDIDATE_COUNT}名候选选2名同势力武将）。`, "system");
   return state;
 }
 
 import { buildClassicDeck } from "./data/cards";
+import type { Faction } from "../shared/types";
+import { G27_POOL_IDS } from "./gz2027/data2027";
+import { buildPool2027, dealCandidatesForSeat2027, validatePair2027, ensureSeatHasPairCandidates2027, finalize2027 } from "./gz2027/choose2027";
+import { buildDeck2027 } from "./gz2027/deck2027";
+import { ensure2027Fields } from "./gz2027/state2027";
+import { offerDuannianEndPlay2027 } from "./gz2027/passiveExtra2027";
 function makeFreshDeck(): Card[] {
   return buildClassicDeck();
 }
@@ -197,6 +225,7 @@ function makeFreshDeck(): Card[] {
 // 当某座位排除已被他人选走武将后的候选里已凑不出任何一对同势力双将时，从剩余未占用武将池补满 8 张新候选。
 // 返回 true 表示本次确实补发了新候选。保证任何玩家在任意选将进度下都能拿到至少一对可选同势力武将。
 export function ensureSeatHasPairCandidates(state: EngineState, seat: number): boolean {
+  if (state.ruleset === "gz2027") return ensureSeatHasPairCandidates2027(state, seat);
   const occupied = new Set<string>();
   for (const p of state.players) {
     if (state.chooseSubmitted.includes(p.seat)) {
@@ -222,6 +251,11 @@ export function ensureSeatHasPairCandidates(state: EngineState, seat: number): b
 
 // 选将完成后初始化双将、体力、发4张手牌并决定先手
 function finalizeGeneralsAndStart(state: EngineState, autoAdvance = true): void {
+  if (state.ruleset === "gz2027") {
+    finalize2027(state, false);
+    if (autoAdvance) advance(state);
+    return;
+  }
   for (const p of state.players) {
     recalcHpLimitForState(state, p, true);
   }
@@ -257,7 +291,7 @@ export function stepEngine(state: EngineState): StepResult {
   const idle: StepResult = { stepped: false, loggedKind: null, openedPending: false };
   if (state.phase === "over" || state.pending) return idle;
 
-  if (state.ruleset === "v2" && state.queue.length === 0 && state.turnStep === "play") {
+  if (isV2Engine(state) && state.queue.length === 0 && state.turnStep === "play") {
     tryReconcileKuangfu(state);
   }
 
@@ -475,7 +509,13 @@ export function dispatch(
     }
     const g1 = GENERALS[cmd.mainId];
     const g2 = GENERALS[cmd.viceId];
-    if (!g1 || !g2 || g1.faction !== g2.faction) return { ok: false, reason: "国战双将必须为同一势力" };
+    if (!g1 || !g2) return { ok: false, reason: "所选武将不存在" };
+    if (state.ruleset === "gz2027") {
+      const vp = validatePair2027(cmd.mainId, cmd.viceId);
+      if (!vp.ok) return { ok: false, reason: vp.reason };
+    } else if (g1.faction !== g2.faction) {
+      return { ok: false, reason: "国战双将必须为同一势力" };
+    }
 
     // 全场同一武将牌不能重复出战：若已被其他已提交玩家选用则拒绝本次提交（保持该玩家未提交状态可改选）
     const takenByOthers = new Set<string>();
@@ -612,6 +652,10 @@ export function dispatch(
 
     case "end_play": {
       if (state.turnStep !== "play" || state.currentTurn !== playerId) return { ok: false, reason: "当前不是你的出牌阶段" };
+      if (state.ruleset === "gz2027" && offerDuannianEndPlay2027(state, playerId)) {
+        if (autoAdvance) advance(state);
+        return { ok: true };
+      }
       p.lastAction = "结束出牌";
       pushNext(state, { type: "phase_discard", seat: playerId });
       if (autoAdvance) advance(state);

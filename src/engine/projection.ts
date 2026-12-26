@@ -106,6 +106,20 @@ export function projectGameForPlayer(
       grantedSkills: p.grantedSkills.slice(),
       tempSkills: p.tempSkills.slice(),
       marks: { ...p.marks },
+      ...(state.ruleset === "gz2027" ? {
+        isYexinjia: isYexinjiaCamp2027(p),
+        originFaction: p.originFaction || null,
+        yeTokens: p.marks.yexinjia || 0,
+        noRevealMain: !!(p.noRevealMain || p.flags.noRevealMainUntilTurnEnd),
+        noRevealVice: !!(p.noRevealVice || p.flags.noRevealViceUntilTurnEnd),
+        muniuCount: (p.muniuCards || []).length,
+        ...(meViewingSelf ? { ownMuniuCards: (p.muniuCards || []).slice() } : {}),
+        ...(p.flags.hasZhaoshuOnTable ? { zhaoshuCardsCount: (p.zhaoshuCards || []).length } : {}),
+        ...(meViewingSelf && p.flags.hasZhaoshuOnTable ? { ownZhaoshuCards: (p.zhaoshuCards || []).slice() } : {}),
+        zhongCount: p.counts?.quan || 0,
+        luCount: (p.strLists?.luIds || []).length,
+        ziFuCount: (p.hanCards || []).length,
+      } : {}),
       lastAction: p.lastAction,
     };
   });
@@ -156,7 +170,17 @@ export function projectGameForPlayer(
     lastCardPlay: state.lastCardPlay ? { ...state.lastCardPlay, targetSeats: state.lastCardPlay.targetSeats.slice() } : null,
     ruleset: state.ruleset,
     aozhan: state.aozhan,
-    v2Relations: state.ruleset === "v2" ? { queues: getAllQueues(state), sieges: getSiegeRelations(state) } : undefined,
+    ...(state.ruleset === "gz2027" ? {
+      bannedFaction: state.bannedFaction ?? null,
+      allowFiveFactions: !!state.allowFiveFactions,
+      aozhanEvent: state.aozhanEventCurrent && AOZHAN_EVENT_INFO_2027[state.aozhanEventCurrent] ? { id: state.aozhanEventCurrent, ...AOZHAN_EVENT_INFO_2027[state.aozhanEventCurrent] } : null,
+      zhaoshuHolderSeat: state.zhaoshuHolderSeat ?? null,
+      zhaoshuCardsCount: state.zhaoshuHolderSeat !== null && state.zhaoshuHolderSeat !== undefined ? (state.players[state.zhaoshuHolderSeat]?.zhaoshuCards || []).length : 0,
+      zhaoshuSuits: state.zhaoshuHolderSeat !== null && state.zhaoshuHolderSeat !== undefined ? Array.from(new Set((state.players[state.zhaoshuHolderSeat]?.zhaoshuCards || []).map(c => c.suit))) : [],
+      fenghuoCount: (state.fenghuoCards || []).length,
+      tianbingCount: (state.tianbingCards || []).length,
+    } : {}),
+    v2Relations: isV2Engine(state) ? { queues: getAllQueues(state), sieges: getSiegeRelations(state) } : undefined,
   };
 
   if (viewerSeat !== null && state.players[viewerSeat]) {
@@ -300,7 +324,7 @@ function buildPendingView(
       case "choose_target_cards": {
         const target = state.players[d.targetSeat];
         if (target) {
-          const choices = buildTargetCardChoices(target, { filterZone: d.onlyEquip ? "equip" : d.filterZone, allowJudgeZone: d.allowJudgeZone });
+          const choices = buildTargetCardChoices(target, { filterZone: d.onlyEquip ? "equip" : d.filterZone, allowJudgeZone: d.allowJudgeZone, actorSeat: pending.playerId });
           hints.cardChoices = choices.map(c => ({ uid: c.key, label: c.label, hidden: c.key.startsWith("h:") }));
         }
         break;
@@ -310,6 +334,10 @@ function buildPendingView(
         break;
       default:
         break;
+    }
+    if (state.ruleset === "gz2027" && (pending.tag === "sha_response" || pending.tag === "aoe_response" || pending.tag === "duel_response")) {
+      if (state.currentTurn !== me.seat && isShownGeneralSkill(state, me, "g27_aocai")) extra.canAocai = true;
+      if (isShownGeneralSkill(state, me, "g27_bingxin") && (me.counters || {})[`bingxin_used_${pending.tag === "sha_response" ? "shan" : (pending.data.needed === "sha" ? "sha" : "shan")}`] !== state.turnNumber) extra.canBingxin = true;
     }
     view.hints = hints;
     view.extra = extra;
@@ -322,8 +350,8 @@ function buildSelfControls(state: EngineState, seat: number, actionSeat: number 
   const p = state.players[seat];
   const canEndPlay = !state.pending && actionSeat === seat;
   const canShow = [
-    canEndPlay && !p.shownMain && !p.removedMain && !!p.mainId,
-    canEndPlay && !p.shownVice && !p.removedVice && !!p.viceId,
+    canEndPlay && !p.shownMain && !p.removedMain && !!p.mainId && !(state.ruleset === "gz2027" && (p.noRevealMain || p.flags.noRevealMainUntilTurnEnd)),
+    canEndPlay && !p.shownVice && !p.removedVice && !!p.viceId && !(state.ruleset === "gz2027" && (p.noRevealVice || p.flags.noRevealViceUntilTurnEnd)),
   ];
 
   const activeSkills: ActiveSkillOption[] = [];
@@ -348,7 +376,7 @@ function buildSelfControls(state: EngineState, seat: number, actionSeat: number 
       if (!isShownGeneralSkill(state, p, sid)) continue;
       activeSkills.push(describeActiveSkill(state, p, sid));
     }
-    if (state.ruleset === "v2") {
+    if (isV2Engine(state)) {
       const v2Set = new Set<string>();
       if (p.shownMain && !p.removedMain && p.mainId) for (const s of GENERALS[p.mainId].skills) v2Set.add(s);
       if (p.shownVice && !p.removedVice && p.viceId) for (const s of GENERALS[p.viceId].skills) v2Set.add(s);
@@ -359,6 +387,14 @@ function buildSelfControls(state: EngineState, seat: number, actionSeat: number 
         }
       }
       activeSkills.push(describeV2ActiveButton(state, p, "zhaohuan"));
+    }
+    if (state.ruleset === "gz2027") {
+      const existingIds = new Set(activeSkills.map(a => a.skillId));
+      for (const b of describeGz2027Buttons(state, p)) {
+        if (existingIds.has(b.skillId)) continue;
+        activeSkills.push(b);
+      }
+      // 移除 V2 阵法召唤若 2027 不需要？阵法召唤在 2027 同样适用（阵法技无 4 人限制仍可召唤），保留即可
     }
 
     // 出牌选项（playableCards）—— 驱动前端点击手牌后高亮合法目标
@@ -567,7 +603,7 @@ function buildPlayableOptions(state: EngineState, p: PlayerState, out: PlayableC
   }
 
   // V2 额外转化出牌选项
-  if (state.ruleset === "v2") {
+  if (isV2Engine(state)) {
     const redHands = p.hand.filter(c => cardColor(state, c, p) === "red").map(c => c.uid);
     if (isShownGeneralSkill(state, p, "huoji") && redHands.length >= 1) {
       pushPlayOption(state, p, out, { cardName: "huogong", label: "火计·火攻", cardUids: [redHands[0]], allCompatibleUids: redHands, skillId: "huoji" });
@@ -583,10 +619,16 @@ function buildPlayableOptions(state: EngineState, p: PlayerState, out: PlayableC
       }
     }
   }
-  if (state.ruleset === "v2" && state.aozhan) {
+  if (isV2Engine(state) && state.aozhan && state.ruleset !== "gz2027") {
     const taoUids = p.hand.filter(c => c.name === "tao").map(c => c.uid);
     if (taoUids.length > 0) {
       pushPlayOption(state, p, out, { cardName: "sha", label: "鏖战·桃当杀", cardUids: [taoUids[0]], allCompatibleUids: taoUids, skillId: "aozhan_tao" });
+    }
+  }
+  if (state.ruleset === "gz2027" && state.aozhan) {
+    const taoUids = p.hand.filter(c => c.name === "tao").map(c => c.uid);
+    if (taoUids.length > 0) {
+      pushPlayOption(state, p, out, { cardName: "jiu", label: "鏖战·桃当酒", cardUids: [taoUids[0]], allCompatibleUids: taoUids, skillId: "aozhan_tao_jiu" });
     }
   }
   // 丈八蛇矛：两张手牌当杀
@@ -618,6 +660,11 @@ function buildPlayableOptions(state: EngineState, p: PlayerState, out: PlayableC
     }
   }
 
+  if (state.ruleset === "gz2027") {
+    for (const opt27 of getExtraPlayableOptions2027(state, p)) {
+      out.push(opt27);
+    }
+  }
   // 重铸选项：铁索连环、知己知彼（含连环转化梅花）
   const recastUids = p.hand.filter(c => c.name === "tiesuo" || c.name === "zhibi" || (isShownGeneralSkill(state, p, "lianhuan") && cardSuitFor(state, c, p) === "club")).map(c => c.uid);
   if (recastUids.length > 0) {
@@ -642,6 +689,11 @@ function isShaLimitedOnlyByCount(state: EngineState, p: PlayerState): boolean {
 }
 
 import { validatePlayCard, validateRecast } from "./query";
+import { isV2Engine } from "./v2/meta";
+import { describeGz2027Buttons } from "./gz2027/active2027";
+import { getExtraPlayableOptions2027 } from "./gz2027/play2027";
+import { AOZHAN_EVENT_INFO_2027 } from "./gz2027/choose2027";
+import { pubFaction2027, isYexinjiaCamp2027, isSmallFactionPlayer2027 } from "./gz2027/state2027";
 
 function validateBasicPlayWithoutTarget(state: EngineState, seat: number, uids: string[], name: CardName): boolean {
   const p = state.players[seat];
@@ -688,7 +740,7 @@ function pushPlayOption(
     return;
   }
 
-  const needsT = name === "sha" && state.ruleset === "v2" && canShaMultipleTargets(state, p)
+  const needsT = name === "sha" && isV2Engine(state) && canShaMultipleTargets(state, p)
     ? { min: 1, max: 2 }
     : info.targetType === "other" || info.targetType === "any" ? { min: 1, max: 1 } : info.targetType === "oneOrTwo" ? { min: 1, max: 2 } : { min: 0, max: 0 };
   let seats = item.targetSeats ?? computeValidTargets(state, p.seat, item.cardUids, name, item.skillId);

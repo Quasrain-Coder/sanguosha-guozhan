@@ -3,6 +3,7 @@ import { CARD_INFO, cardFullLabel, cardLabel } from "./data/cards";
 import { GENERALS } from "./data/generals";
 import { addToDiscard, bump, drawCards, handLimitOf, isShownGeneralSkill, log, playerLabel } from "./helpers";
 import type { DamageEvent, EngineState, PendingPrompt, PlayerState, QueueStep } from "./types";
+import { isV2Engine } from "./v2/meta";
 
 // 统一把后续步骤插入队列最前（按传入顺序依次执行）
 export function pushNext(state: EngineState, ...steps: QueueStep[]): void {
@@ -41,7 +42,7 @@ export function healPlayer(state: EngineState, p: PlayerState, amount: number, r
   const healed = p.hp - before;
   if (healed > 0) {
     log(state, `${playerLabel(p)}${reason}回复了${healed}点体力（当前${p.hp}/${p.maxHp}）`, "skill");
-    if (state.ruleset === "v2" && isShownGeneralSkill(state, p, "shushen")) {
+    if (isV2Engine(state) && isShownGeneralSkill(state, p, "shushen")) {
       pushNext(state, { type: "skill_followup", action: "shushen_offer", ctx: { shushenSeat: p.seat } });
     }
   }

@@ -1,4 +1,4 @@
-import type { Card, EquipSlot, Faction, LogEntry, Marks, Nature, PeekNote, TableCard, CardName } from "../shared/types";
+import type { Card, EquipSlot, Faction, LogEntry, Marks, Nature, PeekNote, Suit, TableCard, CardName } from "../shared/types";
 
 export interface PlayerState {
   seat: number;
@@ -13,6 +13,8 @@ export interface PlayerState {
   shownMain: boolean;
   shownVice: boolean;
   singleHp: boolean;
+  singleHpInitial?: boolean;
+  tempDisabledSkills?: string[];
   yinyangGranted: boolean;
   zhulianGranted: boolean;
 
@@ -73,14 +75,37 @@ export interface PlayerState {
   shaDealtAtKuangfu: number;
   cardsUsedCount: number;
 
+  // 2027 国战典藏扩展字段（全部可选，兼容 classic/v2）
+  declaredFaction?: string | null;     // 双势力副将明置时声明的主将势力
+  originFaction?: Faction | null;      // 野心家转变前/君主护国前的原势力
+  isYexinjiaIdentity?: boolean;        // 是否处于野心家身份
+  joinedYexinjiaSeat?: number | null;  // 拉拢人心加入的野心家主公座位（共胜利）
+  yeTokens?: number;                   // 野心家标记数（可当珠联/阴阳鱼/先驱用）
+  ascendedLord?: boolean;              // 已升变为君主武将
+  lordProtectFaction?: Faction | null; // 因君主效果改变的原势力（亡国变野时还原用）
+  noRevealMain?: boolean;              // 本武将牌禁止明置（至微/息兵/五子纛等）
+  noRevealVice?: boolean;
+  noRevealMainUntilTurnEnd?: boolean;
+  muniuCards?: Card[];                 // 木牛流马下的牌（装备在对应角色身上）
+  yiCards?: Card[];                    // 公孙渊“异”牌
+  luCards?: Card[];                    // 孙綝“戮”牌
+  quanCards?: Card[];                  // 钟会“权”牌
+  hanCards?: Card[];                   // 孟达“函”牌
+  zhaoshuCards?: Card[];               // 若持有诏书，诏书上压的牌
+  extraMarkCount?: number;             // 额外数值（校核辅助）
+  counts?: Record<string, number>;     // 2027 通用计数器（权/戮/烽火/已失去牌数等）
+  counters?: Record<string, number>;   // 2027 数值记录（如伤害加成、杀剩余次数修正等）
+  strLists?: Record<string, string[]>; // 2027 字符串列表（如纵横来源、临时卡名等）
+
   lastAction?: string;
 }
 
 export interface GameConfig {
   playerCount: number;
   initShowDraw: "mark" | "draw2";
-  characterPoolIds?: string[]; // 默认按 ruleset 决定：classic 为 V1 40 将，v2 为标60+四包32 共 92 将
-  ruleset?: "classic" | "v2";
+  characterPoolIds?: string[]; // 默认按 ruleset 决定：classic 为 V1 40 将，v2 为标60+四包32 共 92 将，gz2027 为 2027 全池
+  ruleset?: "classic" | "v2" | "gz2027";
+  allowFiveFactions?: boolean; // 2027 专属：true 表示五势力全部保留（默认 false 按官方说明书随机禁一势力）
 }
 
 export type TurnStep = "prepare" | "judge" | "draw" | "play" | "discard" | "end";
@@ -221,7 +246,7 @@ export interface EngineState {
   turnStep: TurnStep | null;
 
   firstShownDone: boolean; // 全场首亮
-  ruleset: "classic" | "v2";
+  ruleset: "classic" | "v2" | "gz2027";
   aozhan: boolean;         // 鏖战模式（V2 正式启用）
   scheduledTurnSeat: number | null;
   turnReturnSeat: number | null;
@@ -240,4 +265,28 @@ export interface EngineState {
   version: number; // 状态版本号，每次变动自增，供服务端判断同步
   lastCardPlay: TableCard | null;
   responseCard?: TableCard | null;
+
+  // ===== 2027 国战典藏专属运行时状态 =====
+  bannedFaction?: Faction | null;
+  allowFiveFactions?: boolean;
+  aozhanEventDeck?: string[];       // 待翻事件牌 id 队列（抽完洗回）
+  aozhanEventCurrent?: string | null; // 本轮当前生效的鏖战事件 id
+  aozhanEventRound?: number;        // 当前事件生效的轮次
+  roundCounter?: number;            // 轮次计数（首个行动者回合开始时+1）
+  lastRoundLeaderSeat?: number;     // 上一轮的回合领袖座位（用于判断新一轮开始）
+  shengZheDrawBonus?: Record<number, number>; // 胜者为王：击杀者本局摸牌数永久加成
+  zhaoshuHolderSeat?: number | null; // 持有【诏书】的玩家座位（null 表示未上场或在牌堆/弃牌堆）
+  factionTrickPool?: Card[];        // 剩余可抽取的势力锦囊牌
+  zonghengGrants?: { skillId: string; fromSeat: number; toSeat: number }[]; // 纵横临时技（直到目标下回合结束移除）
+  lordPoolIds?: string[];           // 未升变出场的君主牌 id 列表
+  removedGeneralIds?: string[];     // 被移出游戏的武将 id（含变更移出、士兵替换、孙綝移除副将等）
+  removedFromGameCards?: Card[];    // 移出游戏的游戏牌（势力锦囊等）
+  fenghuoCards?: Card[];            // 缘江烽火图上的“烽火”装备牌
+  tianbingCards?: Card[];           // 黄巾天兵符上的“天兵”牌
+  flagOwnerSeats?: { wuhu?: number; huangjin?: number; fenghuo?: number; wuzi?: number; bahong?: number }; // 各军旗/令牌当前归属座位（君主死亡/失去技能时清理或重挂）
+  bahongUsedSkills?: string[];      // 八荒死士令全局已使用的技能 id（瞬覆/乱武/将略/勇进/奉迎）
+  bahongLastRound?: number;         // 八荒死士令上次发动的轮次
+  chilingTriggeredOnce?: boolean;   // 当前【敕令】是否触发过效果
+  turnLeadersOrder?: number[];      // 本轮行动过的角色座位（“本轮明置过武将牌的晋势力角色”用 shownThisRound 记录）
+  discardedSuitsThisDiscard?: Suit[]; // 本回合弃牌阶段各角色弃置牌的花色
 }
