@@ -24,7 +24,7 @@ function Face({ game, play, role }: { game: GameView; play: TableCard; role: str
   return (
     <figure className="stage-card-anim" aria-label={`${caption} · ${play.label}`}>
       <div className={play.virtual ? "stage-big-card virtual" : "stage-big-card"}>
-        <HandCardView virtual={play.virtual} card={{ uid: "public", name: play.cardName, suit: play.suit, rank: play.rank, nature: play.nature, guo: play.guo }} />
+        <HandCardView fullDesc virtual={play.virtual} card={{ uid: "public", name: play.cardName, suit: play.suit, rank: play.rank, nature: play.nature, guo: play.guo }} />
       </div>
       <figcaption title={caption}>{caption}</figcaption>
     </figure>

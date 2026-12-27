@@ -190,7 +190,7 @@ export function GeneralCandidateCard(props: {
   );
 }
 
-// 精美手牌卡面
+// 原版实体卡版式手牌卡面：顶部点数花色+牌名、中部插画、下方效果说明框、底部类别与印章
 export function HandCardView(props: {
   virtual?: boolean;
   card: Card;
@@ -198,63 +198,86 @@ export function HandCardView(props: {
   onClick?: () => void;
   disabled?: boolean;
   zoneLabel?: string;
+  fullDesc?: boolean;
+  onMouseEnter?: () => void;
+  onMouseLeave?: () => void;
 }) {
   const { card } = props;
   const info = CARD_INFO[card.name];
   const red = suitColor(card.suit) === "red";
   const label = cardLabel(card);
-  const typeLabel = info.slot
-    ? slotShort(info.slot)
-    : info.category === "delay"
-      ? "延时"
-      : info.category === "trick"
-        ? "锦囊"
-        : "基本";
-  const ribbonClass = info.slot
-    ? "ribbon-equip"
-    : info.category === "delay"
-      ? "ribbon-delay"
-      : info.category === "trick"
-        ? (red ? "ribbon-trick-red" : "ribbon-trick-black")
-        : "ribbon-basic";
 
-  const isBasicSingle = label.length === 1;
+  let typeLabel: string;
+  if (info.slot === "weapon") typeLabel = `武器·射程${info.attackRange || 1}`;
+  else if (info.slot === "armor") typeLabel = "防具";
+  else if (info.slot === "horsePlus") typeLabel = info.dualHorse ? "双坐骑" : "+1坐骑";
+  else if (info.slot === "horseMinus") typeLabel = "进攻坐骑";
+  else if (info.slot === "treasure") typeLabel = "宝物";
+  else if (info.slot) typeLabel = "装备";
+  else if (info.category === "delay") typeLabel = "延时锦囊";
+  else if (info.category === "trick") typeLabel = "锦囊";
+  else typeLabel = "基本牌";
+
+  const catClass = info.slot
+    ? "cat-equip"
+    : info.category === "delay"
+      ? "cat-delay"
+      : info.category === "trick"
+        ? "cat-trick"
+        : "cat-basic";
+
+  const natureTag = card.nature === "fire" ? <span className="sgs-nature fire">火</span>
+    : card.nature === "thunder" ? <span className="sgs-nature thunder">雷</span> : null;
+
+  const titleLen = label.length;
+  const titleSizeClass = titleLen <= 1 ? "t1" : titleLen === 2 ? "t2" : titleLen === 3 ? "t3" : titleLen === 4 ? "t4" : "t5";
 
   return (
     <div
-      className={`sgs-card ${props.selected ? "is-selected" : ""} ${props.disabled ? "is-dim" : ""} ${red ? "suit-red" : "suit-black"} cat-${info.category}`}
-      onClick={props.disabled ? undefined : props.onClick}
-      title={`${label}：${info.desc}`}
+      className={`sgs-card ${catClass} ${props.selected ? "is-selected" : ""} ${props.disabled ? "is-dim" : ""} ${red ? "suit-red" : "suit-black"} ${props.fullDesc ? "has-full-desc" : ""}`}
+      onClick={props.disabled && !props.onClick ? undefined : props.onClick}
+      onMouseEnter={props.onMouseEnter}
+      onMouseLeave={props.onMouseLeave}
+      title={`【${label}】（${typeLabel}）${info.desc}`}
     >
-      <div className={`sgs-card-ribbon ${ribbonClass}`} />
-      {!props.virtual && (
-        <div className="sgs-card-corner">
-          <div className="sgs-card-rank">{rankLabel(card.rank)}</div>
-          <div className="sgs-card-suit">{SUIT_LABEL[card.suit]}</div>
-        </div>
-      )}
-      <div className="sgs-card-art">
+      <div className="sgs-top">
+        {!props.virtual ? (
+          <div className={`sgs-corner ${red ? "red" : "black"}`}>
+            <span className="sgs-suit">{SUIT_LABEL[card.suit]}</span>
+            <span className="sgs-rank">{rankLabel(card.rank)}</span>
+          </div>
+        ) : (
+          <div className={`sgs-corner virtual-tag ${red ? "red" : "black"}`}><span className="sgs-virt">视</span></div>
+        )}
+        <div className={`sgs-title ${titleSizeClass}`}>{label}</div>
+        {natureTag}
+      </div>
+
+      <div className="sgs-illust">
         <img
           src={cardArtUrl(card.name)}
-          alt=""
+          alt={label}
           draggable={false}
           loading="lazy"
           onError={e => { (e.currentTarget as HTMLImageElement).style.display = "none"; }}
         />
+        {card.hezong ? <span className="sgs-hezong-mark" title="合纵牌">合</span> : null}
       </div>
-      <div className={`sgs-card-name ${isBasicSingle ? "single-char" : label.length >= 5 ? "long-name" : label.length >= 3 ? "multi-char" : "two-char"}`}>
-        {label}
+
+      <div className="sgs-desc-box">
+        <div className="sgs-desc-text">{props.fullDesc ? info.desc : (info.shortDesc || info.desc)}</div>
       </div>
-      <div className="sgs-card-footer">
-        <span className="sgs-card-type">{typeLabel}{info.attackRange ? `·${info.attackRange}` : ""}</span>
-        {card.guo ? <span className="sgs-card-guo">国</span> : null}
+
+      <div className="sgs-bottom-bar">
+        <span className="sgs-type-name">{typeLabel}</span>
+        {card.guo ? <span className="sgs-guo-seal">国</span> : null}
       </div>
     </div>
   );
 }
 
 export function MiniCardFace({ card }: { card: Card }) {
-  return <HandCardView card={card} disabled={false} />;
+  return <div className="modal-mini-card"><HandCardView card={card} fullDesc disabled={false} /></div>;
 }
 
 function slotShort(slot: string): string {

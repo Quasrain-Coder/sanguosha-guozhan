@@ -68,12 +68,13 @@ export function PendingModal(props: {
       return (
         <button
           key={uid}
-          className={`mini-card-btn ${selected && selected.includes(uid) ? "selected" : ""}`}
-          style={{ borderColor: undefined, color: suitColor(c.suit) === "red" ? "#b71c1c" : undefined }}
+          className={`mini-card-btn has-desc ${selected && selected.includes(uid) ? "selected" : ""}`}
+          style={{ borderColor: undefined, color: suitColor(c.suit) === "red" ? "#d44949" : undefined }}
           onClick={() => onPick(uid)}
+          title={`【${cardLabel(c)}】${CARD_INFO[c.name].desc}`}
         >
-          {SUIT_LABEL[c.suit]}{rankLabel(c.rank)} {cardLabel(c)}
-          <span className="small">{entry.zoneLabel}</span>
+          <span className="mini-card-btn-title">{SUIT_LABEL[c.suit]}{rankLabel(c.rank)} {cardLabel(c)} <span className="small">{entry.zoneLabel}</span></span>
+          <span className="mini-card-btn-desc">{CARD_INFO[c.name].shortDesc || CARD_INFO[c.name].desc}</span>
         </button>
       );
     });
@@ -431,19 +432,11 @@ export function PendingModal(props: {
   );
 }
 
+import { HandCardView as _HandCardViewInner } from "./CardViews";
 export function MiniCardFace({ card }: { card: Card }) {
-  const red = suitColor(card.suit) === "red";
-  const info = CARD_INFO[card.name];
   return (
-    <div className="hand-card" style={{ flex: "0 0 92px", height: 132 }}>
-      <div className={`hc-top ${red ? "hc-red" : "hc-black"}`}>
-        <span className="hc-rank">{rankLabel(card.rank)}</span>
-        <span className="hc-suit">{SUIT_LABEL[card.suit]}</span>
-      </div>
-      <div className="hc-name long" style={{ color: red ? "#b71c1c" : "#1d1d1d", fontSize: cardLabel(card).length >= 4 ? 13 : 17 }}>
-        {cardLabel(card)}
-      </div>
-      <div className="hc-bottom"><span>{info.category === "basic" ? "基本" : info.category === "trick" ? "锦囊" : info.category === "delay" ? "延时" : "装备"}</span></div>
+    <div className="modal-mini-card">
+      <_HandCardViewInner card={card} fullDesc disabled={false} />
     </div>
   );
 }

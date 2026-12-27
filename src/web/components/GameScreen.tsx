@@ -60,6 +60,8 @@ export function GameScreen(props: {
   const [activeSkill, setActiveSkill] = useState<ActiveSkillOption | null>(null);
   const [showMark, setShowMark] = useState(false);
   const [selectedUids, setSelectedUids] = useState<string[]>([]);
+  const [hoverCardUid, setHoverCardUid] = useState<string | null>(null);
+  const [inspectCardUid, setInspectCardUid] = useState<string | null>(null);
   const [flow, setFlow] = useState<PendingPlayFlow | null>(null);
 
   useEffect(() => {
@@ -568,8 +570,28 @@ export function GameScreen(props: {
                 </div>
               </div>
 
-              {/* 手牌扇 */}
               <div className="hand-fan-wrap">
+              {/* 手牌效果说明条：悬停或点选任意手牌即可查看它的完整作用（含回合外点牌查看） */}
+              {(() => {
+                const activeUid = hoverCardUid || inspectCardUid || selectedUids[selectedUids.length - 1] || null;
+                const activeCard = activeUid ? myPlayer.hand.find(c => c.uid === activeUid) : null;
+                return (
+                  <div className={`hand-desc-bar ${activeCard ? "has-card" : ""}`}>
+                    {activeCard ? (
+                      <span>
+                        <b className="hand-desc-name">【{cardLabel(activeCard)}】</b>
+                        <span className={activeCard.suit === "heart" || activeCard.suit === "diamond" ? "red-text" : ""} style={{ marginRight: 6, fontWeight: 700 }}>
+                          {activeCard.suit === "heart" ? "♥" : activeCard.suit === "diamond" ? "♦" : activeCard.suit === "spade" ? "♠" : "♣"}{activeCard.rank === 1 ? "A" : activeCard.rank === 11 ? "J" : activeCard.rank === 12 ? "Q" : activeCard.rank === 13 ? "K" : activeCard.rank}
+                        </span>
+                        <span>{CARD_INFO[activeCard.name]?.desc || activeCard.name}</span>
+                      </span>
+                    ) : (
+                      <span className="hand-desc-tip">提示：鼠标悬停或点一下下方手牌，即可在这里查看这张牌的效果说明</span>
+                    )}
+                  </div>
+                );
+              })()}
+              {/* 手牌扇 */}
                 {myPlayer.hand.length === 0 ? (
                   <div className="muted" style={{ padding: "18px 0" }}>{myPlayer.alive ? "手牌已空" : "—"}</div>
                 ) : (
@@ -593,8 +615,13 @@ export function GameScreen(props: {
                           <HandCardView
                             card={c}
                             selected={selected}
-                            disabled={!canAct}
-                            onClick={() => toggleCardUid(c.uid)}
+                            disabled={false}
+                            onClick={() => {
+                              setInspectCardUid(c.uid);
+                              if (canAct) toggleCardUid(c.uid);
+                            }}
+                            onMouseEnter={() => setHoverCardUid(c.uid)}
+                            onMouseLeave={() => setHoverCardUid(null)}
                           />
                         </div>
                       );
