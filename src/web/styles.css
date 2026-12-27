@@ -909,3 +909,164 @@ input:focus, select:focus { border-color: var(--gold); box-shadow: 0 0 0 2px rgb
   .hand-fan .sgs-card { height:80px; width:56px; }
   .hand-fan .sgs-card-name.long-name { font-size:10px; padding:0; }
 }
+
+
+/* ===== 原版实体卡版式（带效果说明文字框，--cw 严格按比例计算任意尺寸） ===== */
+.sgs-card {
+  --cw: 104px;
+  width: var(--cw);
+  height: calc(var(--cw) * 1.44);
+  display: flex; flex-direction: column;
+  padding: calc(var(--cw) * 0.03) calc(var(--cw) * 0.04);
+  box-sizing: border-box;
+  border-radius: calc(var(--cw) * 0.075);
+  border: 2px solid #a8874b;
+  background: linear-gradient(170deg, #fbf3df 0%, #f2e4c6 55%, #e5d0a8 100%);
+  box-shadow: 0 4px 12px rgba(0,0,0,0.45), inset 0 0 0 1px rgba(255,252,240,0.85);
+  position: relative; overflow: hidden;
+  color: #24180e; user-select: none;
+}
+.sgs-card.cat-basic { background: linear-gradient(170deg, #fdf6e6 0%, #f3e5c8 55%, #e5d1aa 100%); border-color: #b69356; }
+.sgs-card.cat-trick { background: linear-gradient(170deg, #edf7f9 0%, #d9edf2 55%, #c2dfe8 100%); border-color: #5f97ad; }
+.sgs-card.cat-delay { background: linear-gradient(170deg, #f4effb 0%, #e7dcf7 55%, #d6c4ee 100%); border-color: #8a6bb5; }
+.sgs-card.cat-equip { background: linear-gradient(170deg, #f5f5eb 0%, #e8ead8 55%, #d6dcc2 100%); border-color: #7d8b5a; }
+.sgs-card.is-selected { border-color: #ffcf40 !important; box-shadow: 0 0 0 3px rgba(255,207,64,0.6), 0 8px 20px rgba(0,0,0,0.55) !important; }
+
+.sgs-top {
+  flex: 0 0 calc(var(--cw) * 0.2); height: calc(var(--cw) * 0.2);
+  display: flex; align-items: center; gap: calc(var(--cw) * 0.03);
+  width: 100%; box-sizing: border-box; padding: 0 calc(var(--cw) * 0.01);
+}
+.sgs-corner {
+  flex: 0 0 calc(var(--cw) * 0.15); width: calc(var(--cw) * 0.15);
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  font-family: "Georgia", "STKaiti", "KaiTi", serif; font-weight: 900; line-height: 1;
+}
+.sgs-corner .sgs-suit { font-size: calc(var(--cw) * 0.1); line-height: 1.05; }
+.sgs-corner .sgs-rank { font-size: calc(var(--cw) * 0.12); line-height: 1.05; }
+.sgs-corner.red { color: #c41e24; }
+.sgs-corner.black { color: #1d1712; }
+.sgs-corner .sgs-virt { font-size: calc(var(--cw) * 0.1); color: #8c6d2f; }
+
+.sgs-title {
+  flex: 1 1 auto; min-width: 0;
+  font-family: "STKaiti", "KaiTi", "Kaiti SC", "SimSun", serif;
+  font-weight: 900; color: #26190e;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  text-align: center; line-height: 1.05;
+}
+.sgs-card.suit-red .sgs-title { color: #a31616; }
+.sgs-title.t1 { font-size: calc(var(--cw) * 0.19); }
+.sgs-title.t2 { font-size: calc(var(--cw) * 0.16); }
+.sgs-title.t3 { font-size: calc(var(--cw) * 0.13); }
+.sgs-title.t4 { font-size: calc(var(--cw) * 0.108); }
+.sgs-title.t5 { font-size: calc(var(--cw) * 0.09); }
+
+.sgs-nature {
+  flex: 0 0 calc(var(--cw) * 0.13); width: calc(var(--cw) * 0.13); height: calc(var(--cw) * 0.13);
+  border-radius: 50%; font-size: calc(var(--cw) * 0.08); font-weight: 900; color: #fff;
+  display: flex; align-items: center; justify-content: center;
+}
+.sgs-nature.fire { background: #d9381e; }
+.sgs-nature.thunder { background: #7a3ed1; }
+
+.sgs-illust {
+  flex: 1 1 auto; min-height: calc(var(--cw) * 0.2);
+  width: 100%; position: relative;
+  border: 1px solid rgba(130, 96, 45, 0.55);
+  border-radius: 3px; overflow: hidden;
+  background: #f6eedc;
+  margin: calc(var(--cw) * 0.01) 0 calc(var(--cw) * 0.02);
+  display: flex; align-items: center; justify-content: center;
+}
+.sgs-illust img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.sgs-hezong-mark {
+  position: absolute; right: 3%; top: 4%;
+  background: #1d6b4a; color: #fef3c7; font-size: calc(var(--cw) * 0.085); font-weight: 900;
+  border-radius: 3px; padding: 0 3px; line-height: 1.35; border: 1px solid #d1fae5;
+}
+
+.sgs-desc-box {
+  flex: 0 0 calc(var(--cw) * 0.42); height: calc(var(--cw) * 0.42);
+  background: linear-gradient(180deg, #fffdf6 0%, #f7efda 100%);
+  border: 1px solid rgba(168, 135, 75, 0.7);
+  border-radius: 3px;
+  padding: calc(var(--cw) * 0.02) calc(var(--cw) * 0.025);
+  box-sizing: border-box; overflow: hidden;
+}
+.sgs-desc-text {
+  font-family: "SimSun", "STSong", "Noto Serif SC", "Microsoft YaHei", serif;
+  font-size: calc(var(--cw) * 0.088); line-height: 1.2; color: #241a10;
+  text-align: left; word-break: break-all;
+}
+.sgs-card.has-full-desc .sgs-desc-box { flex: 0 0 calc(var(--cw) * 0.44); height: calc(var(--cw) * 0.44); }
+.sgs-card.has-full-desc .sgs-desc-text { font-size: calc(var(--cw) * 0.08); line-height: 1.23; }
+
+.sgs-bottom-bar {
+  flex: 0 0 calc(var(--cw) * 0.12); height: calc(var(--cw) * 0.12);
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 0 calc(var(--cw) * 0.01); margin-top: calc(var(--cw) * 0.01); box-sizing: border-box;
+}
+.sgs-type-name { font-size: calc(var(--cw) * 0.088); font-weight: 700; color: #5e4628; }
+.sgs-guo-seal {
+  background: #b91c1c; color: #fff4d2; font-size: calc(var(--cw) * 0.08); font-weight: 900;
+  padding: 0 3px; border-radius: 2px; line-height: 1.3;
+}
+
+/* 尺寸适配（统一只改 --cw，所有内部字号/高度/内边距自动按比例缩放，绝无错位） */
+.stage-big-card .sgs-card { --cw: 144px; cursor: default; }
+.stage-big-card .sgs-desc-text { font-size: calc(var(--cw) * 0.08); }
+.modal-mini-card { width: 116px; height: 168px; flex: 0 0 116px; cursor: pointer; }
+.modal-mini-card .sgs-card { --cw: 116px; width: 100%; height: 100%; }
+
+/* 弹窗选牌按钮：深底浅字高对比显示效果简述 */
+.mini-card-btn.has-desc {
+  display: flex; flex-direction: column; align-items: flex-start; gap: 3px;
+  text-align: left; padding: 7px 10px; min-width: 155px; max-width: 240px;
+  background: rgba(38, 27, 16, 0.88) !important; color: #f6e7c8 !important;
+  border: 1px solid rgba(190, 150, 80, 0.45) !important;
+}
+.mini-card-btn.has-desc .mini-card-btn-title { font-weight: 800; font-size: 13px; color: #f3d88b; }
+.mini-card-btn.has-desc .mini-card-btn-desc { font-size: 11px; line-height: 1.3; color: #e5d4b2; font-weight: 500; }
+.mini-card-btn.has-desc.selected { border-color: #ffcf40 !important; background: rgba(92, 62, 18, 0.95) !important; }
+.mini-card-btn.has-desc.selected .mini-card-btn-desc { color: #fff8e6; }
+
+/* 手牌上方完整效果说明条 */
+.hand-fan-wrap { display: flex; flex-direction: column; align-items: stretch; justify-content: flex-end; min-width: 0; flex: 1 1 auto; }
+.hand-desc-bar {
+  width: 100%; max-width: 860px; margin: 2px auto 5px;
+  background: rgba(22, 15, 8, 0.85);
+  border: 1px solid rgba(214, 178, 92, 0.35);
+  border-radius: 8px; padding: 5px 12px;
+  font-size: 12.5px; line-height: 1.4; color: #f3e6c8;
+  min-height: 28px; box-sizing: border-box;
+  display: flex; align-items: center; justify-content: center;
+  text-align: center; pointer-events: none;
+}
+.hand-desc-bar.has-card { border-color: rgba(246, 200, 80, 0.78); background: rgba(32, 21, 10, 0.95); box-shadow: 0 2px 10px rgba(0,0,0,0.4); }
+.hand-desc-name { color: #ffd76a; margin-right: 6px; font-size: 13px; }
+.hand-desc-tip { color: #b5a280; font-size: 12px; }
+.red-text { color: #ff8a80; }
+
+/* 手机短横屏适配（所有卡面只改 --cw 变量即可等比缩小） */
+@media (orientation: landscape) and (max-height: 540px) {
+  .hand-fan .sgs-card { --cw: 68px; }
+  .hand-desc-bar { font-size: 10.5px; min-height: 20px; padding: 2px 8px; margin: 0 auto 3px; line-height: 1.25; }
+  .hand-desc-bar .hand-desc-tip { font-size: 10px; }
+  .stage-big-card .sgs-card { --cw: 96px; }
+}
+@media (orientation: landscape) and (max-height: 365px) {
+  .hand-fan .sgs-card { --cw: 58px; }
+  .stage-big-card .sgs-card { --cw: 78px; }
+}
+
+.sgs-card.has-full-desc .sgs-illust { flex: 0 0 calc(var(--cw) * 0.31); }
+.sgs-card.has-full-desc .sgs-desc-box { flex: 1 1 auto; height: auto; }
+.sgs-card.has-full-desc .sgs-desc-text { font-size: calc(var(--cw) * 0.076); line-height: 1.25; }
+
+
+/* 修复手牌容器被 flex 压缩导致卡牌互相遮挡 */
+.fan-card-item { flex: 0 0 auto !important; }
+.sgs-card, .hand-fan .sgs-card { width: var(--cw) !important; height: calc(var(--cw) * 1.44) !important; }
+.hand-fan { min-height: calc(var(--cw, 104px) * 1.44 + 24px); }
+
