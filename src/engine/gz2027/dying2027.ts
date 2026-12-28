@@ -1,3 +1,4 @@
+import { collectAndClearPrivateCardPiles } from "../damageFlow";
 // 2027 濒死与死亡结算（说明书第3、11、16页、夷灭、举荐、激诏、挽危、君主亡国变野、朱灵决绝、贾充奸志、孙綝嗜戮、周夷莲佑、胜者为王事件）
 import type { Card, CardName } from "../../shared/types";
 import { GENERALS } from "../data/generals";
@@ -345,6 +346,8 @@ export function runDeath2027(state: EngineState, ev: DamageEvent): void {
   p.muniuCards = [];
   p.equip = {};
   const otherCards = [...p.judge.splice(0).map(restoreJudgeCard), ...p.overflow.splice(0)];
+  const __knownUids27 = new Set([...heCards, ...otherCards].map(x => x.uid));
+  otherCards.push(...collectAndClearPrivateCardPiles(p, __knownUids27));
   addToDiscard(state, otherCards);
 
   const deathTail: any[] = [];
@@ -364,7 +367,7 @@ export function runDeath2027(state: EngineState, ev: DamageEvent): void {
       const fmap = state.flagOwnerSeats;
       if (fmap.wuhu === p.seat) delete fmap.wuhu;
       if (fmap.huangjin === p.seat) delete fmap.huangjin;
-      if (fmap.fenghuo === p.seat) { delete fmap.fenghuo; state.fenghuoCards = []; }
+      if (fmap.fenghuo === p.seat) { delete fmap.fenghuo; if (state.fenghuoCards && state.fenghuoCards.length) addToDiscard(state, state.fenghuoCards.splice(0)); state.fenghuoCards = []; }
       if (fmap.wuzi === p.seat) delete fmap.wuzi;
       if (fmap.bahong === p.seat) delete fmap.bahong;
     }
@@ -541,22 +544,3 @@ registerGz2027Action("g27_shilu_remove_vice", (state, _pid, ctx, input) => {
   log(state, `【嗜戮】${playerLabel(sc)}移除${playerLabel(t)}的副将【${vg.name}】，将其置于自己武将牌旁置为“戮”！`, "skill");
 });
 
-registerGz2027Followup("g27_lianyou_offer", (state, ctx) => {
-  ask27(state, {
-    playerId: ctx.deadSeat, tag: "choose_targets", title: "莲佑",
-    prompt: "【莲佑】你选择一名其他角色，令其获得“兴火”（锁定技，你造成的火焰伤害+1）：",
-    action: "g27_lianyou_give",
-    canPass: true, ctx: {},
-    allowedTargetSeats: ctx.candidates, minTargets: 1, maxTargets: 1,
-    aiHint: { targetSeats: [ctx.candidates[0]] },
-  });
-});
-registerGz2027Action("g27_lianyou_give", (state, playerId, _ctx, input) => {
-  // 注意：周夷此时已死亡（alive=false），bridge2027 在 answerGz2027Prompt 里没拦 alive，prompts.ts 在 answerPrompt 入口检查 me.alive 会把死人清 pending 直接 return！
-  // 所以周夷莲佑若由死人作答会被 prompts.ts 拦截 -> 改为由随机/存活选择者？更稳妥在 followup 里自动选择（不让死人作答）：
-  void playerId;
-  if (input.targetSeats?.length) {
-    const t = state.players[input.targetSeats[0]];
-    if (t && t.alive) { if (!t.grantedSkills.includes("g27_xinghuo")) t.grantedSkills.push("g27_xinghuo"); }
-  }
-});

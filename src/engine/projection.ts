@@ -691,7 +691,7 @@ function isShaLimitedOnlyByCount(state: EngineState, p: PlayerState): boolean {
 import { validatePlayCard, validateRecast } from "./query";
 import { isV2Engine } from "./v2/meta";
 import { describeGz2027Buttons } from "./gz2027/active2027";
-import { getExtraPlayableOptions2027 } from "./gz2027/play2027";
+import { getExtraPlayableOptions2027, maxShaTargets2027 } from "./gz2027/play2027";
 import { AOZHAN_EVENT_INFO_2027 } from "./gz2027/choose2027";
 import { pubFaction2027, isYexinjiaCamp2027, isSmallFactionPlayer2027 } from "./gz2027/state2027";
 
@@ -740,7 +740,9 @@ function pushPlayOption(
     return;
   }
 
-  const needsT = name === "sha" && isV2Engine(state) && canShaMultipleTargets(state, p)
+  const needsT = name === "sha" && state.ruleset === "gz2027"
+    ? { min: 1, max: maxShaTargets2027(state, p) }
+    : name === "sha" && isV2Engine(state) && canShaMultipleTargets(state, p)
     ? { min: 1, max: 2 }
     : info.targetType === "other" || info.targetType === "any" ? { min: 1, max: 1 } : info.targetType === "oneOrTwo" ? { min: 1, max: 2 } : { min: 0, max: 0 };
   let seats = item.targetSeats ?? computeValidTargets(state, p.seat, item.cardUids, name, item.skillId);

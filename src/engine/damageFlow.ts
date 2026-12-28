@@ -278,6 +278,8 @@ export function runDeath(state: EngineState, ev: DamageEvent): void {
     ...p.judge.splice(0).map(restoreJudgeCard),
     ...p.overflow.splice(0),
   ];
+  const __knownUids = new Set(allCards.map(x => x.uid));
+  allCards.push(...collectAndClearPrivateCardPiles(p, __knownUids));
   p.equip = {};
   addToDiscard(state, allCards);
 
@@ -311,4 +313,23 @@ import { GENERALS } from "./data/generals";
 import { isV2Engine } from "./v2/meta";
 function nameOf(id: string): string {
   return GENERALS[id]?.name ?? id;
+}
+
+
+// 收集死亡角色身上所有未入常规手牌/装备/判定区清单的私有扣置牌区（田 tianCards、异 yiCards、千幻等），防止角色阵亡后牌被永久扣在死人私有字段中无法回流牌堆
+export function collectAndClearPrivateCardPiles(p: PlayerState, alreadyUids: Set<string>): Card[] {
+  const out: Card[] = [];
+  const keys = Object.keys(p as any);
+  for (const k of keys) {
+    if (["hand", "judge", "overflow", "equip", "muniuCards"].includes(k)) continue;
+    const v = (p as any)[k];
+    if (Array.isArray(v) && v.length > 0) {
+      const isCardArr = v.every(x => x && typeof x === "object" && typeof x.name === "string" && typeof x.suit === "string" && typeof x.rank === "number");
+      if (isCardArr) {
+        for (const c of v) if (!alreadyUids.has(c.uid)) { out.push(c); alreadyUids.add(c.uid); }
+        v.splice(0, v.length);
+      }
+    }
+  }
+  return out;
 }

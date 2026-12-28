@@ -18,7 +18,11 @@ export function revealGeneral2027(state: EngineState, seat: number, slot: 0 | 1)
   if (!p || !p.alive) return false;
   ensure2027Fields(p);
 
-  // 禁止明置条件（至微、息兵、五子良将纛锁定、邹氏祸水）
+  // 禁止明置条件（至微、息兵、五子良将纛锁定、邹氏祸水、青龙偃月刀）
+  if (p.flags.qinglongShaLock) {
+    log(state, `${playerLabel(p)}受【青龙偃月刀】影响，此【杀】结算完毕前不能明置武将牌`, "skill");
+    return false;
+  }
   if (slot === 0 && (p.noRevealMain || p.flags.noRevealMainUntilTurnEnd)) {
     log(state, `${playerLabel(p)}的主将武将牌当前不能明置`, "skill");
     return false;

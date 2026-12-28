@@ -329,7 +329,7 @@ export function applyGz2027DamageNumbers(state: EngineState, inputEv: DamageEven
     amount += 1; log(state, `${playerLabel(src)}【扼绝】对未确定势力角色使用杀伤害+1`, "skill");
   }
   // 天刑戮脊：杀对唯一目标伤害+1
-  if (src && inputEv.channel === "sha" && src.equip.weapon?.name === "tianxingluji" && inputEv.cardNames.length >= 0) {
+  if (src && inputEv.channel === "sha" && src.equip.weapon?.name === "tianxingluji" && (inputEv.shaTargetCount ?? 1) === 1) {
     amount += 1; log(state, `【天刑戮脊】锁定技：【杀】伤害+1（当前伤害 ${amount}）`, "skill");
   }
   // 孙綝凶虐：对本回合选定“戮”势力角色伤害+1

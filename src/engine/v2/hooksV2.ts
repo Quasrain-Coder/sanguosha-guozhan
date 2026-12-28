@@ -41,7 +41,7 @@ export function isHandCardBanned(state: EngineState, p: PlayerState, card: Card)
 
 // 杀是否可双目标（短兵或天义胜利状态）
 export function canShaMultipleTargets(state: EngineState, p: PlayerState): boolean {
-  return isShownGeneralSkill(state, p, "duanbing") || isShownGeneralSkill(state, p, "g27_duanbing") || !!p.flags.tianyiBuff || isShownGeneralSkill(state, p, "g27_j_xunji");
+  return isShownGeneralSkill(state, p, "duanbing") || isShownGeneralSkill(state, p, "g27_duanbing") || !!p.flags.tianyiBuff || isShownGeneralSkill(state, p, "g27_j_xunji") || (state.ruleset === "gz2027" && p.equip.weapon?.name === "fangtian");
 }
 
 // 检查单个杀目标的距离合法性（支持短兵额外 1 距离目标和天义无距离）

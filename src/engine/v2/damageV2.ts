@@ -1,3 +1,4 @@
+import { collectAndClearPrivateCardPiles } from "../damageFlow";
 // V2 伤害 / 防伤 / 濒死 / 不屈 / 死亡 / 行殇断肠 管线（仅 ruleset === "v2" 调用）
 import type { Card } from "../../shared/types";
 import { cardFullLabel, cardLabel } from "../data/cards";
@@ -309,6 +310,8 @@ export function runV2Death(state: EngineState, ev: DamageEvent): void {
   const heCards: Card[] = [...p.hand.splice(0), ...(Object.values(p.equip).filter(Boolean) as Card[])];
   p.equip = {};
   const otherCards = [...p.judge.splice(0), ...p.overflow.splice(0)];
+  const __knownUidsV2 = new Set([...heCards, ...otherCards].map(x => x.uid));
+  otherCards.push(...collectAndClearPrivateCardPiles(p, __knownUidsV2));
   addToDiscard(state, otherCards);
 
   // 死亡时的后续链步骤：行殇 -> 断肠 -> 随势②

@@ -138,6 +138,7 @@ function hasSameColorHand(state: EngineState, p: PlayerState, color: "red" | "bl
 
 // 只在公开打牌成功后记录，不拷贝手牌对象或待选数据。
 function showResponse(state: EngineState, player: PlayerState, cardName: CardName, cards: Card[]) {
+  if (state.ruleset === "gz2027" && player) { player.counters = player.counters || {}; player.counters.usedOrPlayedThisTurn = state.turnNumber; }
   const card = cards[0];
   if (!card) return;
   const guo = cardName === "wuxie" && !!card.guo;
