@@ -153,6 +153,14 @@ function targetPriority(state: EngineState, me: PlayerState, target: PlayerState
 
 // ---------------- 提示作答 ----------------
 export function botAnswer(state: EngineState, playerId: number): GameCommand {
+  // 资粮：邓艾田充足（>2块）时给受伤同势力角色一张田让田牌流转使用
+  if (state.pending && state.pending.data?.action === "v2_ziliang_pick") {
+    const meP = state.players[playerId];
+    if (meP && meP.tianCards.length > 2 && (state.pending.data.options || []).length > 0) {
+      const pickOpt = (state.pending.data.options || [])[(state.pending.data.options || []).length - 1];
+      return { kind: "answer", option: pickOpt.value } as GameCommand;
+    }
+  }
   if (state.ruleset === "gz2027" && state.pending?.data?.gz2027) return botAnswerGz2027(state, playerId);
   const pending = state.pending;
   if (!pending) return { kind: "pass" };
@@ -639,6 +647,7 @@ export function botPlayStep(state: EngineState, seat: number): GameCommand | nul
 
   // 0. 开局或时机成熟时明置一张武将（亮主将明确势力，避免误伤队友并拿首亮/珠联/阴阳鱼）
   const aiCanReveal = (slot: 0 | 1): boolean => {
+    if (p.flags.qinglongShaLock) return false; // 青龙偃月刀封明置中
     if (slot === 0) {
       if (p.shownMain || !p.mainId || p.removedMain) return false;
       if (state.ruleset === "gz2027" && (p.noRevealMain || p.flags.noRevealMainUntilTurnEnd)) return false;
@@ -987,13 +996,29 @@ export function botPlayStep(state: EngineState, seat: number): GameCommand | nul
     }
   }
 
+  // 5.8 急袭（邓艾）：将一张“田”当【顺手牵羊】使用（既消耗冗余田防止屯田锁死牌库，又能拿牌）
+  if (isShownGeneralSkill(state, p, "jixi") && p.tianCards.length > 0 && (p.skillUseCounts.__aiJixiTurn || 0) < 5) {
+    const jixiTargets = alivePlayers(state)
+      .filter(t => t.seat !== seat && !isFriendTo(state, p, t) && (t.hand.length + Object.keys(t.equip).length + t.judge.length) > 0)
+      .map(t => t.seat);
+    for (const tUid of p.tianCards.map(x => x.uid).slice(0, 3)) {
+      for (const tSeat of jixiTargets) {
+        if (validatePlayCard(state, seat, [tUid], "shunshou", [tSeat], "jixi").ok) {
+          p.skillUseCounts.__aiJixiTurn = (p.skillUseCounts.__aiJixiTurn || 0) + 1;
+          return { kind: "play_card", cardName: "shunshou", cardUids: [tUid], targetSeats: [tSeat], skillId: "jixi" } as GameCommand;
+        }
+      }
+    }
+  }
+
   // 6. 出杀（喝酒加伤或平砍）
   const canStillSha = isShownGeneralSkill(state, p, "paoxiao") || p.equip.weapon?.name === "zhuge" || p.shaUsed < shaQuotaOf(state, seat);
   if (canStillSha) {
     // 有酒先喝酒（若手里有杀）
     if (p.jiuUsedThisTurn < 1 && !p.jiuBuffNextSha) {
       const jiu = p.hand.find(c => c.name === "jiu");
-      if (jiu && p.hand.some(c => c.name === "sha")) {
+      const hasUsableShaNow = p.hand.some(c => c.name === "sha" && alivePlayers(state).some(t => t.seat !== seat && !isFriendTo(state, p, t) && validatePlayCard(state, seat, [c.uid], "sha", [t.seat]).ok));
+      if (jiu && hasUsableShaNow) {
         const cmd = tryPlay([jiu.uid], "jiu", []);
         if (cmd) return cmd;
       }

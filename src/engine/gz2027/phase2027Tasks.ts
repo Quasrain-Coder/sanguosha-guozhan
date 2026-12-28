@@ -945,7 +945,6 @@ registerGz2027Followup("g27_skip_to_play_after_shensu", (state, ctx) => {
   pushNext(state, { type: "phase_play", seat: ctx.seat });
 });
 
-registerGz2027Action("g27_wuzilian_tmp", () => {});
 registerGz2027Action("g27_wuzi_ask", (state, playerId, ctx, input) => {
   const p = state.players[playerId];
   if (input.pass || !p || !p.alive) return;

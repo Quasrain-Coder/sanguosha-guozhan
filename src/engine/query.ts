@@ -25,6 +25,7 @@ import { canXiaoceAsWuxie2027, appendXiaoceWuxieUids2027, canUseYinsha2027 } fro
 // 暗置武将可预明置用于响应出闪/出杀的候选（供引擎提示、AI、前端按钮共用）
 export function getPreRevealOptions(state: EngineState, p: PlayerState, mode: "shan" | "sha"): { slot: 0 | 1; label: string }[] {
   if (!p || !p.alive) return [];
+  if (state.ruleset === "gz2027" && p.flags.qinglongShaLock) return []; // 青龙偃月刀封明置中
   const out: { slot: 0 | 1; label: string }[] = [];
   const hasBlackHand = p.hand.some(c => cardColor(state, c, p) === "black");
   const hasRedAny = [...p.hand, ...(Object.values(p.equip).filter(Boolean) as Card[])].some(c => cardColor(state, c, p) === "red");
@@ -305,14 +306,31 @@ export function validatePlayCard(
       if (!wOwner?.alive || !vTarget?.alive || !wOwner.equip.weapon) return { ok: false, virtual: true, reason: "第一名目标须为装备武器的其他角色" };
       return { ok: true, virtual: true, nature: "normal" } as any;
     }
-    if (skillId === "g27_yinsha" && cardName === "jiedao") {
-      const allHand = p.hand.map(c => c.uid);
-      if (cardUids.length !== allHand.length) return { ok: false, virtual: true, reason: "引杀需全选所有手牌" };
-      if (targetSeats.length !== 2 || targetSeats[0] === targetSeats[1]) return { ok: false, virtual: true, reason: "引杀借刀需依次指定武器主与被杀目标两名角色" };
-      const wOwner = state.players[targetSeats[0]], vTarget = state.players[targetSeats[1]];
-      if (!wOwner?.alive || !vTarget?.alive || !wOwner.equip.weapon) return { ok: false, virtual: true, reason: "第一名目标须为装备武器的其他角色" };
-      return { ok: true, virtual: true, nature: "normal" } as any;
+    // 2027 多目标杀（方天/短兵/勋济/帼武）或次数/距离豁免杀：做严格逐目标合法性校验
+    if (cardName === "sha" && (targetSeats.length >= 2 || extra.countExempt || extra.distExempt)) {
+      if (new Set(targetSeats).size !== targetSeats.length) return { ok: false, virtual: true, reason: "杀目标重复" };
+      const rep = canRepresentCard(state, p, cardUids, cardName, { context: "play", skillId, option });
+      if (!rep.ok) return { ok: false, virtual: true, reason: rep.reason };
+      if (!extra.countExempt && !isShownGeneralSkill(state, p, "paoxiao") && p.equip.weapon?.name !== "zhuge" && p.shaUsed >= shaQuotaOf(state, playerId)) {
+        return { ok: false, virtual: true, reason: "本回合使用【杀】次数已达上限" };
+      }
+      for (let ti = 0; ti < targetSeats.length; ti++) {
+        const s = targetSeats[ti];
+        const t = state.players[s];
+        if (!t || !t.alive || s === playerId) return { ok: false, virtual: true, reason: "杀的目标不合法" };
+        if (t.flags.removedUntilTurnEnd) return { ok: false, virtual: true, reason: "目标已被移出游戏" };
+        if (isShownGeneralSkill(state, t, "kongcheng") && t.hand.length === 0) return { ok: false, virtual: true, reason: "目标空城，不能成为杀的目标" };
+        if (!extra.distExempt) {
+          if (!shaTargetDistanceOkV2(state, p, t, rep.cards, rep.skillId, ti > 0)) {
+            return { ok: false, virtual: true, reason: "目标不在攻击范围内（或短兵额外目标须距离1以内）" };
+          }
+        }
+      }
+      let nature: "normal" | "fire" | "thunder" = rep.cards.length === 1 ? (rep.cards[0].nature ?? "normal") : "normal";
+      if (option === "fire" && p.equip.weapon?.name === "zhuque") nature = "fire";
+      return { ok: true, nature, virtual: !!rep.virtual, skillId: rep.skillId } as any;
     }
+
     if (extra.overrideBase) {
       if (isSpecialCard) {
         const repS = canRepresentCard2027(state, p, cardUids, cardName, { context: "play", skillId, option });

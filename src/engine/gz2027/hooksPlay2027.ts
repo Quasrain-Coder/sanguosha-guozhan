@@ -45,6 +45,13 @@ registerGz2027Followup("g27_sha_target_hooks", (state, c) => {
     }
   }
 
+  // 青龙偃月刀（国战版）：锁定技，使用【杀】指定目标后，所有目标角色不能明置武将牌直到此【杀】结算完毕为止
+  if (src.equip.weapon?.name === "qinglong" && !(ctx as any).qinglongShaDone) {
+    (ctx as any).qinglongShaDone = true;
+    t.flags.qinglongShaLock = true;
+    log(state, `${playerLabel(t)}受【青龙偃月刀】影响，在此【杀】结算完毕前不能明置武将牌！`, "skill");
+  }
+
   // 铁骑 2027（g27_tieji）：马超使用杀指定目标后判定封非锁定技
   if (isShownGeneralSkill(state, src, "g27_tieji") && !(ctx as any).tieji27Done) {
     (ctx as any).tieji27Done = true;
@@ -199,7 +206,7 @@ registerGz2027Action("g27_yicheng_pick_cards", (state, _pid, ctx, input) => {
 function pushNextShaRestHooks(state: EngineState, ctx: ShaContext): void {
   const t = state.players[ctx.targetSeat];
   const src = state.players[ctx.sourceSeat];
-  if (!t || !t.alive || !src || !src.alive) { continueShaOnTargetHooks(state, ctx); return; }
+  if (!t || !t.alive || !src || !src.alive) { finishGzShaTargetHooks(state, ctx); return; }
 
   // 护援 2027（曹洪群狼版）：同势力角色成为杀目标时，可将一张牌当调虎离山对非当前回合的其他势力角色使用
   const hy = alivePlayers(state).find(q => isShownGeneralSkill(state, q, "g27_huyuan") && (q.seat === t.seat || sameFaction2027(state, q, t)) && ownAllCards(q).length > 0);
@@ -464,9 +471,8 @@ function serializeShaOrTrick(ctx: any, kind: "sha" | "trick"): any {
 
 function continueAfterTargetPassives(state: EngineState, src: PlayerState, t: PlayerState, ctx: any, kind: "sha" | "trick"): void {
   if (kind === "sha") {
-    // 检查是否被取消或已跳过
     if (ctx.cancelled) return;
-    continueShaOnTargetHooks(state, ctx);
+    finishGzShaTargetHooks(state, ctx);
   } else {
     // 锦囊：继续执行本次目标效果（重入 runTrickEffectInner）
     runTrickEffectInner2027(state, ctx);
@@ -774,16 +780,6 @@ export function runTrickEffectInner2027(state: EngineState, step: any): void {
   runTrickEffect(state, step);
 }
 
-registerGz2027Followup("g27_trick_target_passives_gate", (state, ctx) => {
-  const step = ctx.step;
-  const src = state.players[step.sourceSeat];
-  const t = state.players[step.targetSeat];
-  if (!src || !src.alive || !t || !t.alive || step._skipTargetHook) {
-    runTrickEffect(state, step);
-    return;
-  }
-  startTargetPassives2027(state, src, t, step, "trick");
-});
 
 // ---------------- 四、杀结算后检查（sha_effect 步骤后游标 marker） ----------------
 registerGz2027Followup("g27_sha_after_resolve", (state, ctx) => {
@@ -802,7 +798,7 @@ registerGz2027Followup("g27_sha_after_resolve", (state, ctx) => {
   }
 
   // 天刑戮脊：结算后若此杀未造成伤害，唯一目标获得此装备牌
-  if (!damaged && t && t.alive && src.equip.weapon?.name === "tianxingluji") {
+  if (!damaged && t && t.alive && src.equip.weapon?.name === "tianxingluji" && (ctx.shaTargetCount ?? 1) === 1) {
     // 杀对唯一目标（本杀 marker 每目标一次，若单目标或最后目标把刀交给目标：若多目标则只对无伤害目标给）
     const w = src.equip.weapon;
     delete src.equip.weapon;
@@ -839,6 +835,11 @@ registerGz2027Followup("g27_sha_after_resolve", (state, ctx) => {
         canPass: true, ctx: { srcSeat: src.seat, tSeat: t.seat, usedSuit: ctx.usedSuit || null, usedRank: ctx.usedRank || 0 },
       });
     }
+  }
+
+  // 青龙偃月刀封明置到此目标杀结算完毕解除
+  if (t && t.flags.qinglongShaLock) {
+    t.flags.qinglongShaLock = false;
   }
 
   // 刘琦问计用牌后还牌
@@ -879,62 +880,6 @@ registerGz2027Action("g27_chengshang_give", (state, _pid, ctx, input) => {
 });
 
 // ---------------- 五、用牌时/用牌后触发（由 startCardUse 推入队列 followup） ----------------
-registerGz2027Followup("g27_on_card_used_hook", (state, ctx) => {
-  const src = state.players[ctx.sourceSeat];
-  if (!src || !src.alive) return;
-  const cardName = ctx.cardName as CardName;
-  const targetSeats = (ctx.targetSeats || []) as number[];
-  const isVirtual = !!ctx.virtual;
-  const cardClr: "red" | "black" | "none" = ctx.color || "none";
-
-  // 1. 司马亮慑惧不在此；马隆勋济标记
-  if (cardName === "sha" && isShownGeneralSkill(state, src, "g27_j_xunji") && targetSeats.length > 1) {
-    src.flags.xunjiShaActive = true;
-    src.counters = src.counters || {};
-    src.counters.xunjiTargetNum = targetSeats.length;
-    src.counters.xunjiHitNum = 0;
-    src.counters.xunjiResNum = 0;
-  }
-  // 杨骏/马隆非多目标勋济单目标也可触发? 勋济原文多指定目标后可结算，单目标保持原状
-
-  // 2. 贾充除绝? 杀已处理；无懈在 wuxie 跳过死亡势力
-
-  // 3. 羊徽瑜慈威：你的回合内，当其他角色使用牌时，若场上有本回合使用或打出过牌且不与其势力相同的其他角色，你可弃一张牌令之无效
-  if (state.currentTurn !== src.seat && state.turnStep !== null) {
-    const ciweis = alivePlayers(state).filter(q => q.seat !== src.seat && isShownGeneralSkill(state, q, "g27_j_ciwei") && ownAllCards(q).length > 0);
-    if (ciweis.length > 0 && isFactionKnown2027(state, src)) {
-      // 找一个本回合使用或打出过牌且与 src 公开势力不同的存活角色
-      const otherUsed = alivePlayers(state).some(o => o.seat !== src.seat && o.counters && (o.counters.usedOrPlayedThisTurn || 0) === state.turnNumber && pubFaction2027(state, o) !== pubFaction2027(state, src) && pubFaction2027(state, o) !== "unknown");
-      if (otherUsed) {
-        // 排队询问第一个慈威者是否取消该牌
-        pushNext(state, { type: "skill_followup", action: "g27_ciwei_offer", ctx: { ciweiSeat: ciweis[0].seat, srcSeat: src.seat, cardName } });
-      }
-    }
-  }
-
-  // 4. 使用牌后（结算完成后触发的钩子入队尾）：
-  // 郭槐哲妇（回合外使用或打出基本牌后）、伪诚?、郭槐遗毒（伤害类牌后）、承赏在杀 marker 已处理锦囊补在 trick 后、谦策（同势力用锦囊指定目标后大势力不可响应）
-  // 谦策：当势力与你相同的角色使用锦囊牌指定目标后，其可以令目标角色中的所有大势力角色不能响应此牌 -> 标记 excludedTrickTargets 立即推入目标无效（在大势力目标无法响应直接排除）
-  if (CARD_INFO[cardName]?.normalTrick) {
-    const xc = alivePlayers(state).find(q => isShownGeneralSkill(state, q, "g27_qiance_bc") && (q.seat === src.seat || sameFaction2027(state, q, src)));
-    if (xc && targetSeats.length > 0) {
-      const { isBigFactionPlayer2027 } = requireBigSmall();
-      const bigTargets = targetSeats.filter(s => state.players[s]?.alive && isBigFactionPlayer2027(state, state.players[s]));
-      if (bigTargets.length > 0) {
-        for (const s of bigTargets) if (!state.excludedTrickTargets.includes(s)) state.excludedTrickTargets.push(s);
-        log(state, `${playerLabel(src)}【谦策】令大势力目标无法响应锦囊牌（${bigTargets.length} 名目标被排除）`, "skill");
-      }
-    }
-  }
-
-  // 记录本回合使用过或打出过牌的标记（慈威判定用）
-  src.counters = src.counters || {};
-  src.counters.usedOrPlayedThisTurn = state.turnNumber;
-
-  // 队列尾部处理（等牌效果结算完再触发，防 pending 覆盖）：
-  state.queue.push({ type: "skill_followup", action: "g27_after_card_resolved_hook", ctx: { srcSeat: src.seat, cardName, targetSeats, virtual: isVirtual, color: cardClr, tsBeforeLogLen: state.logs.length, hurtBeforeMap: alivePlayers(state).map(q => [q.seat, q.counters?.hurtCountTotal || 0]) } });
-});
-
 function requireBigSmall() {
   return { isBigFactionPlayer2027: (state: EngineState, p: PlayerState) => isBig2027(state, p) };
 }
@@ -949,25 +894,30 @@ registerGz2027Followup("g27_ciwei_offer", (state, ctx) => {
     playerId: cw.seat, tag: "confirm", title: "慈威",
     prompt: `【慈威】其他角色${playerLabel(src)}使用了【${CARD_INFO[ctx.cardName as CardName]?.label || ctx.cardName}】，是否弃置一张牌令此牌无效？`,
     action: "g27_ciwei_ask",
-    canPass: true, ctx: { cwSeat: cw.seat, srcSeat: src.seat, cardName: ctx.cardName },
+    canPass: true, ctx: { cwSeat: cw.seat, srcSeat: src.seat, cardName: ctx.cardName, useId: ctx.useId },
   });
 });
 registerGz2027Action("g27_ciwei_ask", (state, playerId, ctx, input) => {
   const cw = state.players[playerId];
   if (!input.pass && cw && cw.alive && ownAllCards(cw).length > 0) {
     discardFromPlayer2027(state, cw, [ownAllCards(cw)[0].uid]);
-    // 取消队列中属于该来源该牌名的待结算 trick_target / sha_effect 步骤
-    const before = state.queue.length;
+    const useId = ctx.useId;
     state.queue = state.queue.filter(q => {
+      if (useId) {
+        if (q.type === "trick_target" && (q as any)._gzUseId === useId) return false;
+        if (q.type === "trick_effect" && (q as any)._gzUseId === useId) return false;
+        if (q.type === "sha_effect" && (q.ctx as any)._gzUseId === useId) { (q.ctx as any).cancelled = true; }
+        return true;
+      }
+      // 兼容无 useId 的旧调用
       if (q.type === "trick_target" && q.sourceSeat === ctx.srcSeat && q.cardName === ctx.cardName) return false;
       if (q.type === "trick_effect" && q.sourceSeat === ctx.srcSeat && q.cardName === ctx.cardName) return false;
-      if (q.type === "sha_effect" && q.ctx.sourceSeat === ctx.srcSeat) { q.ctx.cancelled = true; }
+      if (q.type === "sha_effect" && q.ctx.sourceSeat === ctx.srcSeat) (q.ctx as any).cancelled = true;
       return true;
     });
-    log(state, `${playerLabel(cw)}发动【慈威】弃置一张牌，令${ctx.cardName}无效！（移除${before - state.queue.length}个结算步骤）`, "skill");
+    log(state, `${playerLabel(cw)}发动【慈威】弃置一张牌，令此【${CARD_INFO[ctx.cardName as CardName]?.label || ctx.cardName}】无效！`, "skill");
   }
 });
-
 // 用牌后结算完毕钩子：哲妇、遗毒、智愚锦囊?、法正恩怨、荀彧驱虎等在已有模块
 registerGz2027Followup("g27_after_card_resolved_hook", (state, ctx) => {
   const src = state.players[ctx.srcSeat];
@@ -1052,4 +1002,78 @@ registerGz2027Action("g27_yidu_pick_target", (state, _pid, ctx, input) => {
     discardFromPlayer2027(state, t, show.map(c => c.uid));
     log(state, `【遗毒】展示牌颜色相同，弃置这些牌（${show.length}张）！`, "skill");
   }
+});
+
+// 2027 杀目标专属钩子跑完后，继续进入 V2 通用杀目标钩子（享乐/千幻/狂斧等），由其末尾调 continueShaOnTargetHooks（雌雄/烈弓/防具出闪）
+export function finishGzShaTargetHooks(state: EngineState, shaCtx: ShaContext): void {
+  if ((shaCtx as any).cancelled) return;
+  pushNext(state, { type: "skill_followup", action: "v2_sha_target_hooks", ctx: { shaCtx } });
+}
+
+// 用牌时与用牌后同步触发钩子（在 startCardUse 已 push 原牌结算步骤后调用：慈威/谦策通过 pushNext 插到原牌步骤之前执行；勋济与使用标记同步写入）
+export function runGz2027CardUsedSyncHooks(state: EngineState, src: PlayerState, cardName: CardName, targetSeats: number[], cardUids: string[], virtual: boolean, skillId: string | undefined, useId: string): void {
+  if (state.phase !== "playing" || !src || !src.alive) return;
+  src.counters = src.counters || {};
+
+  // 1. 马隆勋济：多目标杀结算前设置勋济统计标记（供 sha_after_resolve 结算后判定是否全部命中返还次数）
+  if (cardName === "sha" && targetSeats.length > 1 && isShownGeneralSkill(state, src, "g27_j_xunji")) {
+    src.flags.xunjiShaActive = true;
+    src.counters.xunjiTargetNum = targetSeats.length;
+    src.counters.xunjiHitNum = 0;
+    src.counters.xunjiResNum = 0;
+  }
+
+  // 2. 羊徽瑜慈威：你的（羊徽瑜本人）回合内，当其他角色使用牌时，若本回合有其他（非使用者本人）不与其势力相同的存活角色使用或打出过牌，可弃一张牌令此牌无效
+  const isCurTurnOwner = alivePlayers(state).find(q => q.seat === state.currentTurn && isShownGeneralSkill(state, q, "g27_j_ciwei") && ownAllCards(q).length > 0);
+  if (isCurTurnOwner && src.seat !== isCurTurnOwner.seat && isFactionKnown2027(state, src)) {
+    const hasOtherFactionPlayerActed = alivePlayers(state).some(o =>
+      o.seat !== src.seat && o.counters && o.counters.usedOrPlayedThisTurn === state.turnNumber &&
+      pubFaction2027(state, o) !== "unknown" && pubFaction2027(state, o) !== pubFaction2027(state, src)
+    );
+    if (hasOtherFactionPlayerActed) {
+      pushNext(state, { type: "skill_followup", action: "g27_ciwei_offer", ctx: { ciweiSeat: isCurTurnOwner.seat, srcSeat: src.seat, cardName, useId } });
+    }
+  }
+
+  // 3. 谦策：当势力与你相同的角色使用锦囊牌指定目标后，其可令目标角色中的所有大势力角色不能响应此牌（异步询问，此时 excludedTrickTargets 已重置完毕）
+  if (CARD_INFO[cardName]?.normalTrick && targetSeats.length > 0) {
+    const xc = alivePlayers(state).find(q => isShownGeneralSkill(state, q, "g27_qiance_bc") && (q.seat === src.seat || sameFaction2027(state, q, src)));
+    if (xc) {
+      const { isBigFactionPlayer2027 } = requireBigSmall();
+      const bigTargets = targetSeats.filter(s => state.players[s]?.alive && isBigFactionPlayer2027(state, state.players[s]) && !state.excludedTrickTargets.includes(s));
+      if (bigTargets.length > 0) {
+        pushNext(state, { type: "skill_followup", action: "g27_qiance_offer", ctx: { xcSeat: xc.seat, srcSeat: src.seat, cardName, bigTargets, useId } });
+      }
+    }
+  }
+
+  // 4. 使用牌标记与结算后钩子（郭槐哲妇、郭槐遗毒）
+  src.counters.usedOrPlayedThisTurn = state.turnNumber;
+  state.queue.push({
+    type: "skill_followup", action: "g27_after_card_resolved_hook",
+    ctx: {
+      srcSeat: src.seat, cardName, targetSeats: targetSeats.slice(), virtual, color: "none",
+      hurtBeforeMap: alivePlayers(state).map(q => [q.seat, q.counters?.hurtCountTotal || 0]),
+    },
+  });
+}
+
+registerGz2027Followup("g27_qiance_offer", (state, ctx) => {
+  const xc = state.players[ctx.xcSeat];
+  if (!xc || !xc.alive || !isShownGeneralSkill(state, xc, "g27_qiance_bc") || !(ctx.bigTargets || []).length) return;
+  ask27(state, {
+    playerId: xc.seat, tag: "confirm", title: "谦策",
+    prompt: "【谦策】是否令此锦囊目标中的所有大势力角色不能响应此牌？",
+    action: "g27_qiance_exec", canPass: true, ctx: { useId: ctx.useId, bigTargets: ctx.bigTargets, cardName: ctx.cardName },
+  });
+});
+registerGz2027Action("g27_qiance_exec", (state, _pid, ctx, input) => {
+  if (input.pass) return;
+  for (const s of ctx.bigTargets) if (!state.excludedTrickTargets.includes(s)) state.excludedTrickTargets.push(s);
+  // 同时从队列中移除这些大势力目标尚未开始结算的本锦囊 trick_target 步骤
+  state.queue = state.queue.filter(q => {
+    if (q.type === "trick_target" && (q as any)._gzUseId === ctx.useId && (ctx.bigTargets as number[]).includes(q.targetSeat)) return false;
+    return true;
+  });
+  log(state, `【谦策】令大势力角色不能响应此锦囊（${ctx.bigTargets.length} 名目标被排除响应）`, "skill");
 });

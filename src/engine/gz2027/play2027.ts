@@ -166,7 +166,7 @@ export function getExtraPlayableOptions2027(state: EngineState, p: PlayerState):
 export function maxShaTargets2027(state: EngineState, p: PlayerState): number {
   let n = 1;
   // 保留 V2 短兵/天义双目标能力
-  if (isShownGeneralSkill(state, p, "duanbing") || p.flags.tianyiBuff) n = Math.max(n, 2);
+  if (isShownGeneralSkill(state, p, "duanbing") || isShownGeneralSkill(state, p, "g27_duanbing") || p.flags.tianyiBuff) n = Math.max(n, 2);
   // 方天画戟：至多 3 目标（或更多不与其余目标同势力）
   if (p.equip.weapon?.name === "fangtian") n = Math.max(n, 3);
   // 马隆勋济：多指定至多两名目标（共 3 目标）
@@ -178,7 +178,7 @@ export function maxShaTargets2027(state: EngineState, p: PlayerState): number {
 }
 
 // 校验 2027 特殊目标与次数规则：在原有 validatePlayCard 通过后追加（若原校验因距离/次数失败但 2027 特殊豁免允许，则由 validatePlayCard2027Full 处理）
-export function extraValidatePlayCard2027(state: EngineState, p: PlayerState, cardName: CardName, targetSeats: number[], cardUids: string[], skillId?: string, baseOk?: { ok: boolean; reason?: string }): { ok: boolean; reason?: string; overrideBase?: boolean } {
+export function extraValidatePlayCard2027(state: EngineState, p: PlayerState, cardName: CardName, targetSeats: number[], cardUids: string[], skillId?: string, baseOk?: { ok: boolean; reason?: string }): { ok: boolean; reason?: string; overrideBase?: boolean; countExempt?: boolean; distExempt?: boolean } {
   // 被调虎离山移出游戏的角色不可作为任何牌的目标
   for (const s of targetSeats) {
     const t = state.players[s];
@@ -191,6 +191,8 @@ export function extraValidatePlayCard2027(state: EngineState, p: PlayerState, ca
 
   // 问计牌与特殊豁免判定：若基础校验失败仅因次数或距离，而我们拥有豁免则 overrideBase 放行
   let overrideBase = false;
+  let extraCountExemptOut = false;
+  let extraDistExemptOut = false;
   const isWenjiCard = cardUids.some(u => (p.strLists?.wenjiUids || []).includes(u));
   const isJili = state.aozhan && state.aozhanEventCurrent === "ev_jili";
 
@@ -221,6 +223,8 @@ export function extraValidatePlayCard2027(state: EngineState, p: PlayerState, ca
     if (p.counters?.zhengpiBlindSeat !== undefined && targetSeats.every(s => s === p.counters!.zhengpiBlindSeat) && !isFactionKnown2027(state, state.players[targetSeats[0]])) {
       countExempt = true; distExempt = true;
     }
+    extraCountExemptOut = countExempt;
+    extraDistExemptOut = distExempt;
     if (distExempt) overrideBase = true;
     if (countExempt) {
       // 对次数失败的覆盖在 Full 函数中处理（dist 覆盖同理）
@@ -259,7 +263,7 @@ export function extraValidatePlayCard2027(state: EngineState, p: PlayerState, ca
     overrideBase = true;
   }
 
-  return { ok: true, overrideBase };
+  return { ok: true, overrideBase, countExempt: (cardName === "sha" ? ((extraCountExemptOut || false)) : false), distExempt: (cardName === "sha" ? ((extraDistExemptOut || false)) : false) };
 }
 
 function pubFactionOfSafe(state: EngineState, p: PlayerState): string {

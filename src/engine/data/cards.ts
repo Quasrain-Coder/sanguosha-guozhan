@@ -115,7 +115,7 @@ export const CARD_INFO: Record<CardName, CardInfo> = {
   wenheluanwu: info("wenheluanwu", "文和乱武", "trick", "none", 0, "群势力锦囊：出牌阶段，对所有角色使用。每名角色展示所有手牌，你选择：1.令其弃置两张类别不同的手牌；2.弃置其一张牌。群：群势力角色结算后若无手牌则摸至当前体力值。使用后移出游戏。", { trick: true, normalTrick: true, factionTag: "qun" } as Partial<CardInfo>),
 
   wuliujian: info("wuliujian", "吴六剑", "equip", "self", 0, "武器（攻击范围2）：锁定技，与你势力相同的其他角色的攻击范围+1。", { slot: "weapon", attackRange: 2 }),
-  qinglong: info("qinglong", "青龙偃月刀", "equip", "self", 0, "武器（攻击范围3）：锁定技，你使用【杀】指定目标时，令其不能明置武将牌且不能使用此【杀】花色的手牌直到此【杀】结算结束。", { slot: "weapon", attackRange: 3 }),
+  qinglong: info("qinglong", "青龙偃月刀", "equip", "self", 0, "武器（攻击范围3）：锁定技，你使用【杀】指定目标时，所有目标角色不能明置武将牌直到此【杀】结算完毕为止。", { slot: "weapon", attackRange: 3 }),
   fangtian: info("fangtian", "方天画戟", "equip", "self", 0, "武器（攻击范围4）：你使用【杀】可以额外指定目标（至多3个目标），若指定多个目标则此【杀】对目标的要求按方天规则结算。", { slot: "weapon", attackRange: 4 }),
   mingguangkai: info("mingguangkai", "黑光铠", "equip", "self", 0, "防具：锁定技，当你成为伤害牌或黑色非伤害锦囊牌的目标后，若你不是此牌的唯一目标，此牌对你无效。", { slot: "armor" }),
   huxinjing: info("huxinjing", "护心镜", "equip", "self", 0, "防具：出牌阶段可将手牌中此牌置于其他角色装备区。当你受到致命伤害或大于1点的伤害时，可将此牌置入弃牌堆防止此伤害。", { slot: "armor" }),
@@ -193,7 +193,7 @@ const CARD_FACE_TEXT: Record<string, { desc: string; shortDesc: string }> = {
   guoguobang: { desc: "势力锦囊（吴），出牌阶段对自己使用：你摸八张牌然后弃置至少六张手牌。（已确定的吴势力可将弃牌分给队友）使用后移出游戏。", shortDesc: "你摸8弃6（吴势力可分牌）" },
   wenheluanwu: { desc: "势力锦囊（群），出牌阶段对所有角色使用：展示手牌并弃置其中牌。（已确定的群势力有强化）使用后移出游戏。", shortDesc: "全员展示手牌并被弃牌" },
   wuliujian: { desc: "武器·攻击范围2｜锁定技，与你势力相同的其他角色的攻击范围+1。", shortDesc: "武器 射程2：同势力队友射程+1" },
-  qinglong: { desc: "武器·攻击范围3｜锁定技，你使用【杀】指定目标时，令其不能明置武将牌且不能使用与该【杀】花色相同的手牌直到结算结束。", shortDesc: "武器 射程3：杀封亮将与同花色" },
+  qinglong: { desc: "武器·攻击范围3｜锁定技，当你使用【杀】指定目标后，所有目标角色不能明置武将牌直到此【杀】结算完毕为止。", shortDesc: "武器 射程3：杀目标暂不能明置" },
   fangtian: { desc: "武器·攻击范围4｜你使用【杀】可以额外指定目标，至多指定三名角色为目标。", shortDesc: "武器 射程4：杀至多指定3目标" },
   mingguangkai: { desc: "防具｜锁定技，当你成为伤害牌或黑色非伤害锦囊牌的目标后，若你不是此牌的唯一目标，此牌对你无效。", shortDesc: "非唯一目标的杀/黑锦囊对你无效" },
   huxinjing: { desc: "防具｜出牌阶段可将手牌中的此牌置于其他角色装备区。当你受到致命伤害或大于1点的伤害时，可将此牌置入弃牌堆防止此伤害。", shortDesc: "可弃此防具防止致命或>1伤害" },

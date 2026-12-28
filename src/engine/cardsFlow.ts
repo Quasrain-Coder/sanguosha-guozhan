@@ -247,12 +247,13 @@ export function startCardUse(
     }
     t.judge.push(inst);
     log(state, `【${CARD_INFO[cardName].label}】进入了${playerLabel(t)}的判定区`, "play");
+    if (state.ruleset === "gz2027") runGz2027CardUsedSyncHooks(state, p, cardName, [tSeat], cardUids, false, skillId, nextGzUseInstanceId(state));
     bump(state);
     return;
   }
 
-  if (state.ruleset === "gz2027" && cardName === "jiu") {
-    // 基本牌【酒】使用结算（含鏖战桃当酒）：本回合酒次数+1，下一张【杀】伤害+1
+  if (cardName === "jiu") {
+    // 基本牌【酒】使用结算（全规则包通用，2027鏖战含桃当酒）：本回合酒次数+1，下一张【杀】伤害+1
     p.jiuUsedThisTurn = (p.jiuUsedThisTurn || 0) + 1;
     p.jiuBuffNextSha = true;
     log(state, `${playerLabel(p)}饮下【酒】，本回合下一张【杀】伤害+1！`, "play");
@@ -286,6 +287,7 @@ export function startCardUse(
         continue;
       }
       const ctx = buildShaContext(state, p.seat, t.seat, cardUids, nature, virtual, bonus);
+      ctx.targetCount = targetSeats.length;
       // 短兵②：唯一目标需额外一张闪；鸟翔：围攻杀被围攻者需两张闪
       if (isV2Engine(state)) {
         if (targetSeats.length === 1 && isShownGeneralSkill(state, p, "duanbing")) ctx.needShan += 1;
@@ -297,10 +299,15 @@ export function startCardUse(
       shaSteps.push({ type: "sha_effect", ctx });
       if (is27) {
         const ctxRef = ctx;
-        shaSteps.push({ type: "skill_followup", action: "g27_sha_after_resolve", ctx: { sourceSeat: p.seat, targetSeat: tSeatSha, hurtBefore: hurtMapInit[tSeatSha] || 0, get yichengSeat() { return (ctxRef as any).yichengSeat; } } as any });
+        shaSteps.push({ type: "skill_followup", action: "g27_sha_after_resolve", ctx: { sourceSeat: p.seat, targetSeat: tSeatSha, hurtBefore: hurtMapInit[tSeatSha] || 0, shaTargetCount: targetSeats.length, cardUids: ctxRef.cardUids, get yichengSeat() { return (ctxRef as any).yichengSeat; } } as any });
       }
     }
     if (shaSteps.length > 0) pushNext(state, ...shaSteps);
+    if (state.ruleset === "gz2027") {
+      const useId = nextGzUseInstanceId(state);
+      for (const st of shaSteps) if (st.type === "sha_effect") (st.ctx as any)._gzUseId = useId;
+      runGz2027CardUsedSyncHooks(state, p, cardName, targetSeats, cardUids, virtual, skillId, useId);
+    }
     bump(state);
     return;
   }
@@ -316,6 +323,7 @@ export function startCardUse(
     state.excludedTrickTargets = [];
     pushNext(state, { type: "skill_followup", action: "g27_group_trick_exec", ctx: { cardName, sourceSeat: p.seat, targetSeats: targetSeats.slice(), option: st.trickOption2027 } });
     st.trickOption2027 = undefined;
+    if (state.ruleset === "gz2027") runGz2027CardUsedSyncHooks(state, p, cardName, targetSeats.slice(), cardUids, virtual, skillId, nextGzUseInstanceId(state));
     bump(state);
     return;
   }
@@ -395,6 +403,11 @@ export function startCardUse(
     if (fwHolders) steps.unshift({ type: "skill_followup", action: "g27_fenwei_gate", ctx: { sourceSeat: p.seat, cardName, targets: targets.slice() } });
   }
   pushNext(state, ...steps);
+  if (state.ruleset === "gz2027") {
+    const useId = nextGzUseInstanceId(state);
+    for (const st of steps) (st as any)._gzUseId = useId;
+    runGz2027CardUsedSyncHooks(state, p, cardName, targets.slice(), cardUids, virtual, skillId, useId);
+  }
   bump(state);
 }
 
@@ -925,6 +938,11 @@ export function beginShaTarget(state: EngineState, ctx: ShaContext): void {
   if ((ctx as any).cancelled) return;
   if (isV2Engine(state) && !ctx.v2PreHooksDone) {
     ctx.v2PreHooksDone = true;
+    if (state.ruleset === "gz2027") {
+      // 2027 专属杀目标钩子（青龙刀/铁骑/疑城/护援/慷忾/目标被动/问计等），完成后自动衔接 V2 通用杀钩子
+      pushNext(state, { type: "skill_followup", action: "g27_sha_target_hooks", ctx: { shaCtx: ctx } });
+      return;
+    }
     pushNext(state, { type: "skill_followup", action: "v2_sha_target_hooks", ctx: { shaCtx: ctx } });
     return;
   }
@@ -1122,6 +1140,7 @@ export function shaHitNow(state: EngineState, ctx: ShaContext): void {
       cardNames: [cardLabel({ uid: "", name: "sha", suit: "spade", rank: 1, nature: ctx.nature } as Card)],
       channel: "sha",
       ignoreArmor,
+      shaTargetCount: ctx.targetCount ?? 1,
     })
   );
   bump(state);
@@ -1172,4 +1191,11 @@ function countFengyangAllowedCards2027(state: EngineState, actor: PlayerState, t
     if (c && !isEquipProtectedByFengyang2027(state, t, actor)) n++;
   }
   return n;
+}
+
+let __gzUseSeq = 1;
+import { runGz2027CardUsedSyncHooks } from "./gz2027/hooksPlay2027";
+function nextGzUseInstanceId(state: EngineState): string {
+  __gzUseSeq = (__gzUseSeq + 1) % 1000000;
+  return `${state.turnNumber}_${__gzUseSeq}`;
 }

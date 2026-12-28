@@ -316,6 +316,25 @@ export function drawCards(state: EngineState, p: PlayerState, count: number): Ca
   let need = Math.max(0, Math.floor(count));
   while (need > 0) {
     if (state.deck.length === 0) {
+      // 牌库安全水位保护：防止大量卡牌被无限屯积在“田/异”等扣置区导致牌库只剩 1~2 张牌无法推进胜负
+      const minKeep = Math.max(6, state.players.filter(q => q.alive).length * 2);
+      if (state.discard.length < minKeep) {
+        const overflowPiles: Card[] = [];
+        for (const owner of state.players) {
+          for (const key of ["tianCards", "yiCards"] as const) {
+            const arr = (owner as any)[key] as Card[] | undefined;
+            if (arr && arr.length > 3) {
+              // 释放超出 3 张以外的旧扣置牌回到弃牌堆
+              const release = arr.splice(0, arr.length - 3);
+              overflowPiles.push(...release);
+            }
+          }
+        }
+        if (overflowPiles.length > 0) {
+          state.discard.push(...overflowPiles);
+          log(state, `【牌库循环保护】牌库循环牌数过少，将 ${overflowPiles.length} 张超额扣置的“田/异”洗回弃牌堆参与循环`, "system");
+        }
+      }
       if (state.discard.length === 0) break;
       const reshuffled = shuffle(state, state.discard.splice(0));
       state.deck.push(...reshuffled);

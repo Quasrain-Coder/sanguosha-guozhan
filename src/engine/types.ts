@@ -134,6 +134,7 @@ export interface ShaContext {
   yichengProcessed?: boolean;
   cancelled?: boolean;
   v2PreHooksDone?: boolean;
+  targetCount?: number; // 本张杀指定的总目标数（用于天刑戮脊唯一目标判定等）
 }
 
 export interface WuxieContext {
@@ -162,6 +163,7 @@ export interface DamageEvent {
   channel: "sha" | "juedou" | "trick" | "skill" | "judge" | "chain" | "other";
   chainDepth: number; // 铁索连环传导深度，防无限循环
   ignoreArmor?: boolean; // 青釭剑无视防具
+  shaTargetCount?: number; // 来源杀的目标总数
 }
 
 export interface PendingPrompt {

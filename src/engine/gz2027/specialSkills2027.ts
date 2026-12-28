@@ -103,8 +103,7 @@ registerGz2027Action("g27_xibing_hide_both", (state, _pid, ctx, input) => {
 
 function resumeXibingNext(state: EngineState, ctx: any): void {
   if (ctx.shaCtx) {
-    const { continueShaOnTargetHooks } = requireCardsFlowLocal();
-    continueShaOnTargetHooks(state, ctx.shaCtx);
+    pushNext(state, { type: "skill_followup", action: "v2_sha_target_hooks", ctx: { shaCtx: ctx.shaCtx } });
   }
 }
 import { continueShaOnTargetHooks as _csto } from "../cardsFlow";
