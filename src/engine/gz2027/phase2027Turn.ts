@@ -257,19 +257,16 @@ export function flipAozhanEventIfNeeded(state: EngineState, immediate: boolean):
   log(state, `🎴【鏖战事件·翻开】本轮事件为【${info?.name}】：${info?.desc}`, "win");
 
   if (evId === "ev_luoshi") {
-    // 落石：翻开此牌时，所有已确定势力的角色依次变更副将
+    // 落石：翻开此牌时，所有已确定势力的角色按当前回合座次依次变更副将
     const knownSeats = alivePlayers(state).filter(q => isFactionKnown2027(state, q)).map(q => q.seat);
-    // 按当前回合座次依次排列
     const ordered: number[] = [];
     let cur = state.currentTurn;
     for (let i = 0; i < state.players.length; i++) {
       if (knownSeats.includes(cur) && !ordered.includes(cur)) ordered.push(cur);
       cur = (cur + 1) % state.players.length;
     }
-    for (const s of ordered) {
-      state.queue.unshift({ type: "skill_followup", action: "g27_luoshi_one", ctx: { seat: s } });
-    }
-    // 上面 unshift 倒序了，改为倒序遍历 unshift 保证正序执行
+    // 一次性正序入队（逐个 unshift 会把顺序反转，导致后手角色先翻共享将池）
+    pushNext(state, ...ordered.map(s => ({ type: "skill_followup" as const, action: "g27_luoshi_one", ctx: { seat: s } })));
   }
   void immediate;
   bump(state);

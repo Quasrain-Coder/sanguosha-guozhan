@@ -35,8 +35,8 @@ registerGz2027Followup("g27_pre_damage_step", (state, ctx) => {
   const stage = ctx.stage as string;
 
   if (stage === "taiping") {
-    // 太平要术：锁定技防止属性伤害（火焰、雷电）
-    if (t.equip.armor?.name === "taipingyaoshu" && ev.nature !== "normal") {
+    // 太平要术：锁定技防止属性伤害（火焰、雷电；青釭剑等无视防具时不生效）
+    if (!ev.ignoreArmor && t.equip.armor?.name === "taipingyaoshu" && ev.nature !== "normal") {
       log(state, `${playerLabel(t)}装备【太平要术】，防止了此次${ev.nature === "fire" ? "火焰" : "雷电"}属性伤害！`, "skill");
       return;
     }
@@ -63,8 +63,8 @@ registerGz2027Followup("g27_pre_damage_step", (state, ctx) => {
   }
 
   if (stage === "huxinjing") {
-    // 护心镜：受到致命伤害（amount >= 当前 hp）或大于1点的伤害时可弃护心镜防止
-    if (t.equip.armor?.name === "huxinjing" && (ev.amount >= t.hp || ev.amount > 1)) {
+    // 护心镜：受到致命伤害（amount >= 当前 hp）或大于1点的伤害时可弃护心镜防止（青釭剑等无视防具时不可发动）
+    if (!ev.ignoreArmor && t.equip.armor?.name === "huxinjing" && (ev.amount >= t.hp || ev.amount > 1)) {
       ask27(state, {
         playerId: t.seat, tag: "confirm", title: "护心镜",
         prompt: `【护心镜】你即将受到 ${ev.amount} 点伤害，是否将装备区里的【护心镜】置入弃牌堆，防止此伤害？`,
@@ -78,8 +78,8 @@ registerGz2027Followup("g27_pre_damage_step", (state, ctx) => {
   }
 
   if (stage === "xuezhou") {
-    // 燕王血胄：受到【杀】造成的伤害时，若有手牌须弃置一张手牌防止此伤害（锁定技强制）
-    if (t.equip.armor?.name === "yanwangxuezhou" && ev.channel === "sha" && t.hand.length > 0) {
+    // 燕王血胄：受到【杀】造成的伤害时，若有手牌须弃置一张手牌防止此伤害（锁定技强制；青釭剑等无视防具时不生效）
+    if (!ev.ignoreArmor && t.equip.armor?.name === "yanwangxuezhou" && ev.channel === "sha" && t.hand.length > 0) {
       if (t.hand.length === 1) {
         discardFromPlayer2027(state, t, [t.hand[0].uid]);
         log(state, `${playerLabel(t)}【燕王血胄】锁定技：弃置最后一张手牌防止了此次【杀】伤害！`, "skill");
@@ -376,8 +376,8 @@ export function applyGz2027DamageNumbers(state: EngineState, inputEv: DamageEven
     if (t.equip.armor?.name === "tengjia" && inputEv.nature === "fire") amount += 1;
     if (t.equip.armor?.name === "baiyin") amount = Math.min(amount, 1);
   }
-  // 燕王血胄：无手牌受到杀伤害时伤害+1
-  if (t.equip.armor?.name === "yanwangxuezhou" && inputEv.channel === "sha" && t.hand.length === 0) {
+  // 燕王血胄：无手牌受到杀伤害时伤害+1（防具效果，青釭剑等无视防具时不生效）
+  if (!inputEv.ignoreArmor && t.equip.armor?.name === "yanwangxuezhou" && inputEv.channel === "sha" && t.hand.length === 0) {
     amount += 1; log(state, `${playerLabel(t)}装备【燕王血胄】且无手牌，受到【杀】伤害+1`, "skill");
   }
   // 潘濬公清：来源攻击范围>3伤害+1，<3伤害-1（至少为1）

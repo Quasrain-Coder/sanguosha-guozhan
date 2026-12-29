@@ -143,6 +143,39 @@ registerGz2027Action("g27_tieji27_exempt", (state, _pid, ctx, input) => {
 });
 
 import { runXibingHook2027 } from "./specialSkills2027";
+registerGz2027Action("g27_feilong_ask", (state, _pid, ctx, input) => {
+  const shaCtx = ctx.shaCtx as ShaContext;
+  const t = state.players[shaCtx.targetSeat];
+  const src = state.players[shaCtx.sourceSeat];
+  if (input.pass || !t || !t.alive || !src || !src.alive) {
+    runShaTargetHooksAfterTieji(state, shaCtx);
+    return;
+  }
+  const own = [...t.hand, ...(Object.values(t.equip).filter(Boolean) as Card[])];
+  if (own.length === 0) {
+    runShaTargetHooksAfterTieji(state, shaCtx);
+    return;
+  }
+  ask27(state, {
+    playerId: t.seat, tag: "choose_cards", title: "飞龙夺凤·弃牌",
+    prompt: `【飞龙夺凤】${playerLabel(src)}令你弃置一张牌，请选择要弃置的牌：`,
+    action: "g27_feilong_drop", canPass: false, ctx: { shaCtx },
+    allowedCardUids: own.map(c => c.uid), minCards: 1, maxCards: 1,
+    aiHint: { cardUids: [own[0].uid] },
+  });
+});
+
+registerGz2027Action("g27_feilong_drop", (state, _pid, ctx, input) => {
+  const shaCtx = ctx.shaCtx as ShaContext;
+  const t = state.players[shaCtx.targetSeat];
+  if (t && input.cardUids.length > 0) {
+    const rem = takeCardsFromPlayer(state, t, [input.cardUids[0]]);
+    addToDiscard(state, rem);
+    if (rem.length > 0) log(state, `【飞龙夺凤】${playerLabel(t)}弃置了【${cardLabel(rem[0])}】`, "skill");
+  }
+  runShaTargetHooksAfterTieji(state, shaCtx);
+});
+
 function runShaTargetHooksAfterTieji(state: EngineState, ctx: ShaContext): void {
   const t = state.players[ctx.targetSeat];
   const src = state.players[ctx.sourceSeat];
@@ -155,6 +188,17 @@ function runShaTargetHooksAfterTieji(state: EngineState, ctx: ShaContext): void 
       if (state.pending) state.pending.data.shaCtx = ctx;
       return;
     }
+  }
+
+  // 飞龙夺凤①：当你使用【杀】指定目标后，你可以令目标弃置一张牌
+  if (src.equip.weapon?.name === "feilongduofeng" && !(ctx as any).feilong27Done && (t.hand.length + Object.keys(t.equip).length) > 0) {
+    (ctx as any).feilong27Done = true;
+    ask27(state, {
+      playerId: src.seat, tag: "confirm", title: "飞龙夺凤",
+      prompt: `【飞龙夺凤】是否令${playerLabel(t)}弃置一张牌？`,
+      action: "g27_feilong_ask", canPass: true, ctx: { shaCtx: ctx },
+    });
+    return;
   }
 
   // 问计牌：无距离次数且不能被响应 -> 直接设 noResponse
