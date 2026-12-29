@@ -7,6 +7,7 @@ import { validateActiveSkill, validatePlayCard } from "../query";
 import { validatePair2027 } from "./choose2027";
 import { sameFaction2027, diffFactionKnown2027, isYexinjiaCamp2027, pubFaction2027 } from "./state2027";
 import { describeGz2027Buttons } from "./active2027";
+import { currentAiTune } from "../ai";
 import type { EngineState, PlayerState } from "../types";
 
 export function botChooseGenerals2027(state: EngineState, seat: number): GameCommand {
@@ -18,14 +19,17 @@ export function botChooseGenerals2027(state: EngineState, seat: number): GameCom
     }
   }
   const cands = (state.candidates[seat] || []).filter(id => !taken.has(id) && !!GENERALS[id]);
+  const tune = currentAiTune();
   const scoreOf = (id: string): number => {
     const g = GENERALS[id];
     if (!g) return 0;
-    let s = g.hp * 3 + g.skills.length * 2.5;
-    // 晋将/野心家/双势力略加权让 AI 愿意体验新机制
-    if (g.isYexinjiaGeneral) s += 3;
-    if (g.isDouble) s += 1.5;
-    if (g.faction === "jin") s += 2;
+    let s = tune.g27HpFirst ? g.hp * 4.5 + g.skills.length * 1.5 : g.hp * 3 + g.skills.length * 2.5;
+    // 旧版为「体验新机制」给野心家/双势力/晋将额外加分，对拍实测显著拉低胜率，生产默认已关闭（g27NoDemoBias=true）
+    if (!tune.g27NoDemoBias) {
+      if (g.isYexinjiaGeneral) s += 3;
+      if (g.isDouble) s += 1.5;
+      if (g.faction === "jin") s += 2;
+    }
     return s;
   };
   let best: [string, string] | null = null;
