@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { generalArtUrl } from "../util";
+import { PackPicker } from "./PackPicker";
 
 export function AuthGate(props: {
   defaultPass: string;
@@ -67,7 +68,7 @@ export function AuthGate(props: {
 }
 
 export function HomeScreen(props: {
-  onCreate: (playerCount: number, turnSeconds: number, ruleset: "classic" | "v2" | "gz2027", allowFiveFactions?: boolean) => void;
+  onCreate: (playerCount: number, turnSeconds: number, ruleset: "classic" | "v2" | "gz2027", allowFiveFactions?: boolean, enabledPacks?: string[]) => void;
   onJoin: (roomId: string) => void;
   initialRoomCode?: string;
 }) {
@@ -75,6 +76,7 @@ export function HomeScreen(props: {
   const [turnSeconds, setTurnSeconds] = useState(90);
   const [ruleset, setRuleset] = useState<"classic" | "v2" | "gz2027">("gz2027");
   const [allowFiveFactions, setAllowFiveFactions] = useState(false);
+  const [enabledPacks, setEnabledPacks] = useState<string[] | undefined>(undefined);
   const [roomCode, setRoomCode] = useState((props.initialRoomCode || "").toUpperCase());
 
   return (
@@ -92,7 +94,7 @@ export function HomeScreen(props: {
           <h3 className="panel-title">创建国战房间</h3>
           <div className="form-row">
             <label>规则包版本</label>
-            <select value={ruleset} onChange={e => { const v = e.target.value; setRuleset(v === "classic" ? "classic" : v === "gz2027" ? "gz2027" : "v2"); }}>
+            <select value={ruleset} onChange={e => { const v = e.target.value; setRuleset(v === "classic" ? "classic" : v === "gz2027" ? "gz2027" : "v2"); setEnabledPacks(undefined); }}>
               <option value="gz2027">三国杀·国战典藏2027版（官方典藏·晋/双势力/君主/鏖战事件）★默认</option>
               <option value="v2">国战 V2 四包全扩（92将·阵法/军令/变更副将/鏖战）</option>
               <option value="classic">经典 V1（40将·经典规则）</option>
@@ -114,6 +116,9 @@ export function HomeScreen(props: {
               <option value={180}>180 秒（休闲）</option>
             </select>
           </div>
+          <div className="form-row">
+            <PackPicker ruleset={ruleset} value={enabledPacks} playerCount={playerCount} onChange={setEnabledPacks} />
+          </div>
           {ruleset === "gz2027" ? (
             <div className="form-row">
               <label style={{ display: "flex", alignItems: "center", gap: 8, cursor: "pointer", fontWeight: 600 }}>
@@ -129,7 +134,7 @@ export function HomeScreen(props: {
                 ? "V2 规则包：标包完整60将 + 阵/势/权/变四包32将 = 92将全池！含队列/围攻/阵法技与阵法召唤、主副将技与减鱼、变更副将、军令、鏖战，并支持暗将预明置。"
                 : "经典 V1 规则包：40 名经典国战武将 + 经典 108 牌堆，含除疠、完杀乱武、谋断、雄异与暗将预明置。"}
           </div>
-          <button data-testid="create-room" className="btn btn-primary" style={{ width: "100%", padding: 13, fontSize: 17 }} onClick={() => props.onCreate(playerCount, turnSeconds, ruleset, ruleset === "gz2027" ? allowFiveFactions : undefined)}>
+          <button data-testid="create-room" className="btn btn-primary" style={{ width: "100%", padding: 13, fontSize: 17 }} onClick={() => props.onCreate(playerCount, turnSeconds, ruleset, ruleset === "gz2027" ? allowFiveFactions : undefined, ruleset === "classic" ? undefined : enabledPacks)}>
             开 设 牌 局
           </button>
         </div>

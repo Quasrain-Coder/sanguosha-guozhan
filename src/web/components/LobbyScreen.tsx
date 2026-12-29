@@ -1,6 +1,9 @@
 import React, { useState } from "react";
 import type { RoomView } from "../../shared/types";
 import { getBaseUrlForInvite } from "../util";
+import { PackPicker } from "./PackPicker";
+import { defaultPacksFor } from "../../shared/packs";
+import type { RulesetId } from "../../shared/packs";
 
 export function LobbyScreen(props: {
   room: RoomView;
@@ -62,6 +65,17 @@ export function LobbyScreen(props: {
             </div>
           ) : null}
         </div>
+        {room.ruleset && room.ruleset !== "classic" ? (
+          <div className="mt8" style={{ paddingTop: 8, borderTop: "1px solid rgba(212,175,55,0.15)" }}>
+            <PackPicker
+              ruleset={room.ruleset as RulesetId}
+              value={room.enabledPacks}
+              playerCount={room.playerCount}
+              disabled={!isHost}
+              onChange={packs => props.onSend({ type: "set_room_config", enabledPacks: packs ?? defaultPacksFor(room.ruleset as RulesetId) })}
+            />
+          </div>
+        ) : null}
       </div>
 
       <div className="panel">

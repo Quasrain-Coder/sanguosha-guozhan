@@ -317,18 +317,19 @@ export interface RoomView {
   spectators: string[];
   game: GameView | null;
   allowFiveFactions?: boolean;
+  enabledPacks?: string[]; // 已勾选的武将扩展包（缺省表示该规则包全量开启）
 }
 
 export type ClientMessage =
   | { type: "auth"; accessCode: string; nickname: string; token?: string }
-  | { type: "create_room"; playerCount?: number; turnSeconds?: number; actionSeconds?: number; ruleset?: "classic" | "v2" | "gz2027"; allowFiveFactions?: boolean }
+  | { type: "create_room"; playerCount?: number; turnSeconds?: number; actionSeconds?: number; ruleset?: "classic" | "v2" | "gz2027"; allowFiveFactions?: boolean; enabledPacks?: string[] }
   | { type: "join_room"; roomId: string }
   | { type: "leave_room" }
   | { type: "sit"; seat: number }
   | { type: "stand" }
   | { type: "add_bot"; seat?: number }
   | { type: "remove_seat"; seat: number }
-  | { type: "set_room_config"; playerCount?: number; turnSeconds?: number; actionSeconds?: number; ruleset?: "classic" | "v2" | "gz2027"; allowFiveFactions?: boolean }
+  | { type: "set_room_config"; playerCount?: number; turnSeconds?: number; actionSeconds?: number; ruleset?: "classic" | "v2" | "gz2027"; allowFiveFactions?: boolean; enabledPacks?: string[] }
   | { type: "ready"; ready: boolean }
   | { type: "start_game" }
   | { type: "rematch" }

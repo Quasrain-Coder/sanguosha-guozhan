@@ -106,6 +106,7 @@ export interface GameConfig {
   characterPoolIds?: string[]; // 默认按 ruleset 决定：classic 为 V1 40 将，v2 为标60+四包32 共 92 将，gz2027 为 2027 全池
   ruleset?: "classic" | "v2" | "gz2027";
   allowFiveFactions?: boolean; // 2027 专属：true 表示五势力全部保留（默认 false 按官方说明书随机禁一势力）
+  enabledPacks?: string[];     // 已勾选的武将扩展包 id（缺省表示该规则包全量开启）
 }
 
 export type TurnStep = "prepare" | "judge" | "draw" | "play" | "discard" | "end";
