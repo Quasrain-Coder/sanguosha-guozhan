@@ -2,7 +2,7 @@ import { campIdOf2027, isYexinjiaCamp2027, pubFaction2027 } from "./gz2027/state
 import type { Card, CardName, GameCommand, PublicFaction } from "../shared/types";
 import { botAnswerV2, botPlayV2Active } from "./v2/aiV2";
 import { CARD_INFO } from "./data/cards";
-import { GENERALS, SKILL_DEFS } from "./data/generals";
+import { GENERALS, isPerfectPair, SKILL_DEFS } from "./data/generals";
 import {
   alivePlayers,
   attackRangeOf,
@@ -29,7 +29,77 @@ import type { EngineState, PlayerState, ShaContext } from "./types";
 
 import { botChooseGenerals2027, botAnswerGz2027, botTryGz2027Active, botTryGz2027NewTrick } from "./gz2027/ai2027";
 
-export function botChooseGenerals(state: EngineState, seat: number): GameCommand {
+// AI 策略消融开关。
+// 经 scripts/ai-bench.ts 均衡阵营对拍验证：仅 pickHpFirst 有稳定正收益（经典 4p 2400 局 +1.7pp、
+// V2 4p 2400 局 +2.5pp z=2.52，8p 中性），故默认开启；其余开关实测均在噪声内或为负，保留默认关闭供后续实验。
+export interface AiTune {
+  factionAwareness: boolean; // 自身暗置时仍用真实势力识别已明置敌我（classic/v2）
+  wuxieThrift: boolean;      // 有杀/闪应对时不把无懈浪费在南蛮/万箭上
+  aoeCare: boolean;          // 南蛮/万箭/桃园先评估敌我损益
+  duelCare: boolean;         // 决斗规避无双/武圣/龙胆与手牌充足目标
+  guanxingSmart: boolean;    // 观星按当前处境排序而非原样放回
+  pickSkillTier: boolean;    // 选将按技能强度评分（实测 -19.7pp 强负，勿开启）
+  focusBigFaction: boolean;  // 集火大势力：按目标所属公开势力的存活人数加权
+  avoidBlindHit: boolean;    // 场上已有明确敌人时，不把暗置未知势力角色当攻击目标
+  pickHpFirst: boolean;      // 选将更重视体力上限（实测正收益，生产默认开启）
+}
+
+export const DEFAULT_AI_TUNE: AiTune = {
+  factionAwareness: false,
+  wuxieThrift: false,
+  aoeCare: false,
+  duelCare: false,
+  guanxingSmart: false,
+  pickSkillTier: false,
+  focusBigFaction: false,
+  avoidBlindHit: false,
+  pickHpFirst: true,
+};
+
+// 全关基线，供对拍脚本复现旧版行为
+export const BASELINE_AI_TUNE: AiTune = {
+  factionAwareness: false,
+  wuxieThrift: false,
+  aoeCare: false,
+  duelCare: false,
+  guanxingSmart: false,
+  pickSkillTier: false,
+  focusBigFaction: false,
+  avoidBlindHit: false,
+  pickHpFirst: false,
+};
+
+// 引擎为单线程同步执行，用 try/finally 作用域注入开关，避免改动数十处内部调用签名
+let activeTune: AiTune = DEFAULT_AI_TUNE;
+function withTune<T>(tune: Partial<AiTune> | undefined, fn: () => T): T {
+  if (!tune) return fn();
+  const prev = activeTune;
+  activeTune = { ...DEFAULT_AI_TUNE, ...tune };
+  try {
+    return fn();
+  } finally {
+    activeTune = prev;
+  }
+}
+
+const SKILL_TIER: Record<string, number> = {
+  jizhi: 5, qicai: 2, zhiheng: 5, rende: 4, tuxi: 4, yiji: 4, guicai: 4,
+  lianhuan: 2, niepan: 4, guanxing: 4, kongcheng: 3, longdan: 3, wusheng: 3,
+  paoxiao: 3, tieji: 3, mashu: 1.5, liegong: 3, kuanggu: 2.5, jianxiong: 3,
+  fankui: 2.5, ganglie: 2, luoyi: 2.5, shensu: 2.5, duanliang: 3.5, qiangxi: 2.5,
+  qixi: 3.5, guose: 3.5, liuli: 3, kurou: 3, yingzi: 3.5, fanjian: 2.5,
+  qianxun: 3, duoshi: 3, jieyin: 2.5, xiaoji: 3.5, yinghun: 3, tianxiang: 3.5,
+  hongyan: 1.5, keji: 2.5, mouduan: 3, jijiu: 3.5, chuli: 3, wushuang: 3,
+  lijian: 4, biyue: 3, luanji: 3.5, weimu: 3, wansha: 3, luanwu: 3.5,
+  mengjin: 2, leiji: 3.5, guidao: 3.5, beige: 3, xiongyi: 3, mingshi: 2.5,
+  tiandu: 2, luoshen: 3, qingguo: 3,
+};
+
+export function botChooseGenerals(state: EngineState, seat: number, tune?: Partial<AiTune>): GameCommand {
+  return withTune(tune, () => botChooseGeneralsInner(state, seat));
+}
+
+function botChooseGeneralsInner(state: EngineState, seat: number): GameCommand {
   if (state.ruleset === "gz2027") return botChooseGenerals2027(state, seat);
   const taken = new Set<string>();
   for (const p of state.players) {
@@ -41,7 +111,10 @@ export function botChooseGenerals(state: EngineState, seat: number): GameCommand
   const cands = (state.candidates[seat] || []).filter(id => !taken.has(id));
   const scoreOf = (id: string) => {
     const g = GENERALS[id];
-    return g.hp * 3 + g.skills.length * 2 + (g.faction === "wei" ? 0 : 0);
+    if (activeTune.pickHpFirst) return g.hp * 4.5 + g.skills.length * 1.5;
+    if (!activeTune.pickSkillTier) return g.hp * 3 + g.skills.length * 2 + (g.faction === "wei" ? 0 : 0);
+    const sk = g.skills.reduce((acc, sid) => acc + (SKILL_TIER[sid] ?? 2.5), 0);
+    return g.hp * 2.2 + sk * 1.6;
   };
   // 按势力分组找最优同势力对
   const byFaction = new Map<string, string[]>();
@@ -57,7 +130,8 @@ export function botChooseGenerals(state: EngineState, seat: number): GameCommand
   for (const list of byFaction.values()) {
     if (list.length < 2) continue;
     const sorted = list.slice().sort((a, b) => scoreOf(b) - scoreOf(a));
-    const sc = scoreOf(sorted[0]) + scoreOf(sorted[1]) + list.length * 1.5;
+    const pairBonus = activeTune.pickSkillTier && isPerfectPair(sorted[0], sorted[1]) ? 6 : 0;
+    const sc = scoreOf(sorted[0]) + scoreOf(sorted[1]) + list.length * 1.5 + pairBonus;
     if (sc > bestScore) {
       bestScore = sc;
       bestPair = [sorted[0], sorted[1]];
@@ -77,6 +151,13 @@ function myPublicFaction(state: EngineState, p: PlayerState): PublicFaction {
   return publicFactionOf(state, p);
 }
 
+// 自身暗置时（且开启消融开关）用真实势力判断已明置的敌我
+function myEffectiveFaction(state: EngineState, p: PlayerState): PublicFaction {
+  const pub = myPublicFaction(state, p);
+  if (pub === "unknown" && activeTune.factionAwareness) return trueFactionOf(p) as PublicFaction;
+  return pub;
+}
+
 function isFriendTo(state: EngineState, me: PlayerState, other: PlayerState): boolean {
   if (state.ruleset === "gz2027") {
     if (me.seat === other.seat) return true;
@@ -90,7 +171,7 @@ function isFriendTo(state: EngineState, me: PlayerState, other: PlayerState): bo
     const mpf = pubFaction2027(state, me), opf = pubFaction2027(state, other);
     return mpf !== "unknown" && mpf !== "ye" && mpf === opf;
   }
-  const mf = myPublicFaction(state, me);
+  const mf = myEffectiveFaction(state, me);
   const of = publicFactionOf(state, other);
   if (mf === "unknown" || of === "unknown") return false;
   return mf === of;
@@ -107,7 +188,7 @@ function isEnemyTo(state: EngineState, me: PlayerState, other: PlayerState): boo
     if (opf !== "unknown") return true; // 我自己势力未明时对方势力明，试探性敌对但优先打明确敌人由评分控制
     return false;
   }
-  const mf = myPublicFaction(state, me);
+  const mf = myEffectiveFaction(state, me);
   const of = publicFactionOf(state, other);
   if (of !== "unknown" && mf !== "unknown") return of !== mf;
   return false;
@@ -148,11 +229,31 @@ function targetPriority(state: EngineState, me: PlayerState, target: PlayerState
   score += (6 - Math.min(6, target.hp)) * 4;
   if (target.hp <= 1) score += 18;
   score += Math.max(0, 3 - target.hand.length) * 2;
+
+  if (activeTune.focusBigFaction) {
+    // 国战核心策略：优先削弱人数最多的敌方势力，避免帮大势力清除独苗
+    const tf = state.ruleset === "gz2027" ? pubFaction2027(state, target) : publicFactionOf(state, target);
+    if (tf !== "unknown" && tf !== "ye" && !isFriendTo(state, me, target)) {
+      const size = alivePlayers(state).filter(q => {
+        const qf = state.ruleset === "gz2027" ? pubFaction2027(state, q) : publicFactionOf(state, q);
+        return qf === tf;
+      }).length;
+      score += (size - 1) * 14;
+    }
+  }
+  if (activeTune.avoidBlindHit && !isEnemyTo(state, me, target)) {
+    const hasKnownEnemy = alivePlayers(state).some(q => q.seat !== me.seat && isEnemyTo(state, me, q));
+    if (hasKnownEnemy) score -= 30;
+  }
   return score;
 }
 
 // ---------------- 提示作答 ----------------
-export function botAnswer(state: EngineState, playerId: number): GameCommand {
+export function botAnswer(state: EngineState, playerId: number, tune?: Partial<AiTune>): GameCommand {
+  return withTune(tune, () => botAnswerEntry(state, playerId));
+}
+
+function botAnswerEntry(state: EngineState, playerId: number): GameCommand {
   // 资粮：邓艾田充足（>2块）时给受伤同势力角色一张田让田牌流转使用
   if (state.pending && state.pending.data?.action === "v2_ziliang_pick") {
     const meP = state.players[playerId];
@@ -200,6 +301,11 @@ function botAnswerInner(state: EngineState, playerId: number): GameCommand {
         if (targetIsMeOrFriend && (isBadForTarget || ctx.trickName === "nanman" || ctx.trickName === "wanjian")) {
           // 对单体有害锦囊保护；群体锦囊别人已经无懈时不需要再补
           want = true;
+          if (activeTune.wuxieThrift && target && (ctx.trickName === "nanman" || ctx.trickName === "wanjian")) {
+            // 手里本就有杀/闪可应对且体力大于1时，不值得浪费珍贵的无懈
+            const need = ctx.trickName === "nanman" ? "sha" : "shan";
+            if (target.hp > 1 && getResponseAllowedUids(state, target.seat, need).length > 0) want = false;
+          }
         } else if (targetIsMeOrFriend && goodTricks.includes(ctx.trickName)) {
           want = false;
         }
@@ -299,9 +405,23 @@ function botAnswerInner(state: EngineState, playerId: number): GameCommand {
     }
 
     case "guanxing": {
-      // 保持顺序（简单稳定），把明牌中第一张是杀/桃留顶即可
       const cards: Card[] = d.cards;
-      return { kind: "answer", order: cards.map(c => c.uid) };
+      if (!activeTune.guanxingSmart || cards.length <= 1) {
+        return { kind: "answer", order: cards.map(c => c.uid) };
+      }
+      // 按当前处境排序：残血重桃闪、否则重锦囊与杀，低价值牌压到后面
+      const needHeal = me.hp < me.maxHp;
+      const fragile = me.hp <= 2;
+      const val = (c: Card): number => {
+        if (c.name === "tao") return needHeal ? 12 : 5;
+        if (c.name === "shan") return fragile ? 10 : 6;
+        if (c.name === "wuxie") return 9;
+        if (c.name === "wuzhong" || c.name === "yuanjiao" || c.name === "shunshou") return 8;
+        if (c.name === "sha" || c.name === "juedou" || c.name === "lebu") return 7;
+        return cardKeepValue(c);
+      };
+      const ordered = cards.slice().sort((a, b) => val(b) - val(a));
+      return { kind: "answer", order: ordered.map(c => c.uid) };
     }
 
     case "tuxi": {
@@ -633,7 +753,11 @@ function botJudgeReplace(state: EngineState, me: PlayerState, allowed: string[],
 
 // ---------------- 主动出牌阶段一步决策 ----------------
 // 返回 null 表示不再出牌（调用方发送 end_play）
-export function botPlayStep(state: EngineState, seat: number): GameCommand | null {
+export function botPlayStep(state: EngineState, seat: number, tune?: Partial<AiTune>): GameCommand | null {
+  return withTune(tune, () => botPlayStepInner(state, seat));
+}
+
+function botPlayStepInner(state: EngineState, seat: number): GameCommand | null {
   if (state.ruleset === "gz2027") {
     const act = botTryGz2027Active(state, seat);
     if (act) return act;
@@ -917,7 +1041,13 @@ export function botPlayStep(state: EngineState, seat: number): GameCommand | nul
       const myShaCount = p.hand.filter(c => c.name === "sha").length;
       const enemies = alivePlayers(state).filter(t => t.seat !== seat && isEnemyTo(state, p, t)).sort((a, b) => a.hand.length - b.hand.length || a.hp - b.hp);
       for (const e of enemies) {
-        if (myShaCount >= 1 || e.hand.length === 0) {
+        let ok = myShaCount >= 1 || e.hand.length === 0;
+        if (activeTune.duelCare && e.hand.length > 0) {
+          const dangerous = isShownGeneralSkill(state, e, "wushuang") || isShownGeneralSkill(state, e, "wusheng") || isShownGeneralSkill(state, e, "longdan");
+          if (dangerous && myShaCount < 3) ok = false;
+          else if (e.hand.length >= 3 && myShaCount < 2 && e.hp > 1) ok = false;
+        }
+        if (ok) {
           const cmd = tryPlay([u], "juedou", [e.seat]);
           if (cmd) return cmd;
         }
@@ -928,14 +1058,22 @@ export function botPlayStep(state: EngineState, seat: number): GameCommand | nul
   // 南蛮 / 万箭：敌人多且友方少时放
   const friendCountShown = alivePlayers(state).filter(t => isFriendTo(state, p, t)).length;
   const enemyCountShown = alivePlayers(state).filter(t => isEnemyTo(state, p, t)).length;
-  if (enemyCountShown >= 2 || friendCountShown === 0) {
+  let aoeOk = enemyCountShown >= 2 || friendCountShown === 0;
+  if (aoeOk && activeTune.aoeCare) {
+    const allies = alivePlayers(state).filter(t => t.seat !== seat && isFriendTo(state, p, t));
+    const enemies = alivePlayers(state).filter(t => isEnemyTo(state, p, t));
+    const allyRisk = allies.filter(t => t.hp <= 1 || t.hand.length === 0).length;
+    const enemyGain = enemies.filter(t => t.hp <= 1 || t.hand.length <= 1).length;
+    if (allyRisk > 0 && enemyGain < allyRisk + 2) aoeOk = false;
+  }
+  if (aoeOk) {
     for (const name of ["nanman", "wanjian"] as CardName[]) {
       const u = firstHand(name);
       if (u) { const cmd = tryPlay([u], name, []); if (cmd) return cmd; }
     }
   }
   // 乱击（两同花色手牌当万箭）敌人多且手牌宽裕时
-  if (isShownGeneralSkill(state, p, "luanji") && enemyCountShown >= 2 && p.hand.length >= 4) {
+  if (isShownGeneralSkill(state, p, "luanji") && enemyCountShown >= 2 && p.hand.length >= 4 && aoeOk) {
     const candCards = p.hand.filter(c => !p.luanjiSuitsUsed.includes(cardSuitFor(state, c, p)));
     for (let i = 0; i < candCards.length; i++) {
       for (let j = i + 1; j < candCards.length; j++) {
@@ -947,9 +1085,17 @@ export function botPlayStep(state: EngineState, seat: number): GameCommand | nul
   }
 
   // 桃园（自己残血时放）
-  if (p.hp <= 2) {
+  {
     const u = firstHand("taoyuan");
-    if (u) { const cmd = tryPlay([u], "taoyuan", []); if (cmd) return cmd; }
+    if (u) {
+      let cast = p.hp <= 2;
+      if (cast && activeTune.aoeCare) {
+        const injuredAllies = alivePlayers(state).filter(t => (t.seat === seat || isFriendTo(state, p, t)) && t.hp < t.maxHp).length;
+        const injuredEnemies = alivePlayers(state).filter(t => isEnemyTo(state, p, t) && t.hp < t.maxHp).length;
+        cast = injuredAllies > injuredEnemies || (p.hp <= 1 && injuredAllies >= injuredEnemies);
+      }
+      if (cast) { const cmd = tryPlay([u], "taoyuan", []); if (cmd) return cmd; }
+    }
   }
   // 以逸待劳（手牌少换牌）
   {

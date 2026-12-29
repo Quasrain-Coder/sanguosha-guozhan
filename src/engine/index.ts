@@ -14,20 +14,22 @@ import "./gz2027/lostHooks2027";
 import "./gz2027/play2027";
 import { createGame, dispatch, advance, stepEngine, ensureSeatHasPairCandidates } from "./runner";
 import type { DispatchOptions, StepResult } from "./runner";
-import { botChooseGenerals, botPlayStep, botAnswer } from "./ai";
+import { botChooseGenerals, botPlayStep, botAnswer, DEFAULT_AI_TUNE, BASELINE_AI_TUNE } from "./ai";
+import type { AiTune } from "./ai";
 import { projectGameForPlayer } from "./projection";
 import type { EngineState } from "./types";
 
-export { createGame, dispatch, advance, stepEngine, projectGameForPlayer, botChooseGenerals, botPlayStep, botAnswer };
+export { createGame, dispatch, advance, stepEngine, projectGameForPlayer, botChooseGenerals, botPlayStep, botAnswer, DEFAULT_AI_TUNE, BASELINE_AI_TUNE };
+export type { AiTune };
 export type { DispatchOptions, StepResult };
 export * from "./data/cards";
 export * from "./data/generals";
 export type { EngineState } from "./types";
 
 // 超时或托管自动作答：优先 botAnswer；若意外不合法，使用投影 hints 做确定性兜底，绝不卡死
-export function autoAnswerForSeat(state: EngineState, seat: number, opts?: DispatchOptions): { ok: boolean; usedFallback: boolean; reason?: string } {
+export function autoAnswerForSeat(state: EngineState, seat: number, opts?: DispatchOptions, tune?: Partial<AiTune>): { ok: boolean; usedFallback: boolean; reason?: string } {
   if (!state.pending || state.pending.playerId !== seat) return { ok: false, usedFallback: false };
-  const primary = botAnswer(state, seat);
+  const primary = botAnswer(state, seat, tune);
   const r1 = dispatch(state, seat, primary, opts);
   if (r1.ok) return { ok: true, usedFallback: false };
   const primaryReason = `primary rejected (${JSON.stringify(primary).slice(0, 160)}): ${r1.reason}`;
@@ -75,7 +77,7 @@ export function autoAnswerForSeat(state: EngineState, seat: number, opts?: Dispa
 }
 
 // 对一个座位执行一次自动决策（若该座位当前正被等待决策且由 AI 控制时调用）
-export function autoStepForSeat(state: EngineState, seat: number, opts?: DispatchOptions): { acted: boolean; usedFallback?: boolean; reason?: string } {
+export function autoStepForSeat(state: EngineState, seat: number, opts?: DispatchOptions, tune?: Partial<AiTune>): { acted: boolean; usedFallback?: boolean; reason?: string } {
   if (state.phase === "over") return { acted: false };
   const p = state.players[seat];
   if (!p) return { acted: false };
@@ -83,7 +85,7 @@ export function autoStepForSeat(state: EngineState, seat: number, opts?: Dispatc
   if (state.phase === "choose") {
     if (!state.chooseSubmitted.includes(seat)) {
       ensureSeatHasPairCandidates(state, seat);
-      const cmd = botChooseGenerals(state, seat);
+      const cmd = botChooseGenerals(state, seat, tune);
       let r = dispatch(state, seat, cmd, opts);
       if (!r.ok) {
         // 极端竞态（如提交瞬间被其他座位抢先）：强制补新候选后再选一次
@@ -102,12 +104,12 @@ export function autoStepForSeat(state: EngineState, seat: number, opts?: Dispatc
 
   if (state.pending) {
     if (state.pending.playerId !== seat) return { acted: false };
-    const res = autoAnswerForSeat(state, seat, opts);
+    const res = autoAnswerForSeat(state, seat, opts, tune);
     return { acted: res.ok, usedFallback: res.usedFallback, reason: res.reason };
   }
 
   if (state.turnStep === "play" && state.currentTurn === seat) {
-    const cmd = botPlayStep(state, seat);
+    const cmd = botPlayStep(state, seat, tune);
     if (cmd) {
       const r = dispatch(state, seat, cmd, opts);
       if (r.ok) return { acted: true };
