@@ -1,5 +1,6 @@
 // 2027 国战典藏阶段任务表与任务执行器（准备/摸牌/出牌/弃牌/结束）
 import type { Card, CardName, EquipSlot } from "../../shared/types";
+import { nextRandom } from "../prng";
 import { CARD_INFO, cardLabel } from "../data/cards";
 import { GENERALS, SKILL_DEFS } from "../data/generals";
 import { makeDamageStep, pushNext, loseHp, healPlayer } from "../flow";
@@ -1167,7 +1168,7 @@ registerGz2027Action("g27_yanxi_pick_targets", (state, _pid, ctx, input) => {
   for (const s of seats) {
     const t = state.players[s];
     if (t && t.alive && t.hand.length > 0) {
-      const idx = Math.floor(Math.random() * t.hand.length);
+      const idx = Math.floor(nextRandom(state) * t.hand.length);
       const c = t.hand.splice(idx, 1)[0];
       (state as any).yanxi.cards.push({ seat: s, card: c, claim: "" });
     }
@@ -1330,7 +1331,7 @@ registerGz2027Followup("g27_pozhu_show_hand", (state, ctx) => {
   const p = state.players[ctx.seat], t = state.players[ctx.targetSeat];
   if (!p || !p.alive || !t || !t.alive) return;
   if (t.hand.length > 0) {
-    const c = t.hand[Math.floor(Math.random() * t.hand.length)];
+    const c = t.hand[Math.floor(nextRandom(state) * t.hand.length)];
     log(state, `【破竹】展示${playerLabel(t)}一张手牌【${cardLabel(c)}】（花色 ${c.suit}，使用杀花色 ${ctx.usedSuit}）`, "skill");
     if (c.suit !== ctx.usedSuit && ownAllCards(p).length > 0) {
       promptPozhuSha(state, p.seat);
@@ -1455,7 +1456,7 @@ registerGz2027Action("g27_draw_menu_pick", (state, playerId, ctx, input) => {
       if (q.seat === p.seat) continue;
       const allQ = [...q.hand, ...(Object.values(q.equip).filter(Boolean) as Card[]), ...q.judge];
       if (allQ.length > 0) {
-        const idx = Math.floor(Math.random() * allQ.length);
+        const idx = Math.floor(nextRandom(state) * allQ.length);
         const picked = allQ[idx];
         const uids = [picked.uid];
         const rem = takeCardsFromPlayer(state, q, uids, { allowJudge: true });

@@ -423,7 +423,7 @@ registerGz2027Followup("g27_chiling_post_check", (state, ctx) => {
     state.removedFromGameCards.push(card);
   }
   // 将【诏书】置入牌堆底（说明书/卡面原文：当【敕令】移出游戏后，将【诏书】置入牌堆底）
-  const zhaoshuCard: Card = { uid: `zhaoshu_${Date.now()}_${Math.floor(Math.random() * 9999)}`, name: "zhaoshu", suit: "club", rank: 3 };
+  const zhaoshuCard: Card = { uid: `zhaoshu_${state.turnNumber}_${state.nextLogSeq}`, name: "zhaoshu", suit: "club", rank: 3 };
   // 避免重复投放（若场上/牌堆已有诏书则不再投放）
   const alreadyExists = state.deck.some(c => c.name === "zhaoshu") || alivePlayers(state).some(q => q.equip.treasure?.name === "zhaoshu" || q.flags.hasZhaoshuOnTable);
   if (!alreadyExists) {

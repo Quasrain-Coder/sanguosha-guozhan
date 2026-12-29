@@ -492,7 +492,7 @@ function runPhaseTask(state: EngineState, task: string, phase: string, seat: num
           // 出牌阶段结束时目标已有明置武将牌：获得其每个区域内各一张牌
           const gained: Card[] = [];
           if (t.hand.length > 0) {
-            const rIdx = Math.floor(Math.random() * 0 + (nextRandom(state) * t.hand.length));
+            const rIdx = Math.floor(nextRandom(state) * t.hand.length);
             const card = t.hand.splice(Math.floor(rIdx), 1)[0];
             if (card) gained.push(card);
           }

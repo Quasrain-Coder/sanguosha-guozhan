@@ -698,6 +698,8 @@ import { pubFaction2027, isYexinjiaCamp2027, isSmallFactionPlayer2027 } from "./
 function validateBasicPlayWithoutTarget(state: EngineState, seat: number, uids: string[], name: CardName): boolean {
   const p = state.players[seat];
   if (!p.alive || state.turnStep !== "play" || state.currentTurn !== seat) return false;
+  // 鏖战下【桃】不能用于回复体力（V2 当杀/闪、2027 当酒，均走各自的转化选项）
+  if (name === "tao" && state.aozhan) return false;
   if (name === "tao" && p.hp >= p.maxHp) return false;
   if (name === "jiu" && p.jiuUsedThisTurn >= 1) return false;
   if (name === "sha" && !isShownGeneralSkill(state, p, "paoxiao") && p.equip.weapon?.name !== "zhuge" && p.shaUsed >= shaQuotaOf(state, seat)) return false;

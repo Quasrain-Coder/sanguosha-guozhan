@@ -179,7 +179,7 @@ function runShaTargetHooksAfterTieji(state: EngineState, ctx: ShaContext): void 
       action: "g27_yicheng_pick_cards",
       canPass: true, ctx: { xSeat: xs.seat, shaCtx: ctx },
       allowedCardUids: ownAllCards(t).map(c => c.uid), minCards: 1, maxCards: xCap,
-      aiHint: { cardUids: xs.seat !== t.seat ? t.hand.slice(0, Math.min(3, xCap)).map(c => c.uid) : [], pass: xs.seat === t.seat && Math.random() < 0 },
+      aiHint: { cardUids: xs.seat !== t.seat ? t.hand.slice(0, Math.min(3, xCap)).map(c => c.uid) : [], pass: false },
     });
     return;
   }
