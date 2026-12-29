@@ -10,6 +10,10 @@ import { describeGz2027Buttons } from "./active2027";
 import { currentAiTune } from "../ai";
 import type { EngineState, PlayerState } from "../types";
 
+const LORD_UPGRADE_FROM = new Set<string>(
+  Object.values(GENERALS).filter(g => g.isLord && g.upgradeFrom).map(g => g.upgradeFrom as string)
+);
+
 export function botChooseGenerals2027(state: EngineState, seat: number): GameCommand {
   const taken = new Set<string>();
   for (const p of state.players) {
@@ -39,7 +43,9 @@ export function botChooseGenerals2027(state: EngineState, seat: number): GameCom
       if (a === b) continue;
       const vp = validatePair2027(a, b);
       if (!vp.ok) continue;
-      const sc = scoreOf(a) + scoreOf(b);
+      let sc = scoreOf(a) + scoreOf(b);
+      // 主副将顺序对总分本应对称，但主将位决定能否触发君主升变（需同名普通将作主将）
+      if (tune.g27LordMain && LORD_UPGRADE_FROM.has(a)) sc += 4;
       if (sc > bestScore) {
         bestScore = sc;
         best = [a, b];
