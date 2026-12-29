@@ -343,14 +343,24 @@ export function runPhaseEnd(state: EngineState, seat: number): void {
   bump(state);
 }
 
+// 施加在「非当前回合角色」身上、但语义仅持续到「本回合结束」的标记：
+// resetTurnStats 只清当前回合角色自己的 flags，若不在此统一清理，这些标记会一路残留到持有者自己的回合结束。
+const CROSS_PLAYER_TURN_END_FLAGS = [
+  "disableMainNonLock",             // 铁骑封主将非锁定技
+  "disableViceNonLock",             // 铁骑封副将非锁定技
+  "disableAllNonLockUntilTurnEnd",  // 军令：本回合非锁定技失效
+  "noHandUntilTurnEnd",             // 军令 / 纵横·驳言：本回合不能使用或打出手牌
+  "noHealUntilTurnEnd",             // 军令：本回合不能回复体力
+  "noRevealMainUntilTurnEnd",       // 邹氏·祸水：本回合不能明置主将
+  "noRevealViceUntilTurnEnd",       // 邹氏·祸水：本回合不能明置副将
+  "lvxianUsedTurn",                 // 张虎乐綝·履险：每回合首次受伤
+] as const;
+
 export function runAfterTurn(state: EngineState, seat: number): void {
-  // 清理挂在非当前回合角色身上的“本回合”状态（铁骑封技、天香每回合限一次）——三个规则包统一在此清理
   for (const q of state.players) {
-    if (q.seat !== seat) {
-      delete q.flags.disableMainNonLock;
-      delete q.flags.disableViceNonLock;
-      delete q.skillUseCounts.tianxiang;
-    }
+    if (q.seat === seat) continue;
+    for (const key of CROSS_PLAYER_TURN_END_FLAGS) delete q.flags[key];
+    delete q.skillUseCounts.tianxiang; // 小乔·天香：每回合限一次
   }
   if (isV2Engine(state)) { runV2AfterTurn(state, seat); return; }
   const p = state.players[seat];
