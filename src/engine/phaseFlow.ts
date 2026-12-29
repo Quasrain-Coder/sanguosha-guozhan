@@ -344,10 +344,7 @@ export function runPhaseEnd(state: EngineState, seat: number): void {
 }
 
 export function runAfterTurn(state: EngineState, seat: number): void {
-  if (isV2Engine(state)) { runV2AfterTurn(state, seat); return; }
-  const p = state.players[seat];
-  if (p) resetTurnStats(p);
-  // 清理挂在非当前回合角色身上的“本回合”状态（铁骑封技、天香每回合限一次）
+  // 清理挂在非当前回合角色身上的“本回合”状态（铁骑封技、天香每回合限一次）——三个规则包统一在此清理
   for (const q of state.players) {
     if (q.seat !== seat) {
       delete q.flags.disableMainNonLock;
@@ -355,6 +352,9 @@ export function runAfterTurn(state: EngineState, seat: number): void {
       delete q.skillUseCounts.tianxiang;
     }
   }
+  if (isV2Engine(state)) { runV2AfterTurn(state, seat); return; }
+  const p = state.players[seat];
+  if (p) resetTurnStats(p);
   pushNext(state, { type: "next_turn" });
   bump(state);
 }

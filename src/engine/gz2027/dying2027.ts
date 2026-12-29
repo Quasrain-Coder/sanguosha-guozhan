@@ -212,7 +212,8 @@ export function advanceDyingAsk2027(state: EngineState, dyingSeat: number, sourc
     finishLeftDying2027(state, dyingSeat, sourceSeat, ev);
     return;
   }
-  const startSearch = askedSeats.length > 0 ? nextAliveSeat(state, askedSeats[askedSeats.length - 1]) : dyingSeat;
+  // 官方规则：首轮从当前回合角色开始按行动顺序依次询问；有人出手救援后重新从当前回合角色开始
+  const startSearch = askedSeats.length > 0 ? nextAliveSeat(state, askedSeats[askedSeats.length - 1]) : state.currentTurn;
   const order = aliveSeatsFrom(state, startSearch);
   for (const seat of order) {
     if (askedSeats.includes(seat)) continue;

@@ -324,6 +324,30 @@ export function runV2Followup(state: EngineState, action: string, ctx: Record<st
       runV2AfterDamageChain(state, ctx.ev, ctx.hpBefore, ctx.taskIndex || 0);
       return true;
 
+    // 逐点触发的节命/放逐入口（多点伤害时每点各弹一次询问）
+    case "v2_jieming_entry": {
+      const p = state.players[ctx.seat];
+      if (p && p.alive && p.hp > 0 && isShownGeneralSkill(state, p, "jieming")) {
+        setPending(state, {
+          tag: "confirm", playerId: p.seat, title: "节命",
+          prompt: "你受到1点伤害后，是否发动【节命】令一名角色将手牌摸至其体力上限（至多5）？",
+          canPass: true, timeoutMs: 20000, data: { action: "v2_jieming_ask", ctx: { seat: p.seat } },
+        });
+      }
+      return true;
+    }
+    case "v2_fangzhu_entry": {
+      const p = state.players[ctx.seat];
+      if (p && p.alive && p.hp > 0 && p.hp < p.maxHp && isShownGeneralSkill(state, p, "fangzhu")) {
+        setPending(state, {
+          tag: "confirm", playerId: p.seat, title: "放逐",
+          prompt: `你受到1点伤害，是否发动【放逐】令一名其他角色摸 ${p.maxHp - p.hp} 张牌并翻面，或弃牌失去体力？`,
+          canPass: true, timeoutMs: 20000, data: { action: "v2_fangzhu_ask", ctx: { seat: p.seat } },
+        });
+      }
+      return true;
+    }
+
     // 原 pre_reveal_damage 在 V2 下不会由老入口发出，这里供 V2 自己的 v2_pre_reveal_damage 结果处理
     // （answer 在 answersV2 中处理）
 
@@ -557,7 +581,13 @@ function runAfterDmgTask(state: EngineState, task: string, ev: any): void {
   if (task.startsWith("g27_")) { runGz2027AfterDmgTask(state, task, ev); return; }
   const victim = state.players[ev.targetSeat];
   const src = ev.sourceSeat !== null ? state.players[ev.sourceSeat] : undefined;
-  const pushSub = (action: string, ctx: any) => pushNext(state, { type: "skill_followup", action, ctx });
+  // 官方规则：反馈/刚烈/遗计/狂骨/节命/放逐均按“每受到（造成）1点伤害”逐点触发
+  const dmgPoints = Math.max(1, ev?.amount ?? 1);
+  const pushSub = (action: string, ctx: any, times = 1) => {
+    const steps: QueueStep[] = [];
+    for (let i = 0; i < times; i++) steps.push({ type: "skill_followup", action, ctx });
+    pushNext(state, ...steps);
+  };
   const confirmTask = (playerId: number, title: string, prompt: string, action: string, ctx: any, timeoutMs = 20000) => {
     setPending(state, { tag: "confirm", playerId, title, prompt, canPass: true, timeoutMs, data: { action, ctx } });
   };
@@ -593,19 +623,19 @@ function runAfterDmgTask(state: EngineState, task: string, ev: any): void {
       if (victim && victim.alive && victim.hp > 0 && isShownGeneralSkill(state, victim, "jianxiong")) pushSub("ask_jianxiong", { seat: victim.seat, ev });
       return;
     case "fankui":
-      if (victim && victim.alive && victim.hp > 0 && src && src.alive && (src.hand.length + Object.keys(src.equip).length) > 0 && isShownGeneralSkill(state, victim, "fankui")) pushSub("ask_fankui", { seat: victim.seat, sourceSeat: src.seat });
+      if (victim && victim.alive && victim.hp > 0 && src && src.alive && (src.hand.length + Object.keys(src.equip).length) > 0 && isShownGeneralSkill(state, victim, "fankui")) pushSub("ask_fankui", { seat: victim.seat, sourceSeat: src.seat }, dmgPoints);
       return;
     case "ganglie":
-      if (victim && victim.alive && victim.hp > 0 && src && src.alive && isShownGeneralSkill(state, victim, "ganglie")) pushSub("ask_ganglie", { seat: victim.seat, sourceSeat: src.seat });
+      if (victim && victim.alive && victim.hp > 0 && src && src.alive && isShownGeneralSkill(state, victim, "ganglie")) pushSub("ask_ganglie", { seat: victim.seat, sourceSeat: src.seat }, dmgPoints);
       return;
     case "yiji":
-      if (victim && victim.alive && victim.hp > 0 && (state.deck.length > 0 || state.discard.length > 0) && isShownGeneralSkill(state, victim, "yiji")) pushSub("ask_yiji", { seat: victim.seat });
+      if (victim && victim.alive && victim.hp > 0 && (state.deck.length > 0 || state.discard.length > 0) && isShownGeneralSkill(state, victim, "yiji")) pushSub("ask_yiji", { seat: victim.seat }, dmgPoints);
       return;
     case "jieming":
-      if (victim && victim.alive && victim.hp > 0 && isShownGeneralSkill(state, victim, "jieming")) confirmTask(victim.seat, "节命", "你受到伤害后，是否发动【节命】令一名角色将手牌摸至其体力上限（至多5）？", "v2_jieming_ask", { seat: victim.seat });
+      if (victim && victim.alive && victim.hp > 0 && isShownGeneralSkill(state, victim, "jieming")) pushSub("v2_jieming_entry", { seat: victim.seat }, dmgPoints);
       return;
     case "fangzhu":
-      if (victim && victim.alive && victim.hp > 0 && victim.hp < victim.maxHp && isShownGeneralSkill(state, victim, "fangzhu")) confirmTask(victim.seat, "放逐", `你受到伤害，是否发动【放逐】令一名其他角色摸 ${victim.maxHp - victim.hp} 张牌并翻面，或弃牌失去体力？`, "v2_fangzhu_ask", { seat: victim.seat });
+      if (victim && victim.alive && victim.hp > 0 && victim.hp < victim.maxHp && isShownGeneralSkill(state, victim, "fangzhu")) pushSub("v2_fangzhu_entry", { seat: victim.seat }, dmgPoints);
       return;
     case "enyuan":
       if (victim && victim.alive && src && src.alive && src.seat !== victim.seat && isShownGeneralSkill(state, victim, "enyuan")) {
@@ -629,7 +659,7 @@ function runAfterDmgTask(state: EngineState, task: string, ev: any): void {
       return;
     }
     case "kuanggu":
-      if (src && src.alive && victim && isShownGeneralSkill(state, src, "kuanggu") && distanceBetween(state, src.seat, victim.seat) <= 1) pushSub("ask_kuanggu", { sourceSeat: src.seat, targetSeat: victim.seat });
+      if (src && src.alive && victim && isShownGeneralSkill(state, src, "kuanggu") && distanceBetween(state, src.seat, victim.seat) <= 1) pushSub("ask_kuanggu", { sourceSeat: src.seat, targetSeat: victim.seat }, dmgPoints);
       return;
     case "weapons":
       if (ev.channel === "sha" && src && src.alive && victim && victim.alive) {
