@@ -1070,3 +1070,25 @@ input:focus, select:focus { border-color: var(--gold); box-shadow: 0 0 0 2px rgb
 .sgs-card, .hand-fan .sgs-card { width: var(--cw) !important; height: calc(var(--cw) * 1.44) !important; }
 .hand-fan { min-height: calc(var(--cw, 104px) * 1.44 + 24px); }
 
+
+/* ===== 桌面单屏精修：主副将与手牌同高同大，压缩中央留白避免整页上下滚动 ===== */
+@media (min-width: 1080px) and (min-height: 600px) {
+  .arena-table { padding: 10px; }
+  .ring-top { margin-bottom: 8px; }
+  .center-stage { min-height: 248px; }
+  .self-dais {
+    --dais-card-h: 138px;
+    margin-top: 8px;
+    padding: 8px 10px;
+    gap: 12px;
+  }
+  /* 主副将立绘与手牌严格同高（宽按 3:4 立绘比例），视觉上与手牌同大小 */
+  .self-portraits .gen-portrait-card {
+    height: var(--dais-card-h);
+    width: calc(var(--dais-card-h) * 0.75);
+  }
+  .hand-fan .sgs-card { --cw: calc(var(--dais-card-h) / 1.44); }
+  /* 顶部留出 26px 供手牌选中/悬停上浮，避免被横向滚动容器裁切 */
+  .hand-fan { min-height: calc(var(--dais-card-h) + 32px); padding: 26px 12px 6px; }
+  .hand-desc-bar { margin: 0 auto 4px; min-height: 24px; padding: 3px 10px; font-size: 12px; }
+}

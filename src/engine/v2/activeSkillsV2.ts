@@ -60,7 +60,7 @@ export function describeV2ActiveButton(state: EngineState, p: PlayerState, sid: 
       base.needsTargets = { min: 2, max: 2, seats: others };
       break;
     case "zhijian": {
-      const eqHand = p.hand.filter(c => CARD_INFO[c.name].category === "equip").map(c => c.uid);
+      const eqHand = p.hand.filter(c => CARD_INFO[c.name].category === "equip" && !!CARD_INFO[c.name].slot).map(c => c.uid);
       base.needsCards = { min: 1, max: 1 };
       base.allowedCardUids = eqHand;
       base.needsTargets = { min: 1, max: 1, seats: others };
@@ -75,7 +75,10 @@ export function describeV2ActiveButton(state: EngineState, p: PlayerState, sid: 
       const blacks = [...p.hand, ...(Object.values(p.equip).filter(Boolean) as Card[])].filter(c => cardColor(state, c, p) === "black").map(c => c.uid);
       base.needsCards = { min: 1, max: 1 };
       base.allowedCardUids = blacks;
-      base.needsTargets = { min: 1, max: 1, seats: alivePlayers(state).filter(q => q.seat !== p.seat && q.shownMain && q.shownVice).map(q => q.seat) };
+      base.needsTargets = {
+        min: 1, max: 1,
+        seats: alivePlayers(state).filter(q => q.seat !== p.seat && q.shownMain && q.shownVice && !q.removedMain && !q.removedVice).map(q => q.seat),
+      };
       break;
     }
     case "tiaoxin":
@@ -99,8 +102,19 @@ export function describeV2ActiveButton(state: EngineState, p: PlayerState, sid: 
     case "sanyao":
       base.needsCards = { min: 1, max: 1 };
       base.allowedCardUids = allOwn;
-      base.needsTargets = { min: 1, max: 1, seats: others };
+      base.needsTargets = {
+        min: 1, max: 1,
+        seats: alivePlayers(state).filter(q => q.seat !== p.seat && (q.hand.length > p.hand.length || q.hp > p.hp)).map(q => q.seat),
+      };
       break;
+    case "diaodu": {
+      const pf = publicFactionOf(state, p);
+      base.needsTargets = {
+        min: 1, max: 1,
+        seats: pf === "unknown" ? [] : alivePlayers(state).filter(q => publicFactionOf(state, q) === pf && Object.keys(q.equip).length > 0).map(q => q.seat),
+      };
+      break;
+    }
     case "xiongsuan":
       base.needsCards = { min: 1, max: 1 };
       base.allowedCardUids = p.hand.map(c => c.uid);
@@ -109,10 +123,9 @@ export function describeV2ActiveButton(state: EngineState, p: PlayerState, sid: 
     default:
       break;
   }
-  // 校验可用性（用宽松空参数试算纯校验或调用完整校验）
+  // 校验可用性：次数/限定、可选牌数、可选目标数以及成对约束均满足时才点亮按钮，避免“点了必被服务端拒绝”
   try {
     const probe = validateV2ActiveButton(state, p.seat, sid, base.allowedCardUids?.slice(0, base.needsCards?.min || 0) || [], []);
-    // 对需要目标/选牌的技能，只要基础次数/限定与阶段满足就点亮按钮由 Modal 收集目标，后端二次精确校验
     if (base.needsTargets || base.needsCards) {
       const cntUsed = p.skillUseCounts[sid] || 0;
       const limitUsed = p.limitedUsed.includes(sid);
@@ -122,6 +135,48 @@ export function describeV2ActiveButton(state: EngineState, p: PlayerState, sid: 
       let reason: string | undefined;
       if (onceList.includes(sid) && cntUsed >= 1) { en = false; reason = "本回合已发动（限一次）"; }
       if (limList.includes(sid) && (limitUsed || cntUsed >= 1)) { en = false; reason = "限定技本局已用"; }
+      if (en && base.needsCards && (base.allowedCardUids?.length ?? 0) < base.needsCards.min) {
+        en = false;
+        reason = sid === "zhijian" ? "手牌中没有装备牌" : sid === "qingcheng" ? "没有可弃置的黑色牌" : "没有足够的牌可支付代价";
+      }
+      if (en && base.needsTargets && base.needsTargets.seats.length < base.needsTargets.min) {
+        en = false;
+        reason = sid === "weidi" ? "本回合尚无其他角色从牌堆得到过牌"
+          : sid === "sanyao" ? "没有手牌数或体力值大于你的其他角色"
+          : sid === "qingcheng" ? "场上没有双将均明置的其他角色"
+          : sid === "tiaoxin" ? "没有攻击范围包含你的其他角色"
+          : sid === "diaodu" ? "没有同势力且装备区有牌的角色"
+          : "没有可指定的合法目标";
+      }
+      if (en && (sid === "quhu" || sid === "tianyi") && p.hand.length === 0) {
+        en = false;
+        reason = "你没有手牌，无法拼点";
+      }
+      if (en && sid === "zhijian") {
+        // 至少存在一张手牌装备与一名对应装备槽为空的其他角色
+        const eqs = p.hand.filter(c => CARD_INFO[c.name].category === "equip" && !!CARD_INFO[c.name].slot);
+        const ok = eqs.some(c => alivePlayers(state).some(q => q.seat !== p.seat && !q.equip[CARD_INFO[c.name].slot!]));
+        if (!ok) { en = false; reason = "没有可置入装备的其他角色（对应装备槽均已被占用）"; }
+      }
+      if (en && sid === "dimeng") {
+        // 至少存在一对手牌数之差不超过你当前牌数的其他角色
+        const os = alivePlayers(state).filter(q => q.seat !== p.seat);
+        const own = allOwn.length;
+        const ok = os.some((a, i) => os.some((b, j) => j > i && Math.abs(a.hand.length - b.hand.length) <= own));
+        if (!ok) { en = false; reason = "你的牌数不足以支付任意两名其他角色的手牌差"; }
+      }
+      if (en && sid === "ganlu") {
+        // 至少存在一对装备数之差不超过已损失体力、且装备不全为空的角色
+        const ps = alivePlayers(state);
+        const lost = p.maxHp - p.hp;
+        const ok = ps.some((a, i) => ps.some((b, j) => {
+          if (j <= i) return false;
+          const ea = Object.keys(a.equip).length;
+          const eb = Object.keys(b.equip).length;
+          return ea + eb > 0 && Math.abs(ea - eb) <= lost;
+        }));
+        if (!ok) { en = false; reason = "没有满足装备数之差条件的两名角色"; }
+      }
       base.enabled = en;
       if (reason) base.reason = reason;
       return base;
@@ -129,7 +184,8 @@ export function describeV2ActiveButton(state: EngineState, p: PlayerState, sid: 
     base.enabled = probe.ok;
     if (!probe.ok) base.reason = probe.reason;
   } catch {
-    base.enabled = true;
+    base.enabled = false;
+    base.reason = "当前不满足发动条件";
   }
   return base;
 }
