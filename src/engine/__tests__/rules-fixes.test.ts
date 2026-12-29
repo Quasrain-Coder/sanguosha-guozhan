@@ -428,3 +428,52 @@ describe("规则修复回归测试", () => {
     expect(s.players[0].hand.length).toBe(2);
   });
 });
+
+describe("队列延迟技能的存活校验（不向已阵亡角色弹窗）", () => {
+  it("悲歌/刚烈/遗计/麒麟弓/三尖两刃刀在发动者已阵亡时不再弹出提示", () => {
+    const cases: [string, Record<string, any>][] = [
+      ["ask_beige", { beiSeat: 1, victimSeat: 0, sourceSeat: 0 }],
+      ["ask_ganglie", { seat: 1, sourceSeat: 0 }],
+      ["ask_yiji", { seat: 1 }],
+      ["ask_qilin", { sourceSeat: 1, targetSeat: 0 }],
+      ["ask_sanjian", { sourceSeat: 1, targetSeat: 0 }],
+    ];
+    for (const [action, ctx] of cases) {
+      const s = makeGame([["caocao", "simayi"], ["caiwenji", "huatuo"]]);
+      // 场景：技能入队后持有者被反伤击杀（阵亡清空所有牌）
+      s.players[1].alive = false;
+      s.players[1].hand = [];
+      s.players[1].equip = {};
+      s.pending = null;
+      s.queue = [];
+      runSkillFollowup(s, action, ctx);
+      expect(pend(s), `${action} 不应向已阵亡角色弹窗`).toBeNull();
+    }
+  });
+
+  it("悲歌持有者可因反伤阵亡：真实刚烈反杀链路下不向死人弹窗", () => {
+    const s = makeGame([["caiwenji", "huatuo"], ["xiahoudun", "caocao"]]);
+    // 0 号位（蔡文姬）1 血杀 1 号位（夏侯惇），夏侯惇刚烈判红反杀蔡文姬
+    s.players[0].shownMain = true;
+    s.players[1].shownMain = true;
+    s.players[0].hp = 1;
+    s.players[0].hand = [mk("sha", "spade", 7)];
+    s.players[1].hand = [];
+    // 固定牌堆顶为红桃，确保刚烈判红
+    s.deck.unshift(mk("tao", "heart", 4));
+    forcePlay(s, 0);
+    dispatch(s, 0, { kind: "play_card", cardUids: [s.players[0].hand[0].uid], cardName: "sha", targetSeats: [1] });
+    let guard = 0;
+    while (guard++ < 30 && s.phase === "playing") {
+      const cur = pend(s);
+      if (!cur) {
+        if (s.queue.length === 0) break;
+        advance(s);
+        continue;
+      }
+      expect(s.players[cur.playerId]?.alive, `向已阵亡座位 ${cur.playerId} 弹出了 ${cur.title}`).toBe(true);
+      dispatch(s, cur.playerId, { kind: cur.title === "刚烈" ? "answer" : "pass", ...(cur.title === "刚烈" ? { option: "yes" } : {}) } as any);
+    }
+    expect(s.players[0].alive).toBe(false);
+  });
+});

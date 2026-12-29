@@ -30,8 +30,10 @@ import type { EngineState, PlayerState, ShaContext } from "./types";
 import { botChooseGenerals2027, botAnswerGz2027, botTryGz2027Active, botTryGz2027NewTrick } from "./gz2027/ai2027";
 
 // AI 策略消融开关。
-// 经 scripts/ai-bench.ts 均衡阵营对拍验证：仅 pickHpFirst 有稳定正收益（经典 4p 2400 局 +1.7pp、
-// V2 4p 2400 局 +2.5pp z=2.52，8p 中性），故默认开启；其余开关实测均在噪声内或为负，保留默认关闭供后续实验。
+// 经 scripts/ai-bench.ts 对拍验证后仅开启实测显著变强的项：
+// - pickHpFirst：经典 4p 均衡 +2.9pp(z=2.39)、V2 4p 均衡 +2.5pp(z=2.00)
+// - g27NoDemoBias：2027 8p 两批独立样本 1000 局 +3.5pp(z=3.64)、2000 局 +2.1pp(z=3.13)
+// 其余开关实测均在噪声内或为负（pickSkillTier 达 -19.7pp），保留默认关闭供后续实验。
 export interface AiTune {
   factionAwareness: boolean; // 自身暗置时仍用真实势力识别已明置敌我（classic/v2）
   wuxieThrift: boolean;      // 有杀/闪应对时不把无懈浪费在南蛮/万箭上
@@ -42,6 +44,13 @@ export interface AiTune {
   focusBigFaction: boolean;  // 集火大势力：按目标所属公开势力的存活人数加权
   avoidBlindHit: boolean;    // 场上已有明确敌人时，不把暗置未知势力角色当攻击目标
   pickHpFirst: boolean;      // 选将更重视体力上限（实测正收益，生产默认开启）
+  g27NoDemoBias: boolean;    // 2027 选将去掉「体验新机制」加分（实测正收益，生产默认开启）
+  g27HpFirst: boolean;       // 2027 选将提高体力上限权重（实测 +1.1pp 噪声，保持关闭）
+  saveTao: boolean;          // 出牌阶段仅缺 2 血以上或需腾手牌时才吃桃（实测 +0.4/+0.0pp 噪声，保持关闭）
+  noSaveUnknown: boolean;    // 手里不足 2 张桃时不救暗将（实测 +0.1/+1.6pp 跨包不一致，保持关闭）
+  noEarlyBlindHit: boolean;  // 首轮无明敌不盲杀暗将（实测经典 +1.6pp、V2 -1.4pp 跨包反转，保持关闭）
+  holdViceHidden: boolean;   // 不无条件明置副将（实测经典 -3.5pp z=-2.84 显著变差，勿开启）
+  g27LordMain: boolean;      // 2027 选将优先把可升变君主者放主将位（实测 +0.6pp z=0.63 噪声，保持关闭）
 }
 
 export const DEFAULT_AI_TUNE: AiTune = {
@@ -54,6 +63,13 @@ export const DEFAULT_AI_TUNE: AiTune = {
   focusBigFaction: false,
   avoidBlindHit: false,
   pickHpFirst: true,
+  g27NoDemoBias: true,
+  g27HpFirst: false,
+  saveTao: false,
+  noSaveUnknown: false,
+  noEarlyBlindHit: false,
+  holdViceHidden: false,
+  g27LordMain: false,
 };
 
 // 全关基线，供对拍脚本复现旧版行为
@@ -67,10 +83,20 @@ export const BASELINE_AI_TUNE: AiTune = {
   focusBigFaction: false,
   avoidBlindHit: false,
   pickHpFirst: false,
+  g27NoDemoBias: false,
+  g27HpFirst: false,
+  saveTao: false,
+  noSaveUnknown: false,
+  noEarlyBlindHit: false,
+  holdViceHidden: false,
+  g27LordMain: false,
 };
 
 // 引擎为单线程同步执行，用 try/finally 作用域注入开关，避免改动数十处内部调用签名
 let activeTune: AiTune = DEFAULT_AI_TUNE;
+export function currentAiTune(): AiTune {
+  return activeTune;
+}
 function withTune<T>(tune: Partial<AiTune> | undefined, fn: () => T): T {
   if (!tune) return fn();
   const prev = activeTune;
@@ -379,8 +405,10 @@ function botAnswerInner(state: EngineState, playerId: number): GameCommand {
       const dyingP = state.players[dyingSeat];
       const isMeOrFriend = dyingSeat === playerId || (dyingP && isFriendTo(state, me, dyingP));
       const unknownDying = dyingP && publicFactionOf(state, dyingP) === "unknown";
-      // 濒死暗将大概率可救（国战救暗将搏队友很常见）
-      if (isMeOrFriend || unknownDying) {
+      // 濒死暗将大概率可救（国战救暗将搏队友很常见）；noSaveUnknown 下要求手里有富余桃才救
+      const myTaoCount = me.hand.filter(c => c.name === "tao").length;
+      const saveUnknownOk = unknownDying && (!activeTune.noSaveUnknown || myTaoCount >= 2);
+      if (isMeOrFriend || saveUnknownOk) {
         if (dyingSeat === playerId && isShownGeneralSkill(state, me, "niepan") && !me.limitedUsed.includes("niepan")) {
           return { kind: "answer", option: "niepan" };
         }
@@ -817,7 +845,10 @@ function botPlayStepInner(state: EngineState, seat: number): GameCommand | null 
   // 2. 吃桃回血（血不满优先）
   if (p.hp < p.maxHp) {
     const tao = p.hand.find(c => c.name === "tao");
-    if (tao && (p.hp <= 2 || p.hand.length <= handLimitOf(state, seat))) {
+    const wantEat = activeTune.saveTao
+      ? (p.hp <= 1 || p.hp <= p.maxHp - 2 || p.hand.length > handLimitOf(state, seat))
+      : (p.hp <= 2 || p.hand.length <= handLimitOf(state, seat));
+    if (tao && wantEat) {
       const v = validatePlayCard(state, seat, [tao.uid], "tao", []);
       if (v.ok) return { kind: "play_card", cardUids: [tao.uid], cardName: "tao", targetSeats: [] };
     }
@@ -1208,7 +1239,8 @@ function botPlayStepInner(state: EngineState, seat: number): GameCommand | null 
       }
     }
     // 若场上没有明敌且都是暗将，阈值放宽一点允许试探性出杀（score>6）
-    if (bestAction && bestScore > (enemyCountShown > 0 ? 0 : 4)) return bestAction;
+    const earlyBlindBlock = activeTune.noEarlyBlindHit && enemyCountShown === 0 && state.turnNumber <= state.players.length;
+    if (bestAction && !earlyBlindBlock && bestScore > (enemyCountShown > 0 ? 0 : 4)) return bestAction;
   }
 
   // 7. 制衡（出完牌后把多余差牌制衡换好牌）
@@ -1240,7 +1272,8 @@ function botPlayStepInner(state: EngineState, seat: number): GameCommand | null 
   }
 
   // 9. 开副将（若主将亮了且还没亮副将，半体力阴阳鱼/珠联合触发收益）
-  if (!p.shownVice && p.mainId && p.viceId) {
+  const viceHasMarkValue = (p.singleHp && !p.yinyangGranted) || (isPerfectPair(p.mainId, p.viceId) && !p.zhulianGranted);
+  if (!p.shownVice && p.mainId && p.viceId && (!activeTune.holdViceHidden || viceHasMarkValue)) {
     if (state.ruleset === "gz2027") {
       if (!p.noRevealVice && !p.flags.noRevealViceUntilTurnEnd && !state.players.some(q => q.alive && q.seat !== p.seat && state.currentTurn === q.seat && isShownGeneralSkill(state, q, "huoshui"))) {
         return { kind: "show_general", slot: 1 };

@@ -152,12 +152,12 @@ export function getExtraPlayableOptions2027(state: EngineState, p: PlayerState):
       out.push({ cardName: "jiedao", label: "引杀·全手牌借刀", cardUids: p.hand.map(c => c.uid), allCompatibleUids: p.hand.map(c => c.uid), skillId: "g27_yinsha", needsTargets: { min: 2, max: 2, seats: othersSeats } });
     }
   }
-  // 木牛流马里的牌直接可用
+  // 木牛流马里的牌直接可用（鏖战下【桃】不能回血、满血时也不能吃桃，与 validatePlayCard 口径一致）
   for (const c of p.muniuCards || []) {
-    if (c.name !== "shan" && c.name !== "wuxie") {
-      const ts = CARD_INFO[c.name].targetType === "other" || CARD_INFO[c.name].targetType === "any" ? othersSeats : [];
-      out.push({ cardName: c.name, label: `木牛·${CARD_INFO[c.name].label}`, cardUids: [c.uid], allCompatibleUids: [c.uid], needsTargets: { min: ts.length ? 1 : 0, max: Math.max(1, ts.length), seats: ts } });
-    }
+    if (c.name === "shan" || c.name === "wuxie") continue;
+    if (c.name === "tao" && (state.aozhan || p.hp >= p.maxHp)) continue;
+    const ts = CARD_INFO[c.name].targetType === "other" || CARD_INFO[c.name].targetType === "any" ? othersSeats : [];
+    out.push({ cardName: c.name, label: `木牛·${CARD_INFO[c.name].label}`, cardUids: [c.uid], allCompatibleUids: [c.uid], needsTargets: { min: ts.length ? 1 : 0, max: Math.max(1, ts.length), seats: ts } });
   }
   return out;
 }

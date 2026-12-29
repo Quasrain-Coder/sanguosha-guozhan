@@ -62,7 +62,7 @@ export interface PlayerInitInfo {
 // 创建游戏：发将候选（保证每人至少一对同势力可组），进入选将阶段
 export function createGame(
   playerInfos: PlayerInitInfo[],
-  opts?: { seed?: number; characterPoolIds?: string[]; initShowDraw?: "mark" | "draw2"; playerNames?: string[]; ruleset?: "classic" | "v2" | "gz2027"; allowFiveFactions?: boolean }
+  opts?: { seed?: number; characterPoolIds?: string[]; initShowDraw?: "mark" | "draw2"; playerNames?: string[]; ruleset?: "classic" | "v2" | "gz2027"; allowFiveFactions?: boolean; enabledPacks?: string[] }
 ): EngineState {
   const ruleset: "classic" | "v2" | "gz2027" = opts?.ruleset ?? "classic";
   const n = playerInfos.length;
@@ -70,10 +70,16 @@ export function createGame(
   const defaultPool = ruleset === "gz2027" ? G27_POOL_IDS : ruleset === "v2" ? ALL_V2_GENERAL_IDS : V1_CLASSIC_POOL_IDS;
   let pool = (opts?.characterPoolIds ?? defaultPool).slice();
   let bannedFaction2027: Faction | null = null;
+  const enabledPacks = opts?.enabledPacks && opts.enabledPacks.length > 0 ? opts.enabledPacks : undefined;
   if (ruleset === "gz2027" && !opts?.characterPoolIds) {
-    const built = buildPool2027(opts?.seed ?? Date.now(), !!opts?.allowFiveFactions);
+    const built = buildPool2027(opts?.seed ?? Date.now(), !!opts?.allowFiveFactions, enabledPacks);
     pool = built.pool;
     bannedFaction2027 = built.bannedFaction;
+  } else if (ruleset === "v2" && !opts?.characterPoolIds && enabledPacks) {
+    const packSet = new Set(enabledPacks);
+    packSet.add("standard"); // 基础包恒定包含，防止将池过小无法凑出同势力对
+    const filtered = ALL_V2_GENERAL_IDS.filter(id => packSet.has(GENERALS[id]?.pack || ""));
+    if (filtered.length >= 8) pool = filtered;
   }
   const rngHolder = { rngState: seed || 1 };
   let poolShuffled = shuffle(rngHolder, pool);
@@ -172,6 +178,7 @@ export function createGame(
       initShowDraw: opts?.initShowDraw ?? "mark",
       characterPoolIds: pool,
       ruleset,
+      ...(enabledPacks ? { enabledPacks } : {}),
     },
     phase: "choose",
     players,

@@ -87,6 +87,28 @@ describe("V2 / 2027 规则细节修复回归", () => {
       expect(isShownGeneralSkill(s, s.players[1], "jianxiong")).toBe(true);
       expect(s.players[2].skillUseCounts.tianxiang).toBeUndefined();
     });
+
+    it(`${ruleset}：回合结束时清理施加在他人身上的「本回合」限制（军令/驳言/祸水/履险）`, () => {
+      const s = makeGame(ruleset, [["caocao", "simayi"], ["liubei", "zhangfei"], ["sunquan", "ganning"]]);
+      s.currentTurn = 0;
+      const target = s.players[1];
+      target.flags.noHandUntilTurnEnd = true;
+      target.flags.disableAllNonLockUntilTurnEnd = true;
+      target.flags.noHealUntilTurnEnd = true;
+      target.flags.noRevealMainUntilTurnEnd = true;
+      target.flags.noRevealViceUntilTurnEnd = true;
+      target.flags.lvxianUsedTurn = true;
+      // 当前回合角色自己的本回合标记由自己的 resetTurnStats 负责，此处只验证他人标记被清
+      s.queue = [];
+      s.pending = null;
+      runAfterTurn(s, 0);
+      expect(target.flags.noHandUntilTurnEnd).toBeUndefined();
+      expect(target.flags.disableAllNonLockUntilTurnEnd).toBeUndefined();
+      expect(target.flags.noHealUntilTurnEnd).toBeUndefined();
+      expect(target.flags.noRevealMainUntilTurnEnd).toBeUndefined();
+      expect(target.flags.noRevealViceUntilTurnEnd).toBeUndefined();
+      expect(target.flags.lvxianUsedTurn).toBeUndefined();
+    });
   }
 
   it("gz2027：濒死求桃从当前回合角色开始按行动顺序询问", () => {

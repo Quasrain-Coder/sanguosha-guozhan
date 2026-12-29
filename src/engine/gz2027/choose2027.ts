@@ -18,27 +18,30 @@ export const AOZHAN_EVENT_INFO_2027: Record<string, { name: string; desc: string
 };
 
 // 开局根据 allowFiveFactions 构建势力过滤后的武将池与禁用势力
-export function buildPool2027(seed: number, allowFiveFactions: boolean): { pool: string[]; bannedFaction: Faction | null } {
+export function buildPool2027(
+  seed: number,
+  allowFiveFactions: boolean,
+  enabledPacks?: string[]
+): { pool: string[]; bannedFaction: Faction | null } {
   const holder = { rngState: seed || 1 };
-  const allFacs: Faction[] = ["wei", "shu", "wu", "qun", "jin"];
-  const bannedFaction = allowFiveFactions ? null : allFacs[Math.floor(Math.abs(holder.rngState % 5))];
-  const pool = G27_POOL_IDS.filter(id => {
+  const packSet = enabledPacks && enabledPacks.length > 0 ? new Set(enabledPacks) : null;
+  const basePool = packSet ? G27_POOL_IDS.filter(id => packSet.has(G27_GENERALS[id]?.pack || "")) : G27_POOL_IDS;
+  // 若已选包中根本没有晋势力武将，则随机禁势力不再把「禁晋」算作一种结果（避免禁了个空势力）
+  const hasJin = basePool.some(id => {
     const g = G27_GENERALS[id];
-    if (!g) return false;
-    if (!bannedFaction) return true;
-    if (g.isDouble) return !(g.factions || []).includes(bannedFaction);
-    return g.faction !== bannedFaction && g.faction !== "ye";
+    return !!g && (g.faction === "jin" || (g.isDouble && (g.factions || []).includes("jin")));
   });
-  // 注意：若未禁用晋则晋势力在池中；野心家专属势力为 ye 不属于被禁的魏蜀吴群晋任何势力，允许入池
-  const poolWithYe = G27_POOL_IDS.filter(id => {
+  const allFacs: Faction[] = hasJin ? ["wei", "shu", "wu", "qun", "jin"] : ["wei", "shu", "wu", "qun"];
+  const bannedFaction = allowFiveFactions ? null : allFacs[Math.floor(Math.abs(holder.rngState % allFacs.length))];
+  // 野心家专属牌面势力为“野”，不受魏蜀吴群晋禁势力影响
+  const poolWithYe = basePool.filter(id => {
     const g = G27_GENERALS[id];
     if (!g || g.isLord) return false;
-    if (g.isYexinjiaGeneral) return true; // 野心家专属牌面势力为“野”，不受魏蜀吴群晋禁势力影响
+    if (g.isYexinjiaGeneral) return true;
     if (!bannedFaction) return true;
     if (g.isDouble) return !(g.factions || []).includes(bannedFaction);
     return g.faction !== bannedFaction;
   });
-  void pool;
   return { pool: poolWithYe, bannedFaction };
 }
 

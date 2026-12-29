@@ -1,5 +1,6 @@
 // 2027 主动技能按钮实现 Part2：剩余 14 个普通 active + 伪帝/明伐/恃才 + 5 个限定主动 + 纵横 3 特殊版 + 机制按钮
 import type { Card, CardName, EquipSlot } from "../../shared/types";
+import { nextRandom } from "../prng";
 import { CARD_INFO, cardLabel } from "../data/cards";
 import type { EngineState, PlayerState } from "../types";
 import { SKILL_DEFS, GENERALS } from "../data/generals";
@@ -165,7 +166,7 @@ registerBtn27({
 function askStealOneCard2027CustomHandOnly(state: EngineState, bySeat: number, targetSeat: number, declaredSuit: Card["suit"]): void {
   const t = state.players[targetSeat];
   if (!t || !t.alive || t.hand.length === 0) return;
-  const rIdx = Math.floor(Math.random() * t.hand.length);
+  const rIdx = Math.floor(nextRandom(state) * t.hand.length);
   const got = takeCardsFromPlayer(state, t, [t.hand[rIdx].uid])[0];
   const by = state.players[bySeat];
   log(state, `${playerLabel(by)}发动【盗书】声明花色 ${declaredSuit}，获得${playerLabel(t)}一张手牌并展示之`, "skill");
@@ -261,7 +262,7 @@ registerBtn27({
     const sortedByIdx = t.hand.slice();
     const taken: Card[] = [];
     for (let i = 0; i < x; i++) {
-      const idx = Math.floor(Math.random() * t.hand.length);
+      const idx = Math.floor(nextRandom(state) * t.hand.length);
       const rem = takeCardsFromPlayer(state, t, [t.hand[idx].uid]);
       taken.push(...rem);
     }

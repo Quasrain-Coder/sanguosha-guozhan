@@ -17,6 +17,7 @@ import {
   offerChangeVice2027,
 } from "./state2027";
 import { giveToPlayer2027, damageOther } from "./util2027";
+import { nextRandom } from "../prng";
 import { onV2LeftDying, onV2EnterDying } from "../v2/damageV2";
 
 // 当前是否处于晋司马师夷灭状态（当前回合角色明置夷灭）
@@ -167,7 +168,35 @@ registerGz2027Followup("g27_dying_precheck", (state, ctx) => {
       }
     }
   }
+  // 飞龙夺凤②：当你使用的【杀】令目标进入濒死状态时，你可以获得其一张手牌
+  const killer = ev.sourceSeat !== null ? state.players[ev.sourceSeat] : undefined;
+  if (
+    killer && killer.alive && killer.seat !== dyingP.seat &&
+    ev.channel === "sha" && killer.equip.weapon?.name === "feilongduofeng" && dyingP.hand.length > 0
+  ) {
+    ask27(state, {
+      playerId: killer.seat, tag: "confirm", title: "飞龙夺凤",
+      prompt: `【飞龙夺凤】你的【杀】令${playerLabel(dyingP)}进入濒死状态，是否获得其一张手牌？`,
+      action: "g27_feilong_dying_take", canPass: true, ctx: { ev, killerSeat: killer.seat },
+    });
+    return;
+  }
   advanceDyingAsk2027(state, dyingP.seat, ev.sourceSeat ?? null, [], ev);
+});
+
+registerGz2027Action("g27_feilong_dying_take", (state, _pid, ctx, input) => {
+  const ev = ctx.ev as DamageEvent;
+  const dyingP = state.players[ev.targetSeat];
+  const killer = state.players[ctx.killerSeat];
+  if (!input.pass && killer && killer.alive && dyingP && dyingP.hand.length > 0) {
+    const idx = Math.floor(nextRandom(state) * dyingP.hand.length);
+    const got = takeCardsFromPlayer(state, dyingP, [dyingP.hand[idx].uid]);
+    if (got.length > 0) {
+      giveToPlayer2027(state, killer, got);
+      log(state, `【飞龙夺凤】${playerLabel(killer)}获得了濒死的${playerLabel(dyingP)}一张手牌`, "skill");
+    }
+  }
+  if (dyingP && dyingP.alive) advanceDyingAsk2027(state, dyingP.seat, ev.sourceSeat ?? null, [], ev);
 });
 
 registerGz2027Action("g27_wanwei_give", (state, _pid, ctx, input) => {

@@ -1,5 +1,6 @@
 // 2027 主动技能按钮实现 Part1（14 个普通主动技能）
 import type { Card, CardName } from "../../shared/types";
+import { nextRandom } from "../prng";
 import { CARD_INFO } from "../data/cards";
 import { makeDamageStep, pushNext, loseHp, healPlayer } from "../flow";
 import {
@@ -476,7 +477,7 @@ registerBtn27({
     for (const h of holders) {
       const items = buildTakeCardOptions(h, {});
       if (items.length === 0) continue;
-      const uids: string[] = h.hand.length > 0 ? [h.hand[Math.floor(Math.random() * h.hand.length)].uid] : items[0].uids;
+      const uids: string[] = h.hand.length > 0 ? [h.hand[Math.floor(nextRandom(state) * h.hand.length)].uid] : items[0].uids;
       const rem = takeCardsFromPlayer(state, h, uids);
       gathered.push(...rem);
     }

@@ -182,6 +182,9 @@ export function runSkillFollowup(state: EngineState, action: string, ctx: Record
       return;
     }
     case "ask_ganglie": {
+      const p = state.players[ctx.seat];
+      const src = state.players[ctx.sourceSeat];
+      if (!p || !p.alive || !src || !src.alive) return;
       setPending(state, {
         tag: "confirm",
         playerId: ctx.seat,
@@ -194,6 +197,8 @@ export function runSkillFollowup(state: EngineState, action: string, ctx: Record
       return;
     }
     case "ask_yiji": {
+      const p = state.players[ctx.seat];
+      if (!p || !p.alive) return;
       setPending(state, {
         tag: "confirm",
         playerId: ctx.seat,
@@ -223,6 +228,9 @@ export function runSkillFollowup(state: EngineState, action: string, ctx: Record
       return;
     }
     case "ask_qilin": {
+      const src = state.players[ctx.sourceSeat];
+      const t = state.players[ctx.targetSeat];
+      if (!src || !src.alive || !t || !t.alive || !(t.equip.horsePlus || t.equip.horseMinus)) return;
       setPending(state, {
         tag: "confirm",
         playerId: ctx.sourceSeat,
@@ -235,6 +243,9 @@ export function runSkillFollowup(state: EngineState, action: string, ctx: Record
       return;
     }
     case "ask_sanjian": {
+      const src = state.players[ctx.sourceSeat];
+      const t = state.players[ctx.targetSeat];
+      if (!src || !src.alive || !t || !t.alive || src.hand.length === 0 || Object.keys(t.equip).length === 0) return;
       setPending(state, {
         tag: "confirm",
         playerId: ctx.sourceSeat,
@@ -247,6 +258,9 @@ export function runSkillFollowup(state: EngineState, action: string, ctx: Record
       return;
     }
     case "ask_beige": {
+      const bei = state.players[ctx.beiSeat];
+      // 悲歌入队后持有者可能已被反伤击杀（死亡会清空所有牌），此时不再向死人弹窗
+      if (!bei || !bei.alive || (bei.hand.length + Object.keys(bei.equip).length) === 0) return;
       setPending(state, {
         tag: "confirm",
         playerId: ctx.beiSeat,

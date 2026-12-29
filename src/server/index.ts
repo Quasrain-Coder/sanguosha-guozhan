@@ -5,6 +5,7 @@ import crypto from "node:crypto";
 import { WebSocketServer, WebSocket } from "ws";
 import type { ClientMessage } from "../shared/types";
 import { Room, ServerClient, generateRoomCode, sanitizeNickname } from "./rooms";
+import { sanitizePacks } from "../shared/packs";
 
 export interface ServerOptions {
   host?: string;
@@ -102,6 +103,7 @@ export function startGameServer(options: ServerOptions = {}): Promise<RunningGam
       { actionDwellMs, phaseDwellMs }
     );
     if (typeof msg.allowFiveFactions === "boolean") room.allowFiveFactions = msg.allowFiveFactions;
+    if (Array.isArray(msg.enabledPacks)) room.enabledPacks = sanitizePacks(room.ruleset, msg.enabledPacks);
     rooms.set(code, room);
     client.roomId = code;
     room.addPlayer(client, true);

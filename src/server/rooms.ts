@@ -1,5 +1,6 @@
 import type WebSocket from "ws";
 import type { GameCommand, RoomSeatView, RoomView } from "../shared/types";
+import { sanitizePacks } from "../shared/packs";
 import {
   advance,
   autoStepForSeat,
@@ -50,6 +51,7 @@ export class Room {
   playerCount: number;
   ruleset: "classic" | "v2" | "gz2027";
   allowFiveFactions = false;
+  enabledPacks: string[] | undefined = undefined; // 已勾选扩展包；undefined 表示该规则包全量开启
   turnSeconds: number;
   actionSeconds: number;
   seats: (SeatInfo | null)[];
@@ -186,6 +188,7 @@ export class Room {
         playerCount: this.playerCount,
         ruleset: this.ruleset,
         allowFiveFactions: this.allowFiveFactions,
+        ...(this.enabledPacks ? { enabledPacks: this.enabledPacks.slice() } : {}),
         turnSeconds: this.turnSeconds,
         actionSeconds: this.actionSeconds,
         seats: seatViewsFor(mySeat),
@@ -332,8 +335,15 @@ export class Room {
         }
         if (typeof msg.turnSeconds === "number") this.turnSeconds = clampInt(msg.turnSeconds, 15, 600, this.turnSeconds);
         if (typeof msg.actionSeconds === "number") this.actionSeconds = clampInt(msg.actionSeconds, 8, 120, this.actionSeconds);
-        if (msg.ruleset === "classic" || msg.ruleset === "v2" || msg.ruleset === "gz2027") this.ruleset = msg.ruleset;
+        if (msg.ruleset === "classic" || msg.ruleset === "v2" || msg.ruleset === "gz2027") {
+          if (msg.ruleset !== this.ruleset) {
+            this.ruleset = msg.ruleset;
+            // 切换规则包时重置扩展包为新规则包全量（除非同一条消息里显式指定了扩展包）
+            if (!Array.isArray(msg.enabledPacks)) this.enabledPacks = undefined;
+          }
+        }
         if (typeof msg.allowFiveFactions === "boolean") this.allowFiveFactions = msg.allowFiveFactions;
+        if (Array.isArray(msg.enabledPacks)) this.enabledPacks = sanitizePacks(this.ruleset, msg.enabledPacks);
         this.broadcastNow();
         return null;
       }
@@ -406,7 +416,7 @@ export class Room {
     this.autoPilotSeats.clear();
     this.game = createGame(
       this.seats.map(s => ({ name: s!.nickname, isBot: s!.isBot })),
-      { seed: (Date.now() ^ Math.floor(Math.random() * 0xffffffff)) >>> 0, initShowDraw: "mark", ruleset: this.ruleset, allowFiveFactions: this.allowFiveFactions }
+      { seed: (Date.now() ^ Math.floor(Math.random() * 0xffffffff)) >>> 0, initShowDraw: "mark", ruleset: this.ruleset, allowFiveFactions: this.allowFiveFactions, ...(this.enabledPacks ? { enabledPacks: this.enabledPacks } : {}) }
     );
     for (let i = 0; i < this.game.players.length; i++) {
       const s = this.seats[i]!;

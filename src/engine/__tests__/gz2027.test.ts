@@ -578,7 +578,9 @@ function runAllActiveButtonsExerciseInternal(): { total: number; executed: numbe
       // 给 0 号位手牌塞入合纵牌与护心镜供机制按钮用
       p0.hand.push(makeCard(`${sid}_hz1`, "diaohulishan", "diamond", 10, { hezong: true }));
       p0.hand.push(makeCard(`${sid}_hxj`, "huxinjing", "spade", 2));
-      p0.equip.treasure = makeCard(`${sid}_muniu`, "muniu", "diamond", 5);
+      p0.equip.treasure = sid === "g27_btn_dinglan"
+        ? makeCard(`${sid}_dinglan`, "dinglanyemingzhu", "diamond", 5)
+        : makeCard(`${sid}_muniu`, "muniu", "diamond", 5);
       p0.muniuCards = [makeCard(`${sid}_mc1`, "tao", "heart", 4)];
       // 场上旗帜全给 0 号位（君主技能按钮/旗按钮满足）
       s.flagOwnerSeats = { wuhu: 0, huangjin: 0, fenghuo: 0, wuzi: 0, bahong: 0 };

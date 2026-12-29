@@ -416,3 +416,37 @@ function requireActiveExec() {
     },
   };
 }
+
+// ---------------- 7. 定澜夜明珠（君主宝物）：出牌阶段限一次，弃置至多X张牌（X为体力上限）然后摸等量牌 ----------------
+registerBtn27({
+  sid: "g27_btn_dinglan", bypassShown: true, once: true, name: "定澜夜明珠", kind: "active",
+  desc: "定澜夜明珠：出牌阶段限一次，你可以弃置至多X张牌（X为你的体力上限），然后摸等量的牌。",
+  describe: (state, p) => {
+    const hasDing = p.equip.treasure?.name === "dinglanyemingzhu";
+    const own = ownAllCards(p).map(c => c.uid);
+    return {
+      needsCards: { min: 1, max: Math.max(1, p.maxHp), uids: own },
+      enabled: hasDing && own.length > 0,
+      ai: { cardUids: p.hand.slice(0, Math.min(2, p.maxHp, p.hand.length)).map(c => c.uid) },
+    };
+  },
+  checkExtra: (_state, p) => {
+    if (p.equip.treasure?.name !== "dinglanyemingzhu") return { ok: false, reason: "你的宝物区未装备【定澜夜明珠】" };
+    return { ok: true };
+  },
+  validate: (_state, p, cardUids) => {
+    const own = new Set(ownAllCards(p).map(c => c.uid));
+    if (cardUids.length < 1 || cardUids.length > p.maxHp) return { ok: false, reason: `请选择 1 至 ${p.maxHp} 张牌弃置` };
+    if (new Set(cardUids).size !== cardUids.length || !cardUids.every(u => own.has(u))) {
+      return { ok: false, reason: "只能弃置你自己的手牌或装备区牌" };
+    }
+    return { ok: true };
+  },
+  run: (state, p, cardUids) => {
+    const rem = takeCardsFromPlayer(state, p, cardUids);
+    addToDiscard(state, rem);
+    drawCards(state, p, rem.length);
+    log(state, `${playerLabel(p)}发动【定澜夜明珠】，弃置 ${rem.length} 张牌并摸了 ${rem.length} 张牌`, "skill");
+    bump(state);
+  },
+});

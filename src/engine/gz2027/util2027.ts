@@ -1,5 +1,6 @@
 // 2027 通用操作工具：牌区处理、给牌拿牌、亮牌堆顶、队列伤害与摸牌
 import type { Card, CardName, EquipSlot, Nature } from "../../shared/types";
+import { nextRandom } from "../prng";
 import { CARD_INFO } from "../data/cards";
 import { GENERALS } from "../data/generals";
 import { makeDamageStep, pushNext, loseHp, healPlayer } from "../flow";
@@ -37,7 +38,7 @@ export function takeSelectedCardNow(state: EngineState, target: PlayerState, rec
   let uids: string[] = [];
   if (value === "zone:hand") {
     if (target.hand.length === 0) return [];
-    const idx = Math.floor(Math.random() * target.hand.length);
+    const idx = Math.floor(nextRandom(state) * target.hand.length);
     uids = [target.hand[idx].uid];
   } else if (value.startsWith("card:")) {
     uids = [value.slice(5)];
