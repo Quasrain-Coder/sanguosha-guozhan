@@ -554,7 +554,7 @@ export const OTHER_V2_FOLLOWUP_SET = new Set([
 // ====== 受伤后技能游标链 ======
 const AFTER_DMG_TASKS = [
   "pre_reveal",
-  "jianxiong", "fankui", "ganglie", "yiji",
+  "jianxiong", "zhiyu", "fankui", "ganglie", "yiji",
   "jieming", "fangzhu", "enyuan", "wangxi", "kuanggu", "weapons", "lieren", "beige",
   "hengjiang", "fudi", "qianhuan_store", "jihun_hurt", "ziliang",
 ];
@@ -595,7 +595,7 @@ function runAfterDmgTask(state: EngineState, task: string, ev: any): void {
   switch (task) {
     case "pre_reveal": {
       if (!victim || !victim.alive) return;
-      const dmgSkills = ["jianxiong", "fankui", "ganglie", "yiji"];
+      const dmgSkills = ["jianxiong", "zhiyu", "fankui", "ganglie", "yiji"];
       const opts: { value: string; label: string }[] = [];
       for (const slot of [0, 1] as const) {
         const hidden = slot === 0 ? !victim.shownMain : !victim.shownVice;
@@ -621,6 +621,9 @@ function runAfterDmgTask(state: EngineState, task: string, ev: any): void {
     }
     case "jianxiong":
       if (victim && victim.alive && victim.hp > 0 && isShownGeneralSkill(state, victim, "jianxiong")) pushSub("ask_jianxiong", { seat: victim.seat, ev });
+      return;
+    case "zhiyu":
+      if (victim && victim.alive && victim.hp > 0 && isShownGeneralSkill(state, victim, "zhiyu")) pushSub("ask_zhiyu", { seat: victim.seat, sourceSeat: src ? src.seat : null }, 1);
       return;
     case "fankui":
       if (victim && victim.alive && victim.hp > 0 && src && src.alive && (src.hand.length + Object.keys(src.equip).length) > 0 && isShownGeneralSkill(state, victim, "fankui")) pushSub("ask_fankui", { seat: victim.seat, sourceSeat: src.seat }, dmgPoints);

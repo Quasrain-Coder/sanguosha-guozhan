@@ -629,6 +629,7 @@ function rngFor(state: EngineState): number {
 }
 
 import { nextRandom } from "./prng";
+import { handleFixGenericPrompt } from "./skillGapFixes";
 function nextRandomCompat(state: EngineState): number {
   return nextRandom(state);
 }
@@ -671,6 +672,9 @@ function handleGenericPrompt(
   const me = state.players[playerId];
   const isPass = cmd.kind === "pass";
   const ans = cmd.kind === "answer" ? cmd : null;
+
+  const fixRes = handleFixGenericPrompt(state, playerId, tag, data, cmd);
+  if (fixRes) return fixRes;
 
   // ---- choose_target_cards：点选某目标的一张牌 ----
   if (tag === "choose_target_cards") {

@@ -28,10 +28,12 @@ import { drawTopCardOnly, finishJudgeCard, removeDelayCardFromJudge } from "./ju
 import { runAfterDamage } from "./damageFlow";
 import { canPlayerShaOther } from "./query";
 import { runV2Followup } from "./v2/followupsV2";
+import { runFixSkillFollowup } from "./skillGapFixes";
 import { runV2CombatFollowup } from "./v2/combatHooksV2";
 import type { EngineState, PlayerState } from "./types";
 
 export function runSkillFollowup(state: EngineState, action: string, ctx: Record<string, any>): void {
+  if (runFixSkillFollowup(state, action, ctx)) return;
   if (runV2Followup(state, action, ctx)) return;
   if (runV2CombatFollowup(state, action, ctx)) return;
   switch (action) {
