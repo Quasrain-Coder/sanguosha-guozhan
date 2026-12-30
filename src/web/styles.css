@@ -1087,7 +1087,7 @@ input:focus, select:focus { border-color: var(--gold); box-shadow: 0 0 0 2px rgb
 @media (min-width: 1080px) and (min-height: 600px) {
   .arena-table { padding: 10px; }
   .ring-top { margin-bottom: 8px; }
-  .center-stage { min-height: 248px; }
+  .center-stage { min-height: 238px; }
   .self-dais {
     --dais-card-h: 138px;
     margin-top: 8px;
@@ -1120,7 +1120,6 @@ input:focus, select:focus { border-color: var(--gold); box-shadow: 0 0 0 2px rgb
 .pack-count { font-size: 11px; color: #cbb98f; }
 .pack-req { font-size: 10px; padding: 0 4px; border-radius: 3px; background: rgba(212, 175, 55, 0.28); color: #ffe9a8; }
 .pack-warn { margin-top: 6px; font-size: 11.5px; color: #ffb4a8; }
-
 
 /* ===== UI 交互体验优化：弹窗吸底确认、选牌网格、手牌不裁半、选将紧凑 ===== */
 .kbd-hint { font-size: 11px; font-weight: 400; color: #a89676; }
@@ -1429,4 +1428,40 @@ input:focus, select:focus { border-color: var(--gold); box-shadow: 0 0 0 2px rgb
 @media (orientation: landscape) and (max-height: 540px) {
   .player-action-item { padding: 2px 5px; font-size: 11px; gap: 4px; }
   .player-action-item .pa-who { font-size: 11px; max-width: 56px; }
+}
+
+/* 手牌区内联响应条：替代居中弹窗，选牌直接在武将右侧牌库区完成 */
+.hand-resp-bar {
+  width: 100%; box-sizing: border-box; margin: 0 auto 6px;
+  padding: 6px 10px; border-radius: 9px;
+  background: rgba(40, 26, 10, 0.94); border: 1px solid var(--gold);
+  box-shadow: 0 2px 12px rgba(0, 0, 0, 0.45);
+  animation: broadcastIn 0.22s ease-out;
+}
+.hand-resp-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.hand-resp-title { font-family: "STKaiti", "KaiTi", serif; font-size: 15px; font-weight: 800; color: #ffe6a3; white-space: nowrap; }
+.hand-resp-prompt { font-size: 12.5px; color: #f0e2c6; line-height: 1.35; }
+.hand-resp-actions { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-top: 5px; }
+.hand-resp-hint { font-size: 12px; color: #f3cf6d; font-weight: 700; margin-right: 4px; }
+.hand-resp-sel { font-size: 11.5px; color: #cbb98f; }
+/* 可被点选响应的手牌：金框微抬；不可选的手牌压暗 */
+.fan-card-item.is-pickable { transform: translateY(-10px) rotate(var(--fan-rot, 0deg)); }
+.fan-card-item.is-pickable .sgs-card { border-color: #ffd75e; box-shadow: 0 0 0 2px rgba(255, 215, 94, 0.75), 0 6px 16px rgba(0, 0, 0, 0.55); cursor: pointer; }
+.fan-card-item.is-pickable:hover { transform: translateY(-20px) scale(1.05) rotate(0deg); z-index: 75; }
+.fan-card-item.is-resp-dim { opacity: 0.38; filter: grayscale(0.55); }
+.fan-card-item.is-resp-dim .sgs-card { cursor: not-allowed; }
+.equip-chip.is-pickable { border-color: #ffd75e; box-shadow: 0 0 0 2px rgba(255, 215, 94, 0.55); color: #fff2c6; }
+
+/* 桌面端把内联响应条压成单行，保持整页单屏无纵向滚动 */
+@media (min-width: 1080px) and (min-height: 600px) {
+  .hand-resp-bar { display: flex; align-items: center; gap: 10px; padding: 4px 10px; margin-bottom: 4px; flex-wrap: nowrap; }
+  .hand-resp-head { flex: 0 1 auto; min-width: 0; flex-wrap: nowrap; }
+  .hand-resp-prompt { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 380px; }
+  .hand-resp-actions { flex: 1 1 auto; min-width: 0; margin-top: 0; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: thin; }
+  .hand-resp-actions > * { flex: none; }
+}
+/* 内联响应激活时进一步收紧间距，保证 1440x813（浏览器实际可用高度）也不溢出 */
+@media (min-width: 1080px) and (min-height: 600px) {
+  .hand-resp-bar { padding: 3px 10px; margin-bottom: 2px; }
+  .hand-fan-wrap:has(.hand-resp-bar) .hand-fan { padding-top: 22px; min-height: calc(var(--dais-card-h, 138px) + 26px); }
 }
