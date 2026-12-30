@@ -406,6 +406,13 @@ export function queueTrickTargets(state: EngineState, use: TrickUse, targets: nu
   if (!virtual && info.normalTrick && isShownGeneralSkill(state, p, "jizhi")) {
     steps.unshift({ type: "skill_followup", action: "ask_jizhi", ctx: { seat: p.seat, cardName } });
   }
+  // 野心家司马昭【夙智】②：于你的回合内使用非转化锦囊牌时摸一张牌（累计每回合限3次）
+  if (!virtual && info.normalTrick && state.ruleset === "gz2027" && isShownGeneralSkill(state, p, "g27_y_suzhi") && state.currentTurn === p.seat && (p.skillUseCounts.suzhiCount || 0) < 3) {
+    
+    p.skillUseCounts.suzhiCount = (p.skillUseCounts.suzhiCount || 0) + 1;
+    log(state, `【夙智】②：${playerLabel(p)}于回合内使用非转化锦囊，摸1张牌（第${p.skillUseCounts.suzhiCount}/3次）`, "skill");
+    steps.unshift({ type: "skill_followup", action: "draw_cards_for", ctx: { seat: p.seat, count: 1, reason: "【夙智】②" } });
+  }
   if (cardName === "wugu") {
     steps.push({ type: "wugu_open", sourceSeat: p.seat });
   }

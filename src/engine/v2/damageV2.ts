@@ -39,71 +39,67 @@ export function advanceV2PreDamageChain(state: EngineState, ev: DamageEvent, sta
   const src = ev.sourceSeat !== null ? state.players[ev.sourceSeat] : undefined;
   if (!t || !t.alive || state.phase === "over") return;
 
-  if (stage === "zhiman" && src && src.alive && src.seat !== t.seat && isShownGeneralSkill(state, src, "zhiman") && (Object.keys(t.equip).length + t.judge.length) >= 0) {
-    // 制蛮：来源马谡可防伤，拿目标装备/判区一张牌，若同公开势力可变更副将（需确认框）
-    setPending(state, {
-      tag: "confirm",
-      playerId: src.seat,
-      title: "制蛮·防止伤害",
-      prompt: `你即将对${playerLabel(t)}造成 ${ev.amount} 点伤害，是否发动【制蛮】防止此伤害，改为获得 TA 装备区或判定区里的一张牌？`,
-      canPass: true,
-      timeoutMs: 20000,
-      data: { action: "v2_pre_damage_zhiman", ctx: { ev, nextStage: "chuanxin" } },
-    });
-    return;
-  }
-  if (stage === "chuanxin" && src && src.alive && src.seat !== t.seat && isShownGeneralSkill(state, src, "chuanxin") && (state.turnStep === "play" && state.currentTurn === src.seat) && (ev.channel === "sha" || ev.channel === "juedou")) {
-    setPending(state, {
-      tag: "confirm",
-      playerId: src.seat,
-      title: "穿心·防止伤害",
-      prompt: `穿心：是否防止对${playerLabel(t)}的此次伤害，改为让 TA 选择弃光装备区牌并失去1点体力，或随机移除主将上一个技能？`,
-      canPass: true,
-      timeoutMs: 20000,
-      data: { action: "v2_pre_damage_chuanxin", ctx: { ev, nextStage: "tianxiang" } },
-    });
-    return;
-  }
-  if (stage === "tianxiang") {
-    if (
-      isShownGeneralSkill(state, t, "tianxiang") &&
-      !(t.skillUseCounts.tianxiang >= 1) &&
-      t.hand.some(c => cardSuitFor(state, c, t) === "heart") &&
-      alivePlayers(state).some(q => q.seat !== t.seat)
-    ) {
-      setPending(state, {
-        tag: "confirm",
-        playerId: t.seat,
-        title: "天香",
-        prompt: `你即将受到${ev.amount}点伤害，是否发动【天香】弃一张红桃手牌防止伤害并转移效果？`,
-        canPass: true,
-        timeoutMs: 25000,
-        data: { action: "tianxiang", ctx: { ev } },
-      });
-      return;
-    }
-  }
-  if (stage === "tianxiang" || stage === "keshou") {
-    if (isShownGeneralSkill(state, t, "keshou")) {
-      const allC = [...t.hand, ...(Object.values(t.equip).filter(Boolean) as Card[])];
-      const reds = allC.filter(c => cardSuitFor(state, c, t) === "heart" || cardSuitFor(state, c, t) === "diamond");
-      const blacks = allC.filter(c => cardSuitFor(state, c, t) === "spade" || cardSuitFor(state, c, t) === "club");
-      const canPair = (reds.length >= 2 || blacks.length >= 2) || hasSameColorPairByRaw(state, t);
-      if (canPair) {
+  // 顺序防伤链：制蛮 -> 穿心 -> 天香 -> 恪守 -> 结算数值。
+  // 任一节点未触发或条件不满足时自动前进到下一节点（修复原先未弹窗即掉到函数末尾直接扣血的断链 bug）。
+  const ORDER = ["zhiman", "chuanxin", "tianxiang", "keshou", "apply"];
+  let idx = ORDER.indexOf(stage);
+  if (idx < 0) idx = 0;
+  while (idx < ORDER.length) {
+    const cur = ORDER[idx];
+    const nextStage = ORDER[idx + 1] || "apply";
+
+    if (cur === "zhiman") {
+      if (src && src.alive && src.seat !== t.seat && isShownGeneralSkill(state, src, "zhiman")) {
         setPending(state, {
-          tag: "choose_cards",
-          playerId: t.seat,
-          title: "恪守·减伤",
-          prompt: `你即将受到 ${ev.amount} 点伤害，是否发动【恪守】弃置两张颜色相同的牌令此伤害 -1？（可点跳过不发动）`,
-          canPass: true,
-          timeoutMs: 20000,
-          data: { action: "v2_keshou_prevent", ctx: { ev, nextStage: "apply" }, minCards: 0, maxCards: 2, allowedCardUids: allC.map(c => c.uid), rawColorCheck: true },
+          tag: "confirm", playerId: src.seat, title: "制蛮·防止伤害",
+          prompt: `你即将对${playerLabel(t)}造成 ${ev.amount} 点伤害，是否发动【制蛮】防止此伤害，改为获得 TA 装备区或判定区里的一张牌？`,
+          canPass: true, timeoutMs: 20000,
+          data: { action: "v2_pre_damage_zhiman", ctx: { ev, nextStage } },
         });
         return;
       }
+    } else if (cur === "chuanxin") {
+      if (src && src.alive && src.seat !== t.seat && isShownGeneralSkill(state, src, "chuanxin") && (state.turnStep === "play" && state.currentTurn === src.seat) && (ev.channel === "sha" || ev.channel === "juedou")) {
+        setPending(state, {
+          tag: "confirm", playerId: src.seat, title: "穿心·防止伤害",
+          prompt: `穿心：是否防止对${playerLabel(t)}的此次伤害，改为让 TA 选择弃光装备区牌并失去1点体力，或随机移除主将上一个技能？`,
+          canPass: true, timeoutMs: 20000,
+          data: { action: "v2_pre_damage_chuanxin", ctx: { ev, nextStage } },
+        });
+        return;
+      }
+    } else if (cur === "tianxiang") {
+      if (isShownGeneralSkill(state, t, "tianxiang") && !((t.skillUseCounts.tx1 || 0) >= 1 && (t.skillUseCounts.tx2 || 0) >= 1) && t.hand.some(c => cardSuitFor(state, c, t) === "heart") && alivePlayers(state).some(q => q.seat !== t.seat)) {
+        setPending(state, {
+          tag: "confirm", playerId: t.seat, title: "天香",
+          prompt: `你即将受到${ev.amount}点伤害，是否发动【天香】弃一张红桃手牌防止伤害并转移效果？`,
+          canPass: true, timeoutMs: 25000,
+          data: { action: "tianxiang", ctx: { ev, nextStage } },
+        });
+        return;
+      }
+    } else if (cur === "keshou") {
+      if (isShownGeneralSkill(state, t, "keshou")) {
+        const allC = [...t.hand, ...(Object.values(t.equip).filter(Boolean) as Card[])];
+        const reds = allC.filter(c => cardSuitFor(state, c, t) === "heart" || cardSuitFor(state, c, t) === "diamond");
+        const blacks = allC.filter(c => cardSuitFor(state, c, t) === "spade" || cardSuitFor(state, c, t) === "club");
+        const canPair = (reds.length >= 2 || blacks.length >= 2) || hasSameColorPairByRaw(state, t);
+        if (canPair) {
+          setPending(state, {
+            tag: "choose_cards", playerId: t.seat, title: "恪守·减伤",
+            prompt: `你即将受到 ${ev.amount} 点伤害，是否发动【恪守】弃置两张颜色相同的牌令此伤害 -1？（可点跳过不发动）`,
+            canPass: true, timeoutMs: 20000,
+            data: { action: "v2_keshou_prevent", ctx: { ev, nextStage: "apply" }, minCards: 0, maxCards: 2, allowedCardUids: allC.map(c => c.uid), rawColorCheck: true },
+          });
+          return;
+        }
+      }
+    } else {
+      applyV2DamageNumbers(state, ev);
+      return;
     }
+    idx++;
   }
-  applyV2DamageNumbers(state, ev);
 }
 
 function hasSameColorPairByRaw(state: EngineState, t: PlayerState): boolean {
@@ -122,7 +118,7 @@ export function applyV2DamageNumbers(state: EngineState, inputEv: DamageEvent): 
   const src = inputEv.sourceSeat !== null ? state.players[inputEv.sourceSeat] : undefined;
   let amount = inputEv.amount;
 
-  if ((inputEv.channel === "sha" || inputEv.channel === "juedou") && src && src.flags.luoyi) amount += 1;
+  if ((inputEv.channel === "sha" || inputEv.channel === "juedou") && src && (src.flags.luoyi || src.counters?.luoyiActive)) amount += 1;
   if (src && isShownGeneralSkill(state, src, "congjian") && state.currentTurn !== src.seat) {
     amount += 1;
     log(state, `${playerLabel(src)}【从谏】回合外造成伤害，此伤害+1`, "skill");
@@ -203,8 +199,9 @@ export function runV2Dying(state: EngineState, ev: DamageEvent): void {
         onV2LeftDying(state, dyingP.seat, ev.sourceSeat, ev);
         return;
       } else {
-        addToDiscard(state, [judgeCard]);
-        log(state, `【不屈】${playerLabel(dyingP)}亮出【${cardFullLabel(judgeCard)}】点数与已有“创”相同，置入弃牌堆，继续求桃`, "skill");
+        state.removedFromGameCards = state.removedFromGameCards || [];
+        state.removedFromGameCards.push(judgeCard);
+        log(state, `【不屈】亮出牌【${cardFullLabel(judgeCard)}】点数与已有“创”相同，移去此牌，继续求桃`, "skill");
       }
     }
   }

@@ -629,10 +629,10 @@ function runAfterDmgTask(state: EngineState, task: string, ev: any): void {
       if (victim && victim.alive && victim.hp > 0 && src && src.alive && (src.hand.length + Object.keys(src.equip).length) > 0 && isShownGeneralSkill(state, victim, "fankui")) pushSub("ask_fankui", { seat: victim.seat, sourceSeat: src.seat }, dmgPoints);
       return;
     case "ganglie":
-      if (victim && victim.alive && victim.hp > 0 && src && src.alive && isShownGeneralSkill(state, victim, "ganglie")) pushSub("ask_ganglie", { seat: victim.seat, sourceSeat: src.seat }, dmgPoints);
+      if (victim && victim.alive && victim.hp > 0 && src && src.alive && isShownGeneralSkill(state, victim, "ganglie")) pushSub("ask_ganglie", { seat: victim.seat, sourceSeat: src.seat }, 1);
       return;
     case "yiji":
-      if (victim && victim.alive && victim.hp > 0 && (state.deck.length > 0 || state.discard.length > 0) && isShownGeneralSkill(state, victim, "yiji")) pushSub("ask_yiji", { seat: victim.seat }, dmgPoints);
+      if (victim && victim.alive && victim.hp > 0 && (state.deck.length > 0 || state.discard.length > 0) && isShownGeneralSkill(state, victim, "yiji")) pushSub("ask_yiji", { seat: victim.seat }, 1);
       return;
     case "jieming":
       if (victim && victim.alive && victim.hp > 0 && isShownGeneralSkill(state, victim, "jieming")) pushSub("v2_jieming_entry", { seat: victim.seat }, dmgPoints);

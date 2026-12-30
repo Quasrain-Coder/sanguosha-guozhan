@@ -71,6 +71,20 @@ export function giveToPlayer2027(state: EngineState, target: PlayerState, cards:
 export function discardFromPlayer2027(state: EngineState, p: PlayerState, uids: string[]): Card[] {
   const rem = takeCardsFromPlayer(state, p, uids, { allowJudge: false });
   addToDiscard(state, rem);
+  // 野心家司马昭【夙智】③：有其它角色于你的回合内弃置牌后，你获得该角色的一张手牌（每回合累计限3次）
+  const cur = state.players[state.currentTurn];
+  if (rem.length > 0 && cur && cur.alive && p.alive && p.seat !== cur.seat) {
+    const availOwn = ownAllCards(p);
+
+    if (cur.alive && isShownGeneralSkill(state, cur, "g27_y_suzhi") && (cur.skillUseCounts.suzhiCount || 0) < 3 && availOwn.length > 0) {
+      cur.skillUseCounts.suzhiCount = (cur.skillUseCounts.suzhiCount || 0) + 1;
+      const got2 = takeCardsFromPlayer(state, p, [availOwn[0].uid]);
+      if (got2.length > 0) {
+        cur.hand.push(...got2);
+        log(state, `【夙智】③：${playerLabel(p)}于${playerLabel(cur)}回合内弃置牌，${playerLabel(cur)}获得其一张手牌（第${cur.skillUseCounts.suzhiCount}/3次）`, "skill");
+      }
+    }
+  }
   bump(state);
   return rem;
 }

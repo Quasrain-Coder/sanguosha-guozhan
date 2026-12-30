@@ -68,6 +68,11 @@ export function autoAnswerForSeat(state: EngineState, seat: number, opts?: Dispa
     const r = dispatch(state, seat, c, opts);
     if (r.ok) return { ok: true, usedFallback: true, reason: primaryReason };
   }
+  // 若兜底循环中提示已被清除或进入非 pending 状态，直接推进队列返回，绝不读取空 pending
+  if (!state.pending) {
+    if (opts?.autoAdvance !== false) advance(state);
+    return { ok: true, usedFallback: true, reason: primaryReason };
+  }
   // 最后手段：强制清掉异常提示防止整桌卡死（记录日志，仅极端 bug 才走到）
   const tag = state.pending.tag;
   const diagData = JSON.stringify(state.pending.data).slice(0, 300);

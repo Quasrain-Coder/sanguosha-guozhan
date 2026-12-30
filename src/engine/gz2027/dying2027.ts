@@ -164,8 +164,9 @@ registerGz2027Followup("g27_dying_precheck", (state, ctx) => {
         finishLeftDying2027(state, dyingP.seat, ev.sourceSeat ?? null, ev);
         return;
       } else {
-        addToDiscard(state, [jc]);
-        log(state, `【不屈】亮出点数 ${jc.rank} 与已有“创”相同，置入弃牌堆，继续求桃`, "skill");
+        state.removedFromGameCards = state.removedFromGameCards || [];
+        state.removedFromGameCards.push(jc);
+        log(state, `【不屈】亮出点数 ${jc.rank} 与已有“创”相同，按2027卡面移去此牌，继续求桃`, "skill");
       }
     }
   }

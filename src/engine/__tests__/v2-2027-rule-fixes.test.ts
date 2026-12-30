@@ -34,7 +34,7 @@ const pend = (s: EngineState) => s.pending;
 
 describe("V2 / 2027 规则细节修复回归", () => {
   for (const ruleset of ["v2", "gz2027"] as const) {
-    it(`${ruleset}：郭嘉受到 2 点伤害时【遗计】逐点触发两次`, () => {
+    it(`${ruleset}：郭嘉受到 2 点伤害时【遗计】按2027官方卡面按次触发一次`, () => {
       const s = makeGame(ruleset, [["guojia", "caocao"], ["liubei", "zhangfei"]]);
       s.currentTurn = 1;
       s.pending = null;
@@ -52,7 +52,7 @@ describe("V2 / 2027 规则细节修复回归", () => {
           if (!pend(s) && s.queue.length === 0) break;
         } else break;
       }
-      expect(yijiCount).toBe(2);
+      expect(yijiCount).toBe(1);
     });
 
     it(`${ruleset}：荀彧受到 2 点伤害时【节命】逐点触发两次`, () => {
