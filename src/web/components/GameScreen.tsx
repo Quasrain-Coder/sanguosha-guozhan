@@ -46,6 +46,7 @@ export function GameScreen(props: {
   onRoomCmd: (msg: any) => void;
   onToast: (msg: string) => void;
   gameError?: { text: string; ts: number } | null;
+  onWatchRoomReplay?: () => void;
 }) {
   const { room, onGameCmd, onRoomCmd } = props;
   const game = room.game!;
@@ -359,7 +360,10 @@ export function GameScreen(props: {
               <div className="win-banner-sub">
                 胜者：{game.winner.seats.map(s => `${game.players[s]?.name}`).join("、")}（点击武将牌可放大复盘技能）
               </div>
-              <div className="mt8">
+              <div className="mt8" style={{ display: "flex", gap: 10, justifyContent: "center", flexWrap: "wrap", alignItems: "center" }}>
+                {props.onWatchRoomReplay ? (
+                  <button className="btn btn-primary" onClick={() => props.onWatchRoomReplay!()}>▶ 观看本局回放</button>
+                ) : null}
                 {isHost ? (
                   <button className="btn btn-primary" onClick={() => onRoomCmd({ type: "rematch" })}>再来一局</button>
                 ) : (

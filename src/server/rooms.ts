@@ -1,6 +1,7 @@
 import type WebSocket from "ws";
 import type { GameCommand, RoomSeatView, RoomView } from "../shared/types";
 import { sanitizePacks } from "../shared/packs";
+import { buildReplayFrame, buildReplayMeta, defaultReplayDir, saveReplayRecord, REPLAY_FORMAT, type ReplayFrame, type ReplayFile } from "./replay";
 import {
   advance,
   autoStepForSeat,
@@ -58,6 +59,13 @@ export class Room {
   spectators = new Map<string, string>(); // token -> nickname
 
   game: EngineState | null = null;
+
+  // 录像录制状态（仅内存累积，对局结束时才落盘开放访问）
+  replayDir: string = defaultReplayDir();
+  private replayFrames: ReplayFrame[] = [];
+  private replayStartedAtMs = 0;
+  private lastReplayFrameVersion = -1;
+  private replaySaved = false;
 
   private stepTimer: NodeJS.Timeout | null = null;
   private deadlineTimer: NodeJS.Timeout | null = null;
@@ -137,6 +145,35 @@ export class Room {
     return false;
   }
 
+  // 录像帧捕获：跟踪引擎 version 变化记录关键步骤，仅在整局结束（phase === "over"）时压缩落盘
+  private captureReplayFrameIfNeeded(): void {
+    const g = this.game;
+    if (!g || !this.replayStartedAtMs || this.replaySaved) return;
+    // 选将阶段不逐帧录，开局进入 playing 后从第 0 帧开始记录（meta.lineupSummary 已记录各人双将）
+    if (g.phase !== "playing" && g.phase !== "over") return;
+    if (this.replayFrames.length > 0 && g.version === this.lastReplayFrameVersion) return;
+    const f = buildReplayFrame(g, this.replayStartedAtMs);
+    f.index = this.replayFrames.length;
+    this.replayFrames.push(f);
+    this.lastReplayFrameVersion = g.version;
+
+    if (g.phase === "over") {
+      this.replaySaved = true;
+      // 保险起见确保最后一帧确实是终局帧
+      if (f.view.phase !== "over") {
+        const lastF = buildReplayFrame(g, this.replayStartedAtMs);
+        lastF.index = this.replayFrames.length;
+        this.replayFrames.push(lastF);
+      }
+      const id = `${this.roomId}-${this.replayStartedAtMs}`;
+      const meta = buildReplayMeta(id, this.roomId, g.ruleset, this.replayStartedAtMs, g, this.replayFrames.length);
+      const rec: ReplayFile = { format: REPLAY_FORMAT, meta, frames: this.replayFrames };
+      saveReplayRecord(this.replayDir, rec);
+      // 释放内存中的大数组（已落盘，后续通过磁盘接口读取）
+      this.replayFrames = [];
+    }
+  }
+
   private broadcastNow(): void {
     this.broadcastViews();
   }
@@ -144,6 +181,7 @@ export class Room {
   // 按每个连接对应的身份分别计算脱敏视图并下发
   broadcastViews(): void {
     if (this.destroyed) return;
+    try { this.captureReplayFrameIfNeeded(); } catch {}
     const clients = this.callbacks.getClientsInRoom(this.roomId);
     // 按 token 聚合避免同一 token 多标签页重复算
     const byToken = new Map<string, ServerClient[]>();
@@ -462,6 +500,10 @@ export class Room {
       this.seats.map(s => ({ name: s!.nickname, isBot: s!.isBot })),
       { seed: (Date.now() ^ Math.floor(Math.random() * 0xffffffff)) >>> 0, initShowDraw: "mark", ruleset: this.ruleset, allowFiveFactions: this.allowFiveFactions, ...(this.enabledPacks ? { enabledPacks: this.enabledPacks } : {}) }
     );
+    this.replayFrames = [];
+    this.replayStartedAtMs = Date.now();
+    this.lastReplayFrameVersion = -1;
+    this.replaySaved = false;
     for (let i = 0; i < this.game.players.length; i++) {
       const s = this.seats[i]!;
       this.game.players[i].name = s.nickname;
