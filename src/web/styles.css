@@ -1090,7 +1090,7 @@ input:focus, select:focus { border-color: var(--gold); box-shadow: 0 0 0 2px rgb
   .center-stage { min-height: 238px; }
   .self-dais {
     --dais-card-h: 138px;
-    margin-top: 8px;
+    margin-top: 4px;
     padding: 8px 10px;
     gap: 12px;
   }
@@ -1564,6 +1564,14 @@ input:focus, select:focus { border-color: var(--gold); box-shadow: 0 0 0 2px rgb
   .choose-slot-empty { width: 34px; height: 46px; }
   .choose-confirm-btn { padding: 6px 22px; font-size: 16px; }
   .choose-heroes-grid { grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 8px; }
+  /* 覆盖上游 4×2 两排规则（同等双类优先级），保证 1440x813 下单行 8 候选零纵向滚动 */
+  .choose-heroes-grid.cand-count-8 { grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 8px; }
+  .choose-heroes-grid.cand-count-7 { grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 8px; }
+  .choose-heroes-grid.cand-count-8 .hero-cand-art, .choose-heroes-grid.cand-count-7 .hero-cand-art { aspect-ratio: 3 / 3.5; height: auto; }
+  .choose-heroes-grid.cand-count-8 .hero-cand-body, .choose-heroes-grid.cand-count-7 .hero-cand-body { padding: 5px 7px 7px; }
+  .choose-heroes-grid.cand-count-8 .hero-cand-name, .choose-heroes-grid.cand-count-7 .hero-cand-name { font-size: 18px; margin-bottom: 2px; }
+  .choose-heroes-grid.cand-count-8 .hero-skill-row, .choose-heroes-grid.cand-count-7 .hero-skill-row { font-size: 10.5px; line-height: 1.35; margin-top: 3px; }
+  .choose-heroes-grid.cand-count-8 .hero-skill-desc, .choose-heroes-grid.cand-count-7 .hero-skill-desc { -webkit-line-clamp: 3; }
   .hero-cand-art { aspect-ratio: 3 / 3.5; }
   .hero-cand-body { padding: 5px 7px 7px; }
   .hero-cand-name { font-size: 18px; margin-bottom: 2px; }
@@ -1587,4 +1595,15 @@ input:focus, select:focus { border-color: var(--gold); box-shadow: 0 0 0 2px rgb
   .center-stage { min-height: 222px; }
   .stage-show-zone { min-height: 116px; }
   .stage-big-card .sgs-card { --cw: 120px; }
+}
+
+/* 桌面端出现内联响应条时进一步收紧中央与牌库区高度，保证 1440x813 仍零纵向滚动 */
+@media (min-width: 1080px) and (min-height: 600px) {
+  .arena-table:has(.hand-resp-bar) { padding: 6px 10px; }
+  .arena-table:has(.hand-resp-bar) .ring-top { margin-bottom: 4px; }
+  .arena-table:has(.hand-resp-bar) .center-stage { min-height: 168px; padding: 4px; gap: 4px; }
+  .arena-table:has(.hand-resp-bar) .stage-big-card .sgs-card { --cw: 82px; }
+  .arena-table:has(.hand-resp-bar) .stage-broadcast-list { max-height: 48px; overflow: hidden; }
+  .arena-table:has(.hand-resp-bar) .self-dais { padding: 6px 10px; margin-top: 4px; }
+  .arena-table:has(.hand-resp-bar) .hand-fan { padding-top: 16px; min-height: calc(var(--dais-card-h, 138px) + 20px); }
 }
