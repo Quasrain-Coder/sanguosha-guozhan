@@ -22,6 +22,7 @@ export default function App() {
   const [nick, setNick] = useState("");
   const [authError, setAuthError] = useState("");
   const [toasts, setToasts] = useState<ToastItem[]>([]);
+  const [gameError, setGameError] = useState<{ text: string; ts: number } | null>(null);
 
   const pushToast = useCallback((text: string, error = false) => {
     const id = Date.now() + Math.floor(Math.random() * 1000);
@@ -51,6 +52,7 @@ export default function App() {
       onError: msg => {
         setAuthError(prev => (msg.includes("口令") ? msg : prev));
         pushToast(msg, true);
+        setGameError({ text: msg, ts: Date.now() });
       },
       onNotice: msg => pushToast(msg, false),
     });
@@ -166,7 +168,7 @@ export default function App() {
                 : "对局仍在进行，旋转后即可继续"}</strong>
             )}
           </div>
-          <GameScreen room={room} onGameCmd={handleGameCmd} onRoomCmd={sendMsg} onToast={t => pushToast(t)} />
+          <GameScreen room={room} onGameCmd={handleGameCmd} onRoomCmd={sendMsg} onToast={t => pushToast(t)} gameError={room.game?.phase === "choose" ? gameError : null} />
         </>
       )}
 

@@ -78,8 +78,10 @@ export function dealCandidatesForSeat2027(
   state: EngineState,
   seat: number,
   pool: string[],
-  occupied: Set<string>
+  occupied: Set<string>,
+  targetQuota: number = 8
 ): string[] {
+  const quota = Math.max(0, Math.min(8, targetQuota));
   const avail = pool.filter(id => !occupied.has(id) && G27_GENERALS[id]);
   const single = shuffle(state, avail.filter(isNormalSingle2027));
   const special = shuffle(state, avail.filter(id => !isNormalSingle2027(id)));
@@ -88,21 +90,35 @@ export function dealCandidatesForSeat2027(
   const chosenSet = new Set<string>();
   const takeFrom = (arr: string[], count: number) => {
     for (const id of arr) {
-      if (chosen.length >= 8 || count <= 0) break;
+      if (chosen.length >= quota || count <= 0) break;
       if (chosenSet.has(id)) continue;
       chosen.push(id);
       chosenSet.add(id);
       count--;
     }
   };
-  // 先拿 6 张单势力普通武将（鸽巢原理：剩余>=4势力时至少1对；若禁势力后剩3势力更稳），再拿2张特殊将（双势力/野心家专属）丰富玩法
-  takeFrom(single, 6);
-  takeFrom(special, 2);
-  // 补齐至 8 张
-  takeFrom(single, 8 - chosen.length);
-  takeFrom(special, 8 - chosen.length);
+  // 先确保至少预留一对合法普通同势力主副对（保证配额再小，只要>=2就必有一对可出战组合）
+  if (quota >= 2) {
+    let pairDone = false;
+    for (const a of single) {
+      for (const b of single) {
+        if (a !== b && G27_GENERALS[a].faction === G27_GENERALS[b].faction) {
+          takeFrom([a, b], 2);
+          pairDone = true;
+          break;
+        }
+      }
+      if (pairDone) break;
+    }
+  }
+  // 再拿单势力普通武将与普通特殊将丰富玩法
+  takeFrom(single, Math.max(0, Math.min(6, quota) - chosen.length));
+  takeFrom(special, Math.min(2, Math.max(0, quota - 4)));
+  // 补齐至 quota 张（最多 8，不超配额）
+  takeFrom(single, quota - chosen.length);
+  takeFrom(special, quota - chosen.length);
 
-  const finalList = shuffle(state, chosen.slice(0, 8));
+  const finalList = shuffle(state, chosen.slice(0, quota));
   return finalList;
 }
 
@@ -116,42 +132,60 @@ export function ensureSeatHasPairCandidates2027(state: EngineState, seat: number
       if (q.viceId) occupied.add(q.viceId);
     }
   }
-  // 其他座位已占用或仍在其候选里未选的牌（为避免撞重，在候选互不重叠模式下只需排除他人已占用与自身候选之外保留他人候选可用）
   const othersCands = new Set<string>();
   for (const q of state.players) {
     if (q.seat !== seat) for (const id of state.candidates[q.seat] || []) othersCands.add(id);
   }
-  const myAvail = (state.candidates[seat] || []).filter(id => !occupied.has(id));
+  // 保留该座位现有未被占用且未与他人重叠的候选，保持位置不动（不整屏刷新！）
+  const cur = state.candidates[seat] || [];
+  const kept: string[] = [];
+  for (const id of cur) {
+    if (!occupied.has(id) && !othersCands.has(id) && !kept.includes(id) && G27_GENERALS[id]) kept.push(id);
+  }
+  const pool = (state.config.characterPoolIds || G27_POOL_IDS).filter(id => G27_GENERALS[id]);
+  // 补牌池严格排除所有他人候选与已占用，宁可候选少于 8 张也绝不发与他人重叠的牌
+  const freshPool = pool.filter(id => !occupied.has(id) && !othersCands.has(id) && !kept.includes(id));
+
   const hasValidPair = (ids: string[]): boolean => {
     for (const a of ids) for (const b of ids) if (a !== b && validatePair2027(a, b).ok) return true;
     return false;
   };
-  if (hasValidPair(myAvail)) return false;
+  const keptOk = hasValidPair(kept);
 
-  // 从池子排除他人已占用与保留他人候选后重发 8 张
-  const pool = state.config.characterPoolIds || G27_POOL_IDS;
-  const avail = pool.filter(id => !occupied.has(id) && !othersCands.has(id));
-  const fresh = dealCandidatesForSeat2027(state, seat, avail, new Set());
-  // 若补发仍因特殊池不足未形成对（极少见），强制放入一对可用同势力普通将
-  if (!hasValidPair(fresh)) {
-    const pairsPool = avail.filter(isNormalSingle2027);
-    outer: for (const a of pairsPool) {
-      for (const b of pairsPool) {
-        if (a !== b && G27_GENERALS[a].faction === G27_GENERALS[b].faction) {
-          fresh[0] = a; fresh[1] = b;
-          break outer;
+  let merged = kept.slice();
+  if (!keptOk) {
+    // 需要找一对合法对：优先从 kept 里挑一张 a，配一张 freshPool 里合法的 b
+    let pair: [string, string] | null = null;
+    for (const a of kept) {
+      const b = freshPool.find(x => x !== a && validatePair2027(a, x).ok);
+      if (b) { pair = [a, b]; break; }
+    }
+    if (!pair) {
+      // kept 里没有可作基础卡时，从 freshPool 里挑一对同势力普通将（主副均合法）
+      const fs = shuffle(state, freshPool.filter(isNormalSingle2027));
+      outer: for (let i = 0; i < fs.length; i++) {
+        for (let j = 0; j < fs.length; j++) {
+          if (i !== j && validatePair2027(fs[i], fs[j]).ok) { pair = [fs[i], fs[j]]; break outer; }
         }
       }
     }
+    if (pair) {
+      // 把 pair 放在前面保证一定保留，其余 kept 跟在后面（去重），其余位置从 freshPool 补足不重叠
+      const out: string[] = [];
+      for (const id of [...pair, ...kept]) if (!out.includes(id)) out.push(id);
+      merged = out.slice(0, 8);
+    }
   }
-  state.candidates[seat] = Array.from(new Set(fresh)).slice(0, 8);
-  while (state.candidates[seat].length < 8) {
-    const extra = pool.find(id => !state.candidates[seat].includes(id) && !occupied.has(id));
-    if (!extra) break;
-    state.candidates[seat].push(extra);
+  if (merged.length < 8) {
+    const spare = dealCandidatesForSeat2027(state, seat, freshPool.filter(id => !merged.includes(id)), new Set(), 8 - merged.length);
+    for (const id of spare) if (merged.length < 8 && !merged.includes(id)) merged.push(id);
   }
-  bump(state);
-  return true;
+  const changed = merged.length !== cur.length || merged.some((v, idx) => v !== cur[idx]);
+  if (changed) {
+    state.candidates[seat] = merged;
+    bump(state);
+  }
+  return changed;
 }
 
 export function finalize2027(state: EngineState, autoAdvance = true): void {

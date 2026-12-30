@@ -161,7 +161,13 @@ export function botTryGz2027Active(state: EngineState, seat: number): GameComman
     if (!b.enabled) continue;
     const params = (b as any).aiParams as { cardUids?: string[]; targetSeats?: number[]; option?: string } | undefined;
     const cardUids = params?.cardUids ?? [];
-    const targetSeats = params?.targetSeats ?? [];
+    let targetSeats = params?.targetSeats ?? [];
+    // 战术守卫：调归若会把所有其它未移出的存活角色移出，导致本回合无其它可攻击目标，则跳过本次发动（防止单挑互相移出空转）
+    if (b.skillId === "g27_diaogui") {
+      const aliveOthers = alivePlayers(state).filter(q => q.seat !== p.seat && !q.flags.removedUntilTurnEnd);
+      const remAfter = aliveOthers.filter(q => !targetSeats.includes(q.seat));
+      if (aliveOthers.length > 0 && remAfter.length === 0) continue;
+    }
     const v = validateActiveSkill(state, seat, b.skillId, cardUids, targetSeats, params?.option);
     if (v.ok) {
       return { kind: "activate_skill", skillId: b.skillId, cardUids, targetSeats, ...(params?.option ? { option: params.option } : {}) };
@@ -184,8 +190,9 @@ export function botTryGz2027NewTrick(state: EngineState, seat: number): GameComm
       const t = others.find(q => Object.keys(q.equip).length > 0 && isEnemyFor2027(state, p, q));
       if (t) candidates.push({ name: "shuiyanqijun", targets: [t.seat] });
     } else if (c.name === "diaohulishan") {
-      // 调虎离山优先对敌方核心或集火目标使用（或对自己/队友保护用但 AI 简化对敌使用）
-      const ts = others.filter(q => isEnemyFor2027(state, p, q)).slice(0, 2).map(q => q.seat);
+      // 调虎离山用于在集火其它敌人时移走干扰者；严禁把唯一可打的敌人移出导致自己回合无目标可杀（残局互相移出空转）
+      const enemies = others.filter(q => isEnemyFor2027(state, p, q) && !q.flags.removedUntilTurnEnd);
+      const ts = enemies.filter(q => others.filter(o => o.seat !== q.seat && !o.flags.removedUntilTurnEnd).length > 0).slice(0, 2).map(q => q.seat);
       if (ts.length > 0) candidates.push({ name: "diaohulishan", targets: ts });
     } else if (c.name === "lulitongxin") {
       candidates.push({ name: "lulitongxin", targets: [] });

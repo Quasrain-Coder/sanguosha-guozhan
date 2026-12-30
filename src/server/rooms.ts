@@ -358,8 +358,7 @@ export class Room {
       case "start_game": {
         if (!isHost) return "只有房主可以开始游戏";
         if (this.status !== "lobby") return "当前不在等待大厅中";
-        this.startGame();
-        return null;
+        return this.startGame();
       }
       case "rematch": {
         if (!isHost) return "只有房主可以发起再来一局";
@@ -397,7 +396,52 @@ export class Room {
     return `武将${target + 1}(AI)`;
   }
 
-  startGame(): void {
+  // 估算按当前分包与禁势力规则下，候选人池在【最不利禁势力结果】下至少能剩多少张武将牌（用于保证不重叠发牌）
+  private minExclusiveCandidatePoolSize(): number {
+    if (this.ruleset === "classic") return 40;
+    if (this.ruleset === "v2") {
+      const { GENERALS } = requireGeneralsData();
+      const { ALL_V2_GENERAL_IDS } = requireV2MetaLocal();
+      return ALL_V2_GENERAL_IDS.filter(id => {
+        const pack = GENERALS[id]?.pack || "standard";
+        if (pack === "standard") return true;
+        return !this.enabledPacks || this.enabledPacks.includes(pack);
+      }).length;
+    }
+    // gz2027：按勾选分包过滤后，枚举 5 个势力各被禁一次时的剩余普通候选将数量取最小值（考虑晋未入池时不会禁晋）
+    const { G27_POOL_IDS, G27_GENERALS } = requireG27PoolData();
+    const packSet = this.enabledPacks && this.enabledPacks.length > 0 ? new Set(this.enabledPacks) : null;
+    const base = G27_POOL_IDS.filter(id => (!packSet || packSet.has(G27_GENERALS[id]?.pack || "")) && !G27_GENERALS[id]?.isLord);
+    const facs = ["wei", "shu", "wu", "qun", "jin"];
+    const hasJin = base.some(id => G27_GENERALS[id]?.faction === "jin");
+    let minLeft = base.length;
+    for (const bf of facs) {
+      if (this.allowFiveFactions) {
+        if (this.allowFiveFactions) { minLeft = Math.min(minLeft, base.length); continue; }
+      }
+      if (bf === "jin" && !hasJin) continue;
+      const left = base.filter(id => {
+        const g = G27_GENERALS[id];
+        const f = g.faction;
+        if (f === bf) return false;
+        if (g.isDouble && g.factions && (g.factions as string[]).includes(bf)) {
+          // 双势力含禁势力被剔除（与 buildPool2027 保持一致）
+          return false;
+        }
+        return true;
+      }).length;
+      minLeft = Math.min(minLeft, left);
+    }
+    if (this.allowFiveFactions) return base.length;
+    return minLeft;
+  }
+
+  startGame(): string | null {
+    const minPool = this.minExclusiveCandidatePoolSize();
+    const needed = this.playerCount * 5; // 每人至少 5 张互不重叠候选（保证含一对同势力且绝不重复发牌）
+    if (minPool < needed) {
+      return `当前勾选武将池可用约 ${minPool} 张，不足以 ${this.playerCount} 名玩家进行【全场不重叠选将】（每人至少需 5 张、共需 ${needed} 张）。请多勾选几个武将扩展包再开局。`;
+    }
     this.clearTimers();
     // 空座位自动补 AI 机器人
     for (let i = 0; i < this.seats.length; i++) {
@@ -430,6 +474,7 @@ export class Room {
     this.lastActivity = Date.now();
     this.broadcastNow();
     this.pump();
+    return null;
   }
 
   // 游戏内指令入口
@@ -774,3 +819,10 @@ export function sanitizeNickname(raw: unknown): string {
   const s = raw.replace(/[\u0000-\u001f<>]/g, "").trim().slice(0, 16);
   return s || "无名玩家";
 }
+
+import { GENERALS as _GEN } from "../engine/data/generals";
+import { ALL_V2_GENERAL_IDS as _ALLV2 } from "../engine/data/generalBase";
+import { G27_POOL_IDS as _G27P, G27_GENERALS as _G27G } from "../engine/gz2027/data2027";
+function requireGeneralsData() { return { GENERALS: _GEN }; }
+function requireV2MetaLocal() { return { ALL_V2_GENERAL_IDS: _ALLV2 }; }
+function requireG27PoolData() { return { G27_POOL_IDS: _G27P, G27_GENERALS: _G27G }; }

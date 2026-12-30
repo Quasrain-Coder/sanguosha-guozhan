@@ -114,15 +114,15 @@ registerGz2027Followup("g27_dying_precheck", (state, ctx) => {
   }
 
   if (ctx.stage === "wanwei") {
-    // 卞夫人挽危：每回合限一次，当与你势力相同的其他角色进入濒死状态时，你可以交给其至多三张牌，当其脱离濒死时你获得等量的牌
-    const b = alivePlayers(state).find(q => isShownGeneralSkill(state, q, "g27_wanwei") && q.seat !== dyingP.seat && sameFaction2027(state, q, dyingP) && (q.counters?.wanweiTurn || 0) !== state.turnNumber && ownTotalCount(q) > 0);
+    // 卞夫人挽危：每回合限一次，当与你势力相同的其他角色进入濒死状态时，你可以交给其至多三张牌，当其脱离濒死时你摸等量的牌
+    const b = alivePlayers(state).find(q => isShownGeneralSkill(state, q, "g27_wanwei") && q.seat !== dyingP.seat && sameFaction2027(state, q, dyingP) && (q.counters?.wanweiTurn ?? -1) !== state.turnNumber && ownTotalCount(q) > 0);
     if (b) {
       b.counters = b.counters || {};
       b.counters.wanweiTurn = state.turnNumber;
       const allC = ownCardsList(b);
       ask27(state, {
         playerId: b.seat, tag: "choose_cards", title: "挽危",
-        prompt: `【挽危】同势力的${playerLabel(dyingP)}进入濒死！你可以交给其至多三张牌（若其最终脱离濒死，你获得等量的牌；也可点取消不发动）：`,
+        prompt: `【挽危】同势力的${playerLabel(dyingP)}进入濒死！你可以交给其至多三张牌（若其最终脱离濒死，你摸等量的牌；也可点取消不发动）：`,
         action: "g27_wanwei_give",
         canPass: true, ctx: { bSeat: b.seat, dyingSeat: dyingP.seat, ev },
         allowedCardUids: allC.map(c => c.uid), minCards: 1, maxCards: Math.min(3, allC.length),
@@ -206,11 +206,11 @@ registerGz2027Action("g27_wanwei_give", (state, _pid, ctx, input) => {
     const rem = takeCardsFromPlayer(state, b, input.cardUids);
     giveToPlayer2027(state, dy, rem);
     dy.counters = dy.counters || {};
-    // 记录挽危欠条：如果本次能脱离濒死，卞夫人将获得等量牌
+    // 记录挽危欠条：如果本次能脱离濒死，卞夫人将从牌堆摸等量牌
     dy.flags.wanweiPendingReturn = true;
     (dy.strLists = dy.strLists || {}).wanweiFrom = [String(b.seat)];
     (dy.counts = dy.counts || {}).wanweiReturnN = rem.length;
-    log(state, `${playerLabel(b)}【挽危】交给${playerLabel(dy)}${rem.length}张牌（若其脱离濒死将取回等量牌）`, "skill");
+    log(state, `${playerLabel(b)}【挽危】交给${playerLabel(dy)}${rem.length}张牌（若其脱离濒死你将摸等量牌）`, "skill");
   }
   pushNext(state, { type: "skill_followup", action: "g27_dying_precheck", ctx: { ev: ctx.ev, stage: "jizhao" } });
 });
@@ -301,22 +301,16 @@ registerGz2027Action("g27_dying_save_answer", (state, playerId, ctx, input) => {
 export function finishLeftDying2027(state: EngineState, savedSeat: number, sourceSeat: number | null, ev: DamageEvent): void {
   const saved = state.players[savedSeat];
   if (saved && saved.alive && saved.hp >= 1) {
-    // 卞夫人挽危取回等量牌
+    // 卞夫人挽危：队友脱离濒死时卞夫人摸等量牌
     if (saved.flags.wanweiPendingReturn) {
       saved.flags.wanweiPendingReturn = false;
       const fromSeat = Number((saved.strLists?.wanweiFrom || ["0"])[0]);
       const b = state.players[fromSeat];
       const n = saved.counts?.wanweiReturnN || 0;
       if (b && b.alive && saved.alive && n > 0) {
-        // 从脱离濒死角色手牌取回等量（不足则摸牌）
-        const takeN = Math.min(n, saved.hand.length);
-        if (takeN > 0) {
-          const rem = takeCardsFromPlayer(state, saved, saved.hand.slice(0, takeN).map(c => c.uid));
-          giveToPlayer2027(state, b, rem);
-        }
-        const shortfall = n - takeN;
-        if (shortfall > 0) drawCards(state, b, shortfall);
-        log(state, `【挽危】${playerLabel(saved)}脱离濒死，${playerLabel(b)}获得等量的牌（${n}张）！`, "skill");
+        // 官方卡面原文“当其脱离濒死时，你摸等量的牌”：卞夫人从牌堆摸等量牌，队友得到的救命牌留在队友手里
+        drawCards(state, b, n);
+        log(state, `【挽危】${playerLabel(saved)}脱离濒死，${playerLabel(b)}摸 ${n} 张牌！`, "skill");
       }
       delete saved.counts!.wanweiReturnN;
     }

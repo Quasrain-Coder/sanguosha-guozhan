@@ -2518,7 +2518,7 @@ export const G27_SKILL_DEFS: Record<string, SkillDef> = {
   "g27_wanwei": {
     "id": "g27_wanwei",
     "name": "挽危",
-    "desc": "每回合限一次，当与你势力相同的其他角色进入濒死状态时，你可以交给其至多三张牌。当其脱离濒死时，你获得等量的牌。",
+    "desc": "每回合限一次，当与你势力相同的其他角色进入濒死状态时，你可以交给其至多三张牌。当其脱离濒死时，你摸等量的牌。",
     "kind": "trigger"
   },
   "g27_yuejian": {
@@ -2592,7 +2592,7 @@ export const G27_SKILL_DEFS: Record<string, SkillDef> = {
   "g27_qiuan": {
     "id": "g27_qiuan",
     "name": "求安",
-    "desc": "当你受到伤害时，你可以将造成伤害的牌置于你的武将牌上，称为“函”（至多一张），然后防止此伤害。",
+    "desc": "当你受到伤害时，若你没有“函”，你可以将造成伤害的一张实体牌置于你的武将牌上，称为“函”，然后防止此伤害。",
     "kind": "trigger"
   },
   "g27_liangfan": {
