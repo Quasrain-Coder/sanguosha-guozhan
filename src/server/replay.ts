@@ -8,6 +8,7 @@ import type { Card } from "../shared/types";
 import type { EngineState } from "../engine/types";
 import { projectGameForPlayer } from "../engine/projection";
 import { GENERALS } from "../engine/data/generals";
+import type { PlayerActionEntry } from "./playerActions";
 
 export const REPLAY_FORMAT = "sgs-replay-v1";
 const MAX_STORED_REPLAYS = 100;
@@ -51,6 +52,7 @@ export interface ReplayFile {
   format: typeof REPLAY_FORMAT;
   meta: ReplayMeta;
   frames: ReplayFrame[];
+  actions?: PlayerActionEntry[]; // 各玩家操作流水（含复盘详情，仅终局落盘保存）
 }
 
 export function defaultReplayDir(): string {

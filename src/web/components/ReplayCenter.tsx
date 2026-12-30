@@ -31,10 +31,23 @@ export interface ReplayFrameData {
   god: { mainId: string | null; viceId: string | null; hand: Card[] }[];
 }
 
+export interface ReplayActionItem {
+  id: number;
+  seat: number;
+  playerName: string;
+  source: "player" | "auto" | "timeout";
+  category: string;
+  text: string;
+  detailText?: string;
+  tsOffsetMs: number;
+  logSeqAfter: number;
+}
+
 export interface ReplayFileData {
   format: string;
   meta: ReplayMetaData;
   frames: ReplayFrameData[];
+  actions?: ReplayActionItem[];
 }
 
 function getAuthHeaders(): Record<string, string> {
@@ -245,6 +258,9 @@ export function ReplayPlayerView(props: {
   const [speed, setSpeed] = useState<number>(2);
   const [perspective, setPerspective] = useState<"god" | number>("god");
   const [focusHandSeat, setFocusHandSeat] = useState<number | null>(null); // 上帝视角下手动指定看哪家的手牌
+  const [rightTab, setRightTab] = useState<"actions" | "logs">(replay.actions && replay.actions.length > 0 ? "actions" : "logs");
+  const [actionSeatFilter, setActionSeatFilter] = useState<number | null>(null);
+  const [onlySelfManual, setOnlySelfManual] = useState(false);
   const logListRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
@@ -275,7 +291,7 @@ export function ReplayPlayerView(props: {
   useEffect(() => {
     // 滚动右侧战报列表到底部（当前最新一步）
     if (logListRef.current) logListRef.current.scrollTop = logListRef.current.scrollHeight;
-  }, [idx]);
+  }, [idx, rightTab]);
 
   const frame = frames[Math.min(idx, frames.length - 1)];
   const pubPlayers: any[] = frame.view.players || [];
@@ -322,6 +338,28 @@ export function ReplayPlayerView(props: {
   const recentLogs = useMemo(() => {
     return frames.slice(Math.max(0, idx - 45), idx + 1);
   }, [frames, idx]);
+
+  const allActions = replay.actions || [];
+  const filteredActions = useMemo(() => {
+    return allActions.filter(a => {
+      if (actionSeatFilter !== null && a.seat !== actionSeatFilter) return false;
+      if (onlySelfManual && a.source !== "player") return false;
+      return true;
+    });
+  }, [allActions, actionSeatFilter, onlySelfManual]);
+  const curLogSeq = frame.logSeq;
+  // 当前回放进度下最近发生的一条操作高亮
+  let activeActionId: number | null = null;
+  for (const a of filteredActions) {
+    if (a.logSeqAfter <= curLogSeq) activeActionId = a.id;
+    else break;
+  }
+  const jumpToAction = (a: ReplayActionItem) => {
+    setPlaying(false);
+    let target = frames.findIndex(f => f.logSeq >= a.logSeqAfter);
+    if (target < 0) target = frames.length - 1;
+    setIdx(target);
+  };
 
   const rulesetLabel = replay.meta.rulesetLabel || (replay.meta.ruleset === "gz2027" ? "2027国战典藏版" : replay.meta.ruleset === "v2" ? "国战标准/全扩" : "国战规则");
 
@@ -459,22 +497,67 @@ export function ReplayPlayerView(props: {
         </div>
 
         <div className="replay-log-col">
-          <div className="row space-between" style={{ fontSize: 12, marginBottom: 4 }}>
-            <b className="gold-text">实时战报（点任意条跳转）</b>
-            <span className="muted">牌堆余 {frame.view.deckCount ?? "—"}</span>
+          <div className="row" style={{ gap: 4, marginBottom: 6 }}>
+            <button className={`btn btn-sm ${rightTab === "actions" ? "btn-primary" : ""}`} style={{ flex: 1, fontSize: 12, padding: "3px 6px" }} onClick={() => setRightTab("actions")}>
+              玩家操作 ({allActions.length})
+            </button>
+            <button className={`btn btn-sm ${rightTab === "logs" ? "btn-primary" : ""}`} style={{ flex: 1, fontSize: 12, padding: "3px 6px" }} onClick={() => setRightTab("logs")}>
+              结算战报
+            </button>
           </div>
-          <div className="replay-log-list" ref={logListRef}>
-            {recentLogs.map(l => (
-              <div
-                key={`${l.index}_${l.logSeq}`}
-                className={`replay-log-item log-${l.logKind} ${l.index === idx ? "is-current" : ""}`}
-                onClick={() => { setPlaying(false); setIdx(l.index); }}
-              >
-                <span className="muted" style={{ fontSize: 10, marginRight: 5 }}>#{l.index + 1}</span>
-                {l.logText}
+          {rightTab === "actions" ? (
+            <>
+              <div className="action-filter-bar">
+                <select value={actionSeatFilter === null ? "" : String(actionSeatFilter)} onChange={e => setActionSeatFilter(e.target.value === "" ? null : Number(e.target.value))}>
+                  <option value="">全部玩家</option>
+                  {pubPlayers.map((p, i) => <option key={i} value={i}>只看 {i + 1}号·{p.name}</option>)}
+                </select>
+                <label style={{ display: "flex", alignItems: "center", gap: 3, fontSize: 11, color: "#e5d4ac", cursor: "pointer" }}>
+                  <input type="checkbox" checked={onlySelfManual} onChange={e => setOnlySelfManual(e.target.checked)} />
+                  只看本人
+                </label>
               </div>
-            ))}
-          </div>
+              <div className="replay-log-list" ref={logListRef}>
+                {filteredActions.length === 0 ? (
+                  <div className="muted" style={{ fontSize: 12, padding: 8 }}>没有符合筛选条件的操作记录</div>
+                ) : filteredActions.map(a => (
+                  <div
+                    key={a.id}
+                    className={`player-action-item cat-${a.category} ${a.id === activeActionId ? "is-current" : ""}`}
+                    onClick={() => jumpToAction(a)}
+                    title={`点击跳转到该操作对应画面（第${Math.round(a.tsOffsetMs / 1000)}秒）`}
+                  >
+                    <div className="pa-head">
+                      <span className={`src-badge src-${a.source}`}>
+                        {a.source === "player" ? "本人" : a.source === "auto" ? "托管/AI" : "超时"}
+                      </span>
+                      <b className="pa-who">{a.playerName}</b>
+                    </div>
+                    <div className="pa-body">{a.detailText || a.text}</div>
+                  </div>
+                ))}
+              </div>
+            </>
+          ) : (
+            <>
+              <div className="row space-between" style={{ fontSize: 11, marginBottom: 4, color: "#cbb894" }}>
+                <span>点任意条跳转画面</span>
+                <span>牌堆余 {frame.view.deckCount ?? "—"}</span>
+              </div>
+              <div className="replay-log-list" ref={logListRef}>
+                {recentLogs.map(l => (
+                  <div
+                    key={`${l.index}_${l.logSeq}`}
+                    className={`replay-log-item log-${l.logKind} ${l.index === idx ? "is-current" : ""}`}
+                    onClick={() => { setPlaying(false); setIdx(l.index); }}
+                  >
+                    <span className="muted" style={{ fontSize: 10, marginRight: 5 }}>#{l.index + 1}</span>
+                    {l.logText}
+                  </div>
+                ))}
+              </div>
+            </>
+          )}
           <div className="muted" style={{ fontSize: 10, marginTop: 6 }}>快捷键：空格 播放/暂停 · ←/→ 上/下一步 · Esc 退出</div>
         </div>
       </div>

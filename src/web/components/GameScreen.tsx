@@ -59,7 +59,9 @@ export function GameScreen(props: {
   const [showPeeks, setShowPeeks] = useState(false);
   const [showDiscard, setShowDiscard] = useState(false);
   const [showFullLog, setShowFullLog] = useState(false);
-  const [logFilter, setLogFilter] = useState<"all" | "combat" | "skill" | "play">("all");
+  const [logFilter, setLogFilter] = useState<"all" | "combat" | "skill" | "play" | "actions">("all");
+  const [logActSeat, setLogActSeat] = useState<number | null>(null);
+  const [logOnlySelf, setLogOnlySelf] = useState(false);
   const [activeSkill, setActiveSkill] = useState<ActiveSkillOption | null>(null);
   const [showMark, setShowMark] = useState(false);
   const [selectedUids, setSelectedUids] = useState<string[]>([]);
@@ -698,20 +700,56 @@ export function GameScreen(props: {
           <div className="modal-backdrop" onClick={() => setShowFullLog(false)}>
             <div className="modal" role="dialog" aria-label="战局纪要" onClick={e => e.stopPropagation()} style={{ display: "flex", flexDirection: "column", maxHeight: "88dvh" }}>
               <div className="modal-title">
-                <span>战局纪要（{filtered.length}/{game.logs.length} 条）</span>
+                <span>{logFilter === "actions" ? `玩家操作记录（公开安全版）` : `战局纪要（${filtered.length}/${game.logs.length} 条）`}</span>
                 <button className="btn btn-sm" onClick={() => setShowFullLog(false)}>关闭</button>
               </div>
               <div className="log-filter-bar">
-                {([["all", "全部"], ["combat", "伤害·阵亡"], ["skill", "技能发动"], ["play", "出牌结算"]] as const).map(([k, lab]) => (
+                {([["all", "全部"], ["combat", "伤害·阵亡"], ["skill", "技能发动"], ["play", "出牌结算"], ["actions", "玩家操作"]] as const).map(([k, lab]) => (
                   <button key={k} className={`btn btn-sm ${logFilter === k ? "btn-primary" : ""}`} onClick={() => setLogFilter(k)}>{lab}</button>
                 ))}
               </div>
-              <div className="log-box" ref={logRef} style={{ flex: 1, minHeight: 0, overflowY: "auto" }}>
-                {filtered.map(l => {
-                  const major = l.kind === "death" || l.kind === "win" || /君主升变|亡国|鏖战模式/.test(l.text);
-                  return <div key={l.seq} className={`log-entry log-${l.kind || "play"} ${major ? "log-major-gold" : ""}`}>{l.text}</div>;
-                })}
-              </div>
+              {logFilter === "actions" ? (() => {
+                const pubActs = (room.recentActions || []).filter(a => {
+                  if (logActSeat !== null && a.seat !== logActSeat) return false;
+                  if (logOnlySelf && a.source !== "player") return false;
+                  return true;
+                });
+                return (
+                  <>
+                    <div className="action-filter-bar" style={{ marginBottom: 8 }}>
+                      <select value={logActSeat === null ? "" : String(logActSeat)} onChange={e => setLogActSeat(e.target.value === "" ? null : Number(e.target.value))} style={{ padding: "4px 8px", fontSize: 12 }}>
+                        <option value="">全部玩家</option>
+                        {game.players.map((p, i) => <option key={i} value={i}>只看 {i + 1}号·{p.name}</option>)}
+                      </select>
+                      <label style={{ display: "flex", alignItems: "center", gap: 4, fontSize: 12, cursor: "pointer" }}>
+                        <input type="checkbox" checked={logOnlySelf} onChange={e => setLogOnlySelf(e.target.checked)} />
+                        只看本人操作（隐藏托管/AI/超时）
+                      </label>
+                    </div>
+                    <div className="log-box" style={{ flex: 1, minHeight: 0, overflowY: "auto" }}>
+                      {pubActs.length === 0 ? (
+                        <div className="muted" style={{ padding: 12, fontSize: 12 }}>暂无玩家操作记录（开局或刷新后产生的操作会自动记录在这里）</div>
+                      ) : pubActs.map(a => (
+                        <div key={a.id} className="player-action-item">
+                          <div className="pa-head">
+                            <span className={`src-badge src-${a.source}`}>{a.source === "player" ? "本人" : a.source === "auto" ? "托管/AI" : "超时"}</span>
+                            <b className="pa-who">{a.playerName}</b>
+                          </div>
+                          <div className="pa-body">{a.text}</div>
+                        </div>
+                      ))}
+                      <div className="muted" style={{ fontSize: 11, marginTop: 6 }}>提示：为保护暗将与手牌隐私，实时模式只显示公开安全操作；整局结束后可在「观看本局回放」中查看含选牌与双将详情的完整操作流。</div>
+                    </div>
+                  </>
+                );
+              })() : (
+                <div className="log-box" ref={logRef} style={{ flex: 1, minHeight: 0, overflowY: "auto" }}>
+                  {filtered.map(l => {
+                    const major = l.kind === "death" || l.kind === "win" || /君主升变|亡国|鏖战模式/.test(l.text);
+                    return <div key={l.seq} className={`log-entry log-${l.kind || "play"} ${major ? "log-major-gold" : ""}`}>{l.text}</div>;
+                  })}
+                </div>
+              )}
             </div>
           </div>
         );

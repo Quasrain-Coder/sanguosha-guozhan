@@ -48,6 +48,7 @@ import {
 } from "./phaseFlow";
 import { executeActiveSkill } from "./skillsActive";
 import { shuffle } from "./prng";
+import { snapshotForCommandObserver, notifyCommandExecuted } from "./commandObserver";
 import { ALL_V2_GENERAL_IDS } from "./data/generalBase";
 import { isV2Engine, V1_CLASSIC_POOL_IDS } from "./v2/meta";
 import { recalcHpLimitForState } from "./v2/stateOps";
@@ -533,8 +534,20 @@ export interface DispatchOptions {
   autoAdvance?: boolean;
 }
 
-// 外部玩家指令入口（返回 ok / reason；默认内部自动 advance 推进队列）
+// 外部玩家指令入口（统一包装：记录所有来源的成功指令供操作流水与回放使用）
 export function dispatch(
+  state: EngineState,
+  playerId: number,
+  cmd: GameCommand,
+  opts?: DispatchOptions
+): { ok: boolean; reason?: string } {
+  const before = snapshotForCommandObserver(state, playerId, cmd);
+  const res = dispatchCore(state, playerId, cmd, opts);
+  if (res.ok) notifyCommandExecuted(state, playerId, cmd, before);
+  return res;
+}
+
+function dispatchCore(
   state: EngineState,
   playerId: number,
   cmd: GameCommand,

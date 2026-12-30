@@ -304,6 +304,16 @@ export interface RoomSeatView {
   isHost: boolean;
 }
 
+export interface PublicPlayerAction {
+  id: number;
+  seat: number;
+  playerName: string;
+  source: "player" | "auto" | "timeout"; // 本人手动 / 托管或AI代打 / 超时系统代打
+  category: "play" | "respond" | "skill" | "reveal" | "choose" | "end" | "pass" | "mark";
+  text: string; // 实时安全的公开操作描述（绝不含暗将名、他人手牌或未公开选牌细节）
+  tsOffsetMs: number;
+}
+
 export interface RoomView {
   roomId: string;
   status: "lobby" | "playing" | "over";
@@ -318,6 +328,7 @@ export interface RoomView {
   game: GameView | null;
   allowFiveFactions?: boolean;
   enabledPacks?: string[]; // 已勾选的武将扩展包（缺省表示该规则包全量开启）
+  recentActions?: PublicPlayerAction[]; // 本局最近玩家操作流水（公开安全视图）
 }
 
 export type ClientMessage =
