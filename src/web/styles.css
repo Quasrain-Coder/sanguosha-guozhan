@@ -1181,13 +1181,13 @@ input:focus, select:focus { border-color: var(--gold); box-shadow: 0 0 0 2px rgb
 
 /* 选将界面：8 候选时桌面 4×2 整齐两排，一屏可见所有卡与出战按钮 */
 @media (min-width: 960px) {
-  .choose-heroes-grid.cand-count-8 { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
-  .choose-heroes-grid.cand-count-8 .hero-cand-art { aspect-ratio: auto; height: 142px; }
-  .choose-heroes-grid.cand-count-8 .hero-cand-art img { object-position: center 16%; }
-  .choose-heroes-grid.cand-count-8 .hero-cand-body { padding: 6px 9px 8px; }
-  .choose-heroes-grid.cand-count-8 .hero-cand-name { font-size: 19px; margin-bottom: 2px; }
-  .choose-heroes-grid.cand-count-8 .hero-skill-row { font-size: 11.5px; line-height: 1.34; margin-top: 3px; }
-  .choose-heroes-grid.cand-count-8 .hero-skill-desc { -webkit-line-clamp: 2; }
+  .choose-heroes-grid.cand-count-8, .choose-heroes-grid.cand-count-7 { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
+  .choose-heroes-grid.cand-count-8 .hero-cand-art, .choose-heroes-grid.cand-count-7 .hero-cand-art { aspect-ratio: auto; height: 142px; }
+  .choose-heroes-grid.cand-count-8 .hero-cand-art img, .choose-heroes-grid.cand-count-7 .hero-cand-art img { object-position: center 16%; }
+  .choose-heroes-grid.cand-count-8 .hero-cand-body, .choose-heroes-grid.cand-count-7 .hero-cand-body { padding: 6px 9px 8px; }
+  .choose-heroes-grid.cand-count-8 .hero-cand-name, .choose-heroes-grid.cand-count-7 .hero-cand-name { font-size: 19px; margin-bottom: 2px; }
+  .choose-heroes-grid.cand-count-8 .hero-skill-row, .choose-heroes-grid.cand-count-7 .hero-skill-row { font-size: 11.5px; line-height: 1.34; margin-top: 3px; }
+  .choose-heroes-grid.cand-count-8 .hero-skill-desc, .choose-heroes-grid.cand-count-7 .hero-skill-desc { -webkit-line-clamp: 2; }
   .choose-stage { padding-bottom: 10px; }
 }
 .choose-progress .badge-green { color: #d7fbe0; }

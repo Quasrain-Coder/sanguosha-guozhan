@@ -90,14 +90,11 @@ export function createGame(
   const candidates: Record<number, string[]> = {};
   const usedCand = new Set<string>();
   const baseQuota = Math.min(CANDIDATE_COUNT, Math.max(2, Math.floor(pool.length / Math.max(1, n))));
+  // 所有座位统一额度 choiceQuota（与太阳神国战 qMin(max_choice, (total-existed)/n) 一致：池子均分足够8则8，否则统一均分不厚此薄彼）
+  const choiceQuota = Math.min(CANDIDATE_COUNT, Math.max(2, Math.floor(pool.length / Math.max(1, n))));
   for (let pIdx = 0; pIdx < n; pIdx++) {
-    const remainingSeats = n - pIdx;
     const poolLeft = pool.filter(id => !usedCand.has(id));
-    // 公平额度：尽量每座位拿满 baseQuota，但不挤占后面座位的基础额度；若池子仍富余可补到 8
-    const minNeedLater = (remainingSeats - 1) * baseQuota;
-    const fairQuota = poolLeft.length - minNeedLater < baseQuota
-      ? Math.max(0, poolLeft.length - minNeedLater)
-      : Math.min(CANDIDATE_COUNT, poolLeft.length - minNeedLater);
+    const fairQuota = choiceQuota;
     const tmpS: any = { rngState: rngHolder.rngState };
     let list: string[] = [];
     if (ruleset === "gz2027") {

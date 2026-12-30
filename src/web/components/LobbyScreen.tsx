@@ -14,6 +14,7 @@ export function LobbyScreen(props: {
   const isHost = room.hostSeat !== null && room.hostSeat === room.mySeat;
   const mySeatInfo = room.mySeat !== null ? room.seats[room.mySeat] : null;
   const [inviteCopied, setInviteCopied] = useState(false);
+  const isStd60 = room.ruleset === "v2" && Array.isArray(room.enabledPacks) && room.enabledPacks.length === 1 && room.enabledPacks[0] === "standard";
 
   const inviteUrl = `${getBaseUrlForInvite()}?room=${room.roomId}`;
 
@@ -48,15 +49,22 @@ export function LobbyScreen(props: {
           <div className="row" style={{ gap: 8 }}>
             <span className="muted">规则包：</span>
             <span className="badge badge-gold" style={{ fontSize: 13, padding: "3px 10px" }}>
-              {room.ruleset === "gz2027" ? "三国杀·国战典藏2027版（156将池·晋·双势力·君主）" : room.ruleset === "v2" ? "国战 V2 四包全扩（92将）" : "经典 V1（40将）"}
+              {room.ruleset === "gz2027" ? "三国杀·国战典藏2027版（156将池·晋·双势力·君主）" : isStd60 ? "标准版·国战标准包60将（太阳神标准 · 108标准牌）" : room.ruleset === "v2" ? "国战分包/全扩（基础60将+勾选扩展包）" : "旧版精简 V1（40将·怀旧）"}
             </span>
-            {room.ruleset === "gz2027" ? <span className="muted" style={{ fontSize: 11 }}>{room.allowFiveFactions ? "五势力全上阵" : "官方默认每局随机禁 1 势力"}</span> : room.ruleset === "v2" ? <span className="muted" style={{ fontSize: 11 }}>队列/围攻/阵法/军令/变更副将/鏖战已开启</span> : null}
+            {room.ruleset === "gz2027" ? <span className="muted" style={{ fontSize: 11 }}>{room.allowFiveFactions ? "五势力全上阵" : "官方默认每局随机禁 1 势力"}</span> : isStd60 ? <span className="muted" style={{ fontSize: 11 }}>魏蜀吴群各15将完整标准包 · 候选全场互不重叠</span> : room.ruleset === "v2" ? <span className="muted" style={{ fontSize: 11 }}>按下方勾选扩展包扩展将池</span> : null}
           </div>
           {isHost ? (
             <div className="row" style={{ gap: 6, flexWrap: "wrap" }}>
               <button className={`btn btn-sm ${room.ruleset === "gz2027" ? "btn-primary" : ""}`} onClick={() => props.onSend({ type: "set_room_config", ruleset: "gz2027" })}>2027典藏版</button>
-              <button className={`btn btn-sm ${room.ruleset === "v2" ? "btn-primary" : ""}`} onClick={() => props.onSend({ type: "set_room_config", ruleset: "v2" })}>V2 四包(92将)</button>
-              <button className={`btn btn-sm ${room.ruleset === "classic" ? "btn-primary" : ""}`} onClick={() => props.onSend({ type: "set_room_config", ruleset: "classic" })}>经典(40将)</button>
+              <button
+                className={`btn btn-sm ${isStd60 ? "btn-primary" : ""}`}
+                title="国战标准包完整 60 将（与太阳神三国杀国战标准包一致）+ 108 张标准牌堆，不加势备牌"
+                onClick={() => props.onSend({ type: "set_room_config", ruleset: "v2", enabledPacks: ["standard"] })}
+              >
+                标准版(60将)
+              </button>
+              <button className={`btn btn-sm ${room.ruleset === "v2" && !isStd60 ? "btn-primary" : ""}`} onClick={() => props.onSend({ type: "set_room_config", ruleset: "v2" })}>四包全扩(92将)</button>
+              <button className={`btn btn-sm btn-ghost ${room.ruleset === "classic" ? "btn-primary" : ""}`} title="旧版精简 40 将（非完整标准包）" onClick={() => props.onSend({ type: "set_room_config", ruleset: "classic" })}>旧40将怀旧</button>
               {room.ruleset === "gz2027" ? (
                 <button
                   role="switch"
@@ -191,9 +199,11 @@ export function LobbyScreen(props: {
           <div className="muted mt8">
             {room.ruleset === "gz2027"
               ? `规则：三国杀·国战典藏2027版（164 张牌堆，当前勾选武将包池 · 支持晋势力/双势力/君主/野心家/群狼变更副将/鏖战桃当酒与事件牌）。${room.allowFiveFactions ? "本房已开启五势力全开（魏蜀吴群晋同时上阵）。" : "本房按官方推荐开局随机禁用 1 个势力（可在上方开启五势力全开）。"}`
-              : room.ruleset === "v2"
-                ? "规则：国战 V2 四包全扩（92 将池 + 队列/围攻/阵法/军令/变更副将/鏖战规则，【桃】在鏖战下可当杀或闪）。"
-                : "规则：经典 108 张牌堆 + 经典 40 将；首次明置武将者获得「先驱」标记。"}
+              : isStd60
+                ? "规则：太阳神标准国战标准包（完整 60 将：魏蜀吴群各 15）+ 经典 108 张标准牌堆，候选全场互不重叠（8人局每人7张、其余人数8张）；候选零重叠绝不撞将。"
+                : room.ruleset === "v2"
+                ? "规则：国战基础60将+下方勾选扩展包（支持队列/围攻/阵法/军令/变更副将等机制，按勾入武将生效）。"
+                : "规则：旧版精简 40 将 + 108 张牌堆（非完整标准包，推荐切换「标准版(60将)」）。"}
             对局中你关闭浏览器也不会中断游戏，重开链接即可回来。
           </div>
         </div>

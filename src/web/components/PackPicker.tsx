@@ -28,8 +28,8 @@ export function PackPicker(props: {
   };
 
   const requiredOnly = defs.filter(p => p.required).map(p => p.id);
-  // 2027 全场候选互不重叠，每人 8 张候选，将池偏小时后排座位候选会减少；V2 允许重叠，门槛更低
-  const recommend = props.ruleset === "gz2027" ? props.playerCount * 8 : 16;
+  // 所有规则包候选全场互不重叠：低于每人 5 张建议池规模时提示（开局限配已由服务端校验）
+  const recommend = props.playerCount * 5;
   const tooSmall = total < recommend;
 
   if (defs.length <= 1) {
@@ -84,7 +84,7 @@ export function PackPicker(props: {
       {tooSmall ? (
         <div className="pack-warn">
           当前仅 {total} 将，少于 {props.playerCount} 人局建议的 {recommend} 将
-          {props.ruleset === "gz2027" ? "（2027 候选全场不重叠，后排座位候选将数会减少）" : ""}，建议多勾选几个扩展包。
+          （候选全场互不重叠，池太小将无法保证每人充足候选），建议多勾选几个扩展包。
         </div>
       ) : null}
     </div>
