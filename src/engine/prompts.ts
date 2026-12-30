@@ -170,7 +170,8 @@ export function answerPrompt(state: EngineState, playerId: number, cmd: PromptAn
     if (isPass && !pending.canPass) return { ok: false, reason: "此提示不能取消，请选择一项执行" };
     return answerGz2027Prompt(state, playerId, pending, cmd, isPass);
   }
-  if (isV2Engine(state) && v2Act && V2_ANSWER_ACTIONS.has(v2Act)) {
+  // 对精确白名单 action 直接走 V2 应答器（classic 下复用断肠/礼让等 V2 提示时同样适用）
+  if (v2Act && V2_ANSWER_ACTIONS.has(v2Act)) {
     if (isPass && !pending.canPass) {
       // 部分选装备提示 AI/超时可能先尝试 pass：若 canPass=false 拒绝并允许重新作答
       return { ok: false, reason: "此项为必选提示，请选择符合要求的选项" };
@@ -539,6 +540,10 @@ export function answerPrompt(state: EngineState, playerId: number, cmd: PromptAn
           pushNext(state, pending.data.v2NextStep);
         } else {
           pushNext(state, { type: "phase_end", seat: playerId });
+          // classic 下孔融【礼让】：本次因弃置入弃牌堆的牌可交给其他角色（推在 phase_end 前优先结算）
+          if (!isV2Engine(state) && state.ruleset === "classic" && isShownGeneralSkill(state, me, "lirang") && removed.length > 0 && alivePlayers(state).some(q => q.seat !== playerId)) {
+            pushNext(state, { type: "skill_followup", action: "v2_lirang_entry", ctx: { seat: playerId, uids: removed.map(c => c.uid) } });
+          }
         }
       }
       return { ok: true };
