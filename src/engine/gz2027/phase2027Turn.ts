@@ -98,11 +98,13 @@ export function runGz2027StartTurn(state: EngineState, inputSeat: number): void 
     }
   }
 
-  // 2. 轮次推进判断（每轮第一个行动的存活角色）
+  // 2. 轮次推进判断：每绕座位环一圈回到首个存活座位记为新一轮（用上一回合行动座位判定是否绕完一圈，避免 lastRoundLeaderSeat 卡死）
   state.roundCounter = state.roundCounter || 0;
+  const prevSeatBeforeTurn = state.currentTurn;
   const aliveSeatsSorted = alivePlayers(state).map(q => q.seat).sort((a, b) => a - b);
   const firstAliveSeat = aliveSeatsSorted[0];
-  if (state.roundCounter === 0 || (seat === firstAliveSeat && state.lastRoundLeaderSeat !== seat)) {
+  const wrappedAround = state.roundCounter === 0 || (seat === firstAliveSeat && (prevSeatBeforeTurn === null || prevSeatBeforeTurn === undefined || prevSeatBeforeTurn !== seat || aliveSeatsSorted.length <= 1));
+  if (wrappedAround) {
     // 新一轮开始
     state.roundCounter += 1;
     state.lastRoundLeaderSeat = seat;

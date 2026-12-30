@@ -14,13 +14,18 @@ function hasSameFactionPair(cands: string[]): boolean {
 
 describe("初始选将 8 名候选规则", () => {
   for (const ruleset of ["classic", "v2"] as const) {
-    it(`${ruleset} 规则包下 8 人局每人获得 8 张自身不重复且含同势力对的候选`, () => {
+    it(`${ruleset} 规则包下 8 人局全场候选严格互不重叠、每份自身不重复且含合法同势力对`, () => {
       for (let s = 1; s <= 30; s++) {
         const st = createGame(Array.from({ length: 8 }, (_, i) => ({ name: `P${i}`, isBot: true })), { seed: 3000 + s, ruleset });
+        const allSeen = new Set<string>();
         for (let i = 0; i < 8; i++) {
           const c = st.candidates[i];
-          expect(c.length).toBe(8);
-          expect(new Set(c).size).toBe(8);
+          expect(c.length).toBeGreaterThanOrEqual(5); // classic 40 将 8 人局池子仅 40 张时均分每人 5 张不重叠；V2 92 将池每人均发满 8 张
+          expect(new Set(c).size).toBe(c.length);
+          for (const id of c) {
+            expect(allSeen.has(id)).toBe(false); // 任意两名玩家候选绝不重叠
+            allSeen.add(id);
+          }
           expect(hasSameFactionPair(c)).toBe(true);
         }
       }

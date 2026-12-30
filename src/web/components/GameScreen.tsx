@@ -45,6 +45,7 @@ export function GameScreen(props: {
   onGameCmd: (cmd: GameCommand) => void;
   onRoomCmd: (msg: any) => void;
   onToast: (msg: string) => void;
+  gameError?: { text: string; ts: number } | null;
 }) {
   const { room, onGameCmd, onRoomCmd } = props;
   const game = room.game!;
@@ -57,11 +58,13 @@ export function GameScreen(props: {
   const [showPeeks, setShowPeeks] = useState(false);
   const [showDiscard, setShowDiscard] = useState(false);
   const [showFullLog, setShowFullLog] = useState(false);
+  const [logFilter, setLogFilter] = useState<"all" | "combat" | "skill" | "play">("all");
   const [activeSkill, setActiveSkill] = useState<ActiveSkillOption | null>(null);
   const [showMark, setShowMark] = useState(false);
   const [selectedUids, setSelectedUids] = useState<string[]>([]);
   const [hoverCardUid, setHoverCardUid] = useState<string | null>(null);
   const [inspectCardUid, setInspectCardUid] = useState<string | null>(null);
+  const [inspectChip, setInspectChip] = useState<{ title: string; desc: string } | null>(null);
   const [flow, setFlow] = useState<PendingPlayFlow | null>(null);
 
   useEffect(() => {
@@ -140,7 +143,29 @@ export function GameScreen(props: {
     return opt.needsTargets.seats.includes(seat);
   };
 
+  // 选中一张可直出的实体杀时，计算所有能对之出杀的目标座位（用于自动亮金圈与点目标直接出杀）
+  const quickShaInfo = (() => {
+    if (flow || !canAct || selectedUids.length !== 1) return null;
+    const c = myPlayer?.hand.find(x => x.uid === selectedUids[0]);
+    if (!c || c.name !== "sha") return null;
+    const seats = new Set<number>();
+    for (const o of controls?.playableCards || []) {
+      if (o.cardName !== "sha" || o.viaSkillId || o.pairTargets || !o.needsTargets || o.needsTargets.max !== 1) continue;
+      if ((o.allCompatibleUids || o.cardUids || []).includes(c.uid)) {
+        for (const s of o.needsTargets.seats) seats.add(s);
+      }
+    }
+    return seats.size > 0 ? { card: c, seats } : null;
+  })();
+
   const handleSeatClick = (seat: number) => {
+    if (!flow && quickShaInfo && quickShaInfo.seats.has(seat)) {
+      // 两步出杀：已选杀后直接点发光对手头像立即出杀
+      onGameCmd({ kind: "play_card", cardUids: [quickShaInfo.card.uid], cardName: "sha", targetSeats: [seat] });
+      setSelectedUids([]);
+      setInspectCardUid(null);
+      return;
+    }
     if (!flow) return;
     const opt = flow.option;
     // 多目标模式（如铁索连环、短兵/天义双目标杀）：累计选择目标，点顶部“确认目标”提交
@@ -204,7 +229,7 @@ export function GameScreen(props: {
     const myTurn = game.phase === "playing" && game.currentTurn === p.seat && p.alive;
     const acting = game.actionSeat === p.seat;
     const isPickedInFlow = !!flow?.pickedSeats?.includes(p.seat);
-    const targetable = flow && targetSeatClickable(p.seat);
+    const targetable = !!(flow && targetSeatClickable(p.seat)) || !!(quickShaInfo && quickShaInfo.seats.has(p.seat));
     const relInfo = relationBadgesForSeat(game, p.seat);
     return (
       <div
@@ -257,10 +282,10 @@ export function GameScreen(props: {
             {(relInfo.length > 0 || p.tianCount > 0 || p.qianhuanCount > 0 || p.chuangRanks.length > 0 || p.soulsInfo.length > 0) ? (
               <div className="mini-chips mt8">
                 {relInfo}
-                {p.tianCount > 0 ? <span className="chip chip-zi" title="邓艾武将牌上的“田”数量">田×{p.tianCount}</span> : null}
-                {p.qianhuanCount > 0 ? <span className="chip chip-zi" title="于吉武将牌上的“千幻”数量">幻×{p.qianhuanCount}</span> : null}
-                {p.chuangRanks.length > 0 ? <span className="chip chip-zi" title={`周泰“创”的点数：${p.chuangRanks.join("、")}`}>创×{p.chuangRanks.length}</span> : null}
-                {p.soulsInfo.length > 0 ? <span className="chip chip-soul" title={`左慈的魂：${p.soulsInfo.map(s => `${s.name}(${s.faction})`).join("、")}`}>魂×{p.soulsInfo.length}</span> : null}
+                {p.tianCount > 0 ? <button className="chip chip-zi chip-btn" onClick={e => { e.stopPropagation(); setInspectChip({ title: `${p.name} 的“田”（${p.tianCount}）`, desc: "邓艾【屯田】判定非红桃置于武将牌上的扣置牌。邓艾可将一张“田”当【顺手牵羊】使用（急袭，主将技）；或同势力角色受伤后通过“资粮”将田交给其使用。" }); }}>田×{p.tianCount}</button> : null}
+                {p.qianhuanCount > 0 ? <button className="chip chip-zi chip-btn" onClick={e => { e.stopPropagation(); setInspectChip({ title: `${p.name} 的“千幻”（${p.qianhuanCount}）`, desc: "于吉武将牌上扣置的“千幻”牌。当同势力角色成为【杀】或锦囊牌的目标时，于吉可以移去一张“千幻”牌取消该牌对该角色的效果。" }); }}>幻×{p.qianhuanCount}</button> : null}
+                {p.chuangRanks.length > 0 ? <button className="chip chip-zi chip-btn" onClick={e => { e.stopPropagation(); setInspectChip({ title: `${p.name} 的“创”（点数：${p.chuangRanks.join("、")}）`, desc: `周泰【不屈】标记牌。周泰处于濒死状态进行判定时置于武将牌上的牌，点数依次为 ${p.chuangRanks.join("、")}；若新判定牌与已有“创”点数均不同则脱离濒死存活。` }); }}>创×{p.chuangRanks.length}</button> : null}
+                {p.soulsInfo.length > 0 ? <button className="chip chip-soul chip-btn" onClick={e => { e.stopPropagation(); setInspectChip({ title: `${p.name} 的“魂”（${p.soulsInfo.length}）`, desc: `左慈【化身】的魂牌：${p.soulsInfo.map(s => `${s.name}(${s.faction})`).join("、")}。左慈可使用武将牌上“魂”对应武将的部分技能。` }); }}>魂×{p.soulsInfo.length}</button> : null}
               </div>
             ) : null}
             <div className="mini-chips marks-line">
@@ -271,13 +296,14 @@ export function GameScreen(props: {
             {Object.keys(p.equip).length + p.judge.length > 0 ? (
               <div className="mini-chips opp-equips">
                 {Object.entries(p.equip).map(([k, c]) => c ? (
-                  <span key={k} className="chip equip-chip" title={CARD_INFO[c.name].desc}>{cardLabel(c)}</span>
+                  <button key={k} className="chip equip-chip chip-btn" title="点击查看这张装备牌的效果" onClick={e => { e.stopPropagation(); setInspectChip({ title: `【${cardLabel(c)}】· ${p.name} 的装备`, desc: CARD_INFO[c.name].desc }); }}>{cardLabel(c)}</button>
                 ) : null)}
-                {p.judge.map(c => <span key={c.uid} className="chip chip-judge" title={CARD_INFO[c.name].desc}>{cardLabel(c)}</span>)}
+                {p.judge.map(c => <button key={c.uid} className="chip chip-judge chip-btn" title="点击查看判定牌效果" onClick={e => { e.stopPropagation(); setInspectChip({ title: `【${cardLabel(c)}】· ${p.name} 的判定区`, desc: CARD_INFO[c.name].desc }); }}>{cardLabel(c)}</button>)}
               </div>
             ) : null}
             {!p.alive ? <div className="dead-stamp">阵 亡</div> : null}
             {acting ? <div className="turn-flag">{game.pending ? "响应中" : "出牌中"}</div> : null}
+            {targetable ? <div className="targetable-tip">{flow ? "点此指定目标" : "⚔ 点我出杀"}</div> : null}
           </div>
         </div>
       </div>
@@ -317,6 +343,7 @@ export function GameScreen(props: {
           roomId={room.roomId}
           onGameCmd={onGameCmd}
           onInspect={id => setInspectId(id)}
+          serverError={props.gameError ? props.gameError.text : null}
         />
       ) : (
         <div
@@ -589,8 +616,24 @@ export function GameScreen(props: {
                         <span>{CARD_INFO[activeCard.name]?.desc || activeCard.name}</span>
                       </span>
                     ) : (
-                      <span className="hand-desc-tip">提示：鼠标悬停或点一下下方手牌，即可在这里查看这张牌的效果说明</span>
+                      <span className="hand-desc-tip">提示：选中【杀】后直接点发光的敌人即可出杀；悬停或点手牌看效果</span>
                     )}
+                    {canAct && selectedUids.length > 0 ? (() => {
+                      const directZero = (controls?.playableCards || []).filter(o =>
+                        selectedUids.length === 1 &&
+                        ((o.cardUids || []).includes(selectedUids[0]) || (o.allCompatibleUids || []).includes(selectedUids[0])) &&
+                        o.needsTargets && o.needsTargets.min === 0 && o.needsTargets.max === 0 && !o.pairTargets && !o.recast
+                      ).slice(0, 2);
+                      return directZero.length > 0 ? (
+                        <div className="hand-quick-actions" onClick={e => e.stopPropagation()}>
+                          {directZero.map((o, idx) => (
+                            <button key={idx} className="btn btn-primary btn-sm" onClick={() => handlePlayOptionClick(o)}>
+                              {o.label === "重铸" ? `重铸【${o.label}】` : `立即使用【${o.label}】`}
+                            </button>
+                          ))}
+                        </div>
+                      ) : null;
+                    })() : null}
                   </div>
                 );
               })()}
@@ -639,16 +682,36 @@ export function GameScreen(props: {
         </div>
       )}
 
-      {showFullLog && !(game.pending && game.pending.playerId === mySeat) && (
-        <div className="modal-backdrop" onClick={() => setShowFullLog(false)}>
-          <div className="modal" role="dialog" aria-label="战局纪要" onClick={e => e.stopPropagation()}>
-            <div className="modal-title">战局纪要<button className="btn btn-sm" onClick={() => setShowFullLog(false)}>关闭</button></div>
-            <div className="log-box" ref={logRef}>
-              {game.logs.map(l => <div key={l.seq} className={`log-entry log-${l.kind || "play"}`}>{l.text}</div>)}
+      {showFullLog && !(game.pending && game.pending.playerId === mySeat) && (() => {
+        const filtered = game.logs.filter(l => {
+          if (logFilter === "all") return true;
+          if (logFilter === "combat") return ["damage", "death", "win"].includes(l.kind || "") || /伤害|濒死|阵亡|体力|击杀/.test(l.text);
+          if (logFilter === "skill") return (l.kind || "") === "skill" || /【.*】/.test(l.text) && l.kind !== "play";
+          if (logFilter === "play") return ["play", "damage", "death"].includes(l.kind || "play");
+          return true;
+        });
+        return (
+          <div className="modal-backdrop" onClick={() => setShowFullLog(false)}>
+            <div className="modal" role="dialog" aria-label="战局纪要" onClick={e => e.stopPropagation()} style={{ display: "flex", flexDirection: "column", maxHeight: "88dvh" }}>
+              <div className="modal-title">
+                <span>战局纪要（{filtered.length}/{game.logs.length} 条）</span>
+                <button className="btn btn-sm" onClick={() => setShowFullLog(false)}>关闭</button>
+              </div>
+              <div className="log-filter-bar">
+                {([["all", "全部"], ["combat", "伤害·阵亡"], ["skill", "技能发动"], ["play", "出牌结算"]] as const).map(([k, lab]) => (
+                  <button key={k} className={`btn btn-sm ${logFilter === k ? "btn-primary" : ""}`} onClick={() => setLogFilter(k)}>{lab}</button>
+                ))}
+              </div>
+              <div className="log-box" ref={logRef} style={{ flex: 1, minHeight: 0, overflowY: "auto" }}>
+                {filtered.map(l => {
+                  const major = l.kind === "death" || l.kind === "win" || /君主升变|亡国|鏖战模式/.test(l.text);
+                  return <div key={l.seq} className={`log-entry log-${l.kind || "play"} ${major ? "log-major-gold" : ""}`}>{l.text}</div>;
+                })}
+              </div>
             </div>
           </div>
-        </div>
-      )}
+        );
+      })()}
       {/* 弹窗 */}
       {game.pending && game.pending.playerId === mySeat ? (
         <PendingModal
@@ -660,6 +723,18 @@ export function GameScreen(props: {
       ) : null}
 
       <GeneralDetailModal id={inspectId} onClose={() => setInspectId(null)} />
+      {inspectChip ? (
+        <div className="chip-info-backdrop" onClick={() => setInspectChip(null)}>
+          <div className="chip-info-pop" onClick={e => e.stopPropagation()}>
+            <div className="row space-between mb8">
+              <b className="gold-text">{inspectChip.title}</b>
+              <button className="btn btn-sm" onClick={() => setInspectChip(null)}>关闭</button>
+            </div>
+            <div className="chip-info-desc">{inspectChip.desc}</div>
+            <div className="muted" style={{ fontSize: 11, marginTop: 8 }}>点任意空白处关闭此提示</div>
+          </div>
+        </div>
+      ) : null}
       {showRule ? <RuleModal onClose={() => setShowRule(false)} ruleset={room.ruleset} allowFiveFactions={room.allowFiveFactions} /> : null}
       {showPeeks ? <PeeksModal game={game} onClose={() => setShowPeeks(false)} /> : null}
       {showDiscard ? <DiscardModal cards={game.discard} onClose={() => setShowDiscard(false)} /> : null}
@@ -691,17 +766,20 @@ export function GameScreen(props: {
 
 // 中央战局舞台
 function CenterStage({ game }: { game: GameView }) {
-  const latestLog = game.logs.at(-1);
+  const recent = game.logs.slice(-3).reverse();
   return (
     <div className="center-stage">
       <TableFocus game={game} />
-      {latestLog ? (
-        <div key={latestLog.seq} className={`stage-broadcast bc-${latestLog.kind || "play"}`}>
-          <span className="bc-tag">{broadcastTag(latestLog.kind)}</span>
-          <span className="bc-text">{latestLog.text}</span>
+      {recent.length > 0 ? (
+        <div className="stage-broadcast-list">
+          {recent.map((l, idx) => (
+            <div key={l.seq} className={`stage-broadcast bc-${l.kind || "play"} ${idx === 0 ? "is-latest" : "is-prev"}`}>
+              <span className="bc-tag">{broadcastTag(l.kind)}</span>
+              <span className="bc-text">{l.text}</span>
+            </div>
+          ))}
         </div>
       ) : null}
-
     </div>
   );
 }
@@ -712,10 +790,12 @@ function ChoosePhaseView(props: {
   roomId: string;
   onGameCmd: (cmd: GameCommand) => void;
   onInspect: (id: string) => void;
+  serverError?: string | null;
 }) {
   const { game, onGameCmd, onInspect } = props;
   const [sel, setSel] = useState<{ main: string | null; vice: string | null }>({ main: null, vice: null });
   const [error, setError] = useState("");
+  const [dimIncompatible, setDimIncompatible] = useState(true);
   const candidates = game.candidates || [];
   const hasChosen = game.viewerSeat !== null && game.chooseReadySeats.includes(game.viewerSeat);
 
@@ -857,20 +937,38 @@ function ChoosePhaseView(props: {
               </button>
             </div>
           </div>
+          <div className="choose-dock-subbar">
+            <button className={`btn btn-sm ${dimIncompatible ? "btn-primary" : ""}`} onClick={() => setDimIncompatible(v => !v)} title="淡化当前选中位置无法搭配的候选武将（仅降低透明度方便辨认，仍可点击查看详情或换主将）">
+              {dimIncompatible ? "✓ 淡化不可配将" : "淡化不可配将：关"}
+            </button>
+            {props.serverError ? <span className="choose-server-error">⚠ {props.serverError}</span> : null}
+          </div>
           {error ? <div className="choose-error">{error}</div> : null}
           <div className={`choose-heroes-grid cand-count-${candidates.length}`}>
-            {candidates.map(id => (
-              <GeneralCandidateCard
-                key={id}
-                id={id}
-                selectedRole={sel.main === id ? "main" : sel.vice === id ? "vice" : null}
-                disabled={takenSet.has(id)}
-                takenLabel={takenSet.has(id)}
-                pairHint={pairHintFor(id)}
-                onClick={() => handleClickCand(id)}
-                onInspect={() => onInspect(id)}
-              />
-            ))}
+            {candidates.map(id => {
+              // 判断在 dimIncompatible 开启下此候选与已选另一槽是否不可搭（淡化但不禁止点击）
+              let dim = false;
+              if (dimIncompatible && !takenSet.has(id)) {
+                if (sel.main && !sel.vice && id !== sel.main) {
+                  dim = isGz2027 ? !validatePair2027(sel.main, id).ok : factionOf(sel.main) !== factionOf(id);
+                } else if (sel.vice && !sel.main && id !== sel.vice) {
+                  dim = isGz2027 ? !validatePair2027(id, sel.vice).ok : factionOf(sel.vice) !== factionOf(id);
+                }
+              }
+              return (
+                <GeneralCandidateCard
+                  key={id}
+                  id={id}
+                  selectedRole={sel.main === id ? "main" : sel.vice === id ? "vice" : null}
+                  disabled={takenSet.has(id)}
+                  takenLabel={takenSet.has(id)}
+                  pairHint={pairHintFor(id)}
+                  dimmed={dim}
+                  onClick={() => handleClickCand(id)}
+                  onInspect={() => onInspect(id)}
+                />
+              );
+            })}
           </div>
         </>
       ) : (

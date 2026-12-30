@@ -723,7 +723,11 @@ registerBtn27({
       needsCards: { min: 1, max: 1, uids: ownAllCards(p).map(c => c.uid) },
       needsTargets: { min: 1, max: 2, seats: ts },
       enabled: ownAllCards(p).length > 0 && ts.length > 0,
-      ai: { cardUids: p.hand[0] ? [p.hand[0].uid] : [], targetSeats: ts.slice(0, 1) },
+      ai: (() => {
+        // AI 建议：若移出某目标后场上已无其它未移出存活角色（会导致自己本回合杀不到任何人），不建议选该目标
+        const smartTs = ts.filter(s => alivePlayers(state).filter(q => q.seat !== p.seat && q.seat !== s && !q.flags.removedUntilTurnEnd).length > 0);
+        return { cardUids: p.hand[0] ? [p.hand[0].uid] : [], targetSeats: smartTs.slice(0, 1) };
+      })(),
     };
   },
   validate: (state, p, cardUids, targetSeats) => {

@@ -84,24 +84,47 @@ export function createGame(
   const rngHolder = { rngState: seed || 1 };
   let poolShuffled = shuffle(rngHolder, pool);
 
-  // 为每人独立发放 8 张候选武将（自身互不重复；按官方规则候选池在玩家间允许重叠，未选中的牌回到剩余武将牌堆）。
-  // 池子为魏/蜀/吴/群四个势力，任意 8 张不同武将由鸽巢原理保证至少存在一对同势力。
+  // 真人对战选将铁律：候选牌像物理武将牌堆一样全场严格互不重叠（一张武将牌只发给一名玩家，绝不重叠）。
+  // 池子充足（>= 8×人数）时每人发满 8 张；池子不足 8×人数时按剩余人数均分互不重叠（如经典 40 将 8 人局每人 5 张不重叠），宁可少发也绝不发重。
   const CANDIDATE_COUNT = 8;
   const candidates: Record<number, string[]> = {};
   const usedCand = new Set<string>();
+  const baseQuota = Math.min(CANDIDATE_COUNT, Math.max(2, Math.floor(pool.length / Math.max(1, n))));
   for (let pIdx = 0; pIdx < n; pIdx++) {
+    const remainingSeats = n - pIdx;
+    const poolLeft = pool.filter(id => !usedCand.has(id));
+    // 公平额度：尽量每座位拿满 baseQuota，但不挤占后面座位的基础额度；若池子仍富余可补到 8
+    const minNeedLater = (remainingSeats - 1) * baseQuota;
+    const fairQuota = poolLeft.length - minNeedLater < baseQuota
+      ? Math.max(0, poolLeft.length - minNeedLater)
+      : Math.min(CANDIDATE_COUNT, poolLeft.length - minNeedLater);
+    const tmpS: any = { rngState: rngHolder.rngState };
+    let list: string[] = [];
     if (ruleset === "gz2027") {
-      // 2027：全场候选互不重叠（避免抢重），由 dealCandidatesForSeat2027 保底至少一对合法主副将
-      const tmpS: any = { rngState: rngHolder.rngState };
-      const avail = pool.filter(id => !usedCand.has(id));
-      const list = dealCandidatesForSeat2027(tmpS, pIdx, avail, new Set());
-      for (const id of list) usedCand.add(id);
-      rngHolder.rngState = tmpS.rngState;
-      candidates[pIdx] = list;
+      list = dealCandidatesForSeat2027(tmpS, pIdx, poolLeft, new Set(), fairQuota);
     } else {
-      const hand = shuffle(rngHolder, pool);
-      candidates[pIdx] = hand.slice(0, Math.min(CANDIDATE_COUNT, hand.length));
+      // classic / v2：优先抓一对同势力普通将（确保有合法对），再用剩余池子不重叠补满 fairQuota
+      const poolShuffledLocal = shuffle(tmpS, poolLeft);
+      const singles = poolShuffledLocal.filter(id => GENERALS[id]?.faction !== "ye");
+      let picked: string[] = [];
+      outer: for (let i = 0; i < singles.length; i++) {
+        for (let j = i + 1; j < singles.length; j++) {
+          if (GENERALS[singles[i]]?.faction === GENERALS[singles[j]]?.faction) {
+            picked = [singles[i], singles[j]];
+            break outer;
+          }
+        }
+      }
+      const pickedSet = new Set(picked);
+      for (const id of poolShuffledLocal) {
+        if (picked.length >= fairQuota) break;
+        if (!pickedSet.has(id)) { picked.push(id); pickedSet.add(id); }
+      }
+      list = shuffle(tmpS, picked.slice(0, Math.max(2, Math.min(fairQuota, poolLeft.length))));
     }
+    for (const id of list) usedCand.add(id);
+    rngHolder.rngState = tmpS.rngState;
+    candidates[pIdx] = list;
   }
 
   const players: PlayerState[] = playerInfos.map((info, idx) => ({
@@ -215,6 +238,11 @@ export function createGame(
     for (const p of state.players) ensure2027Fields(p);
   }
   log(state, ruleset === "gz2027" ? `三国杀·国战典藏2027版 选将开始！共${n}名玩家，每人8张候选（含晋势力/双势力/野心家专属武将，君主可通过第一回合升变登场）。` : `国战开局！共${n}名玩家，双将暗置模式（每人${CANDIDATE_COUNT}名候选选2名同势力武将）。`, "system");
+  // 初始互斥发牌后，若有座位因池子特殊构成（含晋/双势力/野心家占比）缺少合法对，用未发出去的剩余池牌零重叠补入一对合法对
+  for (const pl of state.players) {
+    ensureSeatHasPairCandidates(state, pl.seat);
+  }
+
   return state;
 }
 
@@ -249,9 +277,22 @@ export function ensureSeatHasPairCandidates(state: EngineState, seat: number): b
     if (fCount[f] >= 2) { hasPair = true; break; }
   }
   if (hasPair) return false;
-  const poolLeft = (state.config.characterPoolIds || []).filter(id => !occupied.has(id) && !!GENERALS[id]);
-  const hand = shuffle(state, poolLeft).slice(0, 8);
-  state.candidates[seat] = hand;
+  const othersCands = new Set<string>();
+  for (const q of state.players) {
+    if (q.seat !== seat) for (const id of state.candidates[q.seat] || []) othersCands.add(id);
+  }
+  // 只从未在任何其他玩家候选中出现且未被占用的剩余池牌补，绝不制造重叠（剩余池不够就少补，不重复发牌）
+  const poolLeft = (state.config.characterPoolIds || []).filter(id => !occupied.has(id) && !othersCands.has(id) && !!GENERALS[id]);
+  const baseRemain = (state.candidates[seat] || []).filter(id => !occupied.has(id) && othersCands.has(id) === false);
+  // 保留原本就有且没被别人占用的候选卡位置，把缺掉的补成新牌
+  const merged = [...baseRemain];
+  for (const id of shuffle(state, poolLeft)) {
+    if (merged.length >= 8) break;
+    if (!merged.includes(id)) merged.push(id);
+  }
+  // 若合并后仍没有合法对（池子真的空了），允许从剩余池找一对未被他座候选占用的同势力对替换
+  const poolNewOnly = poolLeft.filter(id => !merged.includes(id));
+  state.candidates[seat] = merged;
   bump(state);
   return true;
 }

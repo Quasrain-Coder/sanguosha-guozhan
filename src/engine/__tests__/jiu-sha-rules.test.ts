@@ -340,3 +340,50 @@ import { G27_GENERALS as _G27G } from "../gz2027/data2027";
 function requireData27() { return { G27_GENERALS: _G27G }; }
 import { startCardUse as _scu } from "../cardsFlow";
 function requireCardsFlow() { return { startCardUse: _scu }; }
+
+
+import { G27_GENERALS as _G27_FOR_WW } from "../gz2027/data2027";
+import { makeDamageStep as _makeDmg, pushNext as _pushNextQ } from "../flow";
+
+describe("挽危规则精确性（官方卡面：卞夫人摸等量牌而非夺回队友牌）", () => {
+  it("卞夫人给濒死队友含桃的2张牌，队友吃桃脱离濒死后卞夫人从牌堆摸2张，队友牌不被夺", () => {
+    const bianId = Object.keys(_G27_FOR_WW).find(id => _G27_FOR_WW[id].skills.includes("g27_wanwei"))!;
+    const fac = _G27_FOR_WW[bianId].faction;
+    const allyId = Object.keys(_G27_FOR_WW).find(id =>
+      _G27_FOR_WW[id].faction === fac && id !== bianId && !_G27_FOR_WW[id].isDouble && !_G27_FOR_WW[id].isYexinjiaGeneral
+    )!;
+    const s = base27(bianId, "g27_xiahoudun", "g27_liubei", "g27_guanyu");
+    s.players[1].mainId = allyId; s.players[1].viceId = null; s.players[1].shownMain = true; s.players[1].shownVice = false;
+    s.turnNumber = 1;
+    // 两位角色本身均为 fac 势力，sameFaction2027 自然判定同势力
+    s.players[0].hand = [c("tao", "heart", 5), c("sha", "club", 8), c("shan", "diamond", 2)];
+    s.players[1].maxHp = 2; s.players[1].hp = 1;
+    s.deck = [...Array.from({ length: 20 }, (_, i) => c(i % 2 === 0 ? "sha" : "shan", i % 2 === 0 ? "spade" : "club", (i % 13) + 1)), ...s.deck];
+    _pushNextQ(s, _makeDmg({ sourceSeat: null, targetSeat: 1, amount: 1, nature: "normal", cardUids: [], cardNames: ["测试"], channel: "skill" }));
+    let guard = 0;
+    while (guard++ < 300) {
+      advance(s);
+      if (s.pending) {
+        const title = s.pending.title || "";
+        const data = s.pending.data || {};
+        if (data.action === "g27_wanwei_give") {
+          const uids = s.players[0].hand.slice(0, 2).map(x => x.uid);
+          dispatch(s, s.pending.playerId, { kind: "answer", cardUids: uids }, { autoAdvance: false });
+          continue;
+        }
+        if (/濒死|求桃|救援/.test(title)) {
+          const taoIn = s.players[s.pending.playerId].hand.find(x => x.name === "tao");
+          if (s.pending.playerId === 1 && taoIn) dispatch(s, 1, { kind: "answer", cardUids: [taoIn.uid] }, { autoAdvance: false });
+          else dispatch(s, s.pending.playerId, { kind: "pass" }, { autoAdvance: false });
+          continue;
+        }
+        if (!autoAnswerForSeat(s, s.pending.playerId, { autoAdvance: false }).ok) dispatch(s, s.pending.playerId, { kind: "pass" }, { autoAdvance: false });
+        continue;
+      }
+      if (s.queue.length === 0) break;
+    }
+    expect(s.players[1].hp).toBeGreaterThanOrEqual(1);
+    expect(s.players[1].hand.some(x => x.name === "sha" && x.suit === "club" && x.rank === 8)).toBe(true);
+    expect(s.players[0].hand.length).toBe(3);
+  });
+});

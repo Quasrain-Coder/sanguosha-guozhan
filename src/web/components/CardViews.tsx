@@ -136,13 +136,14 @@ export function GeneralCandidateCard(props: {
   onClick?: () => void;
   onInspect?: () => void;
   pairHint?: string;
+  dimmed?: boolean;
 }) {
   const g = GENERALS[props.id];
   if (!g) return null;
   return (
     <div
       className={`hero-cand-card ${props.selectedRole ? "is-selected" : ""} ${props.disabled ? "is-cand-disabled" : ""}`}
-      style={{ opacity: props.disabled ? 0.55 : 1 }}
+      style={{ opacity: props.disabled ? 0.55 : props.dimmed ? 0.42 : 1, filter: props.dimmed ? "saturate(0.55)" : undefined }}
       onClick={props.onClick}
     >
       <div className={`hero-cand-art fc-frame-${g.faction} ${g.faction === "jin" ? "frame-jin-purple" : ""}`}>
