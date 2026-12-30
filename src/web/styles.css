@@ -1120,3 +1120,108 @@ input:focus, select:focus { border-color: var(--gold); box-shadow: 0 0 0 2px rgb
 .pack-count { font-size: 11px; color: #cbb98f; }
 .pack-req { font-size: 10px; padding: 0 4px; border-radius: 3px; background: rgba(212, 175, 55, 0.28); color: #ffe9a8; }
 .pack-warn { margin-top: 6px; font-size: 11.5px; color: #ffb4a8; }
+
+
+/* ===== UI 交互体验优化：弹窗吸底确认、选牌网格、手牌不裁半、选将紧凑 ===== */
+.kbd-hint { font-size: 11px; font-weight: 400; color: #a89676; }
+@media (hover: none), (max-width: 700px) { .kbd-hint { display: none; } }
+
+/* 弹窗弹性纵向布局：顶部说明固定，中间牌列表可滚，底部操作按钮永远吸底可见 */
+.modal.pending-modal {
+  display: flex; flex-direction: column;
+  max-height: 90dvh; overflow: hidden;
+}
+.modal.pending-modal > .pending-body {
+  flex: 0 1 auto; min-height: 0; overflow-y: auto; scrollbar-width: thin;
+  padding-bottom: 2px;
+}
+/* 吸住每个 case body 根 div 的最后一个按钮容器（.modal-actions 或裸按钮包裹 div） */
+.pending-body > div > div:last-child:has(button) {
+  position: sticky; bottom: 0; z-index: 6;
+  background: linear-gradient(180deg, rgba(46,34,22,0.95) 0%, #241b12 45%, #1c150e 100%);
+  border-top: 1px solid rgba(212,175,55,0.3);
+  padding: 8px 4px 6px; border-radius: 8px; margin-top: 8px;
+}
+
+/* 选牌按钮网格整齐排列，消除半宽挂边 */
+.pending-body .selectable-cards {
+  display: grid !important;
+  grid-template-columns: repeat(auto-fill, minmax(142px, 1fr));
+  gap: 8px;
+}
+.mini-card-btn.has-desc {
+  position: relative; min-width: 0 !important; width: 100%; max-width: none !important;
+}
+.mini-card-btn.has-desc .mini-card-btn-title .small {
+  display: inline-block; font-size: 10px; line-height: 1.4;
+  color: #f6da8e !important; background: rgba(243, 215, 138, 0.15);
+  padding: 0 5px; border-radius: 4px; margin-top: 0; margin-left: 3px; font-weight: 600;
+}
+.mini-card-check {
+  position: absolute; top: -6px; right: -6px; width: 20px; height: 20px;
+  border-radius: 50%; background: #e8b830; color: #231705; font-size: 12px; font-weight: 900;
+  display: flex; align-items: center; justify-content: center;
+  box-shadow: 0 2px 6px rgba(0,0,0,0.5); border: 1px solid #fff3c4;
+}
+
+/* 手牌扇在桌面自适应重叠，消除横向滚动条和最后一张牌被裁一半 */
+@media (min-width: 900px) {
+  .hand-fan { padding-left: 8px !important; padding-right: 8px !important; justify-content: center; }
+  .hand-fan-wrap { overflow: visible !important; }
+  .hand-fan .sgs-card { --cw: 96px; }
+  .fan-card-item { margin-left: -18px !important; }
+  .fan-card-item:first-child { margin-left: 0 !important; }
+  .hand-fan.many .fan-card-item { margin-left: -36px !important; }
+  .hand-fan .fan-card-item:hover, .hand-fan .fan-card-item.is-up { z-index: 90 !important; }
+}
+@media (min-width: 900px) and (max-width: 1220px) {
+  .fan-card-item { margin-left: -32px !important; }
+  .hand-fan.many .fan-card-item { margin-left: -42px !important; }
+}
+
+/* 选将界面：8 候选时桌面 4×2 整齐两排，一屏可见所有卡与出战按钮 */
+@media (min-width: 960px) {
+  .choose-heroes-grid.cand-count-8 { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
+  .choose-heroes-grid.cand-count-8 .hero-cand-art { aspect-ratio: auto; height: 142px; }
+  .choose-heroes-grid.cand-count-8 .hero-cand-art img { object-position: center 16%; }
+  .choose-heroes-grid.cand-count-8 .hero-cand-body { padding: 6px 9px 8px; }
+  .choose-heroes-grid.cand-count-8 .hero-cand-name { font-size: 19px; margin-bottom: 2px; }
+  .choose-heroes-grid.cand-count-8 .hero-skill-row { font-size: 11.5px; line-height: 1.34; margin-top: 3px; }
+  .choose-heroes-grid.cand-count-8 .hero-skill-desc { -webkit-line-clamp: 2; }
+  .choose-stage { padding-bottom: 10px; }
+}
+.choose-progress .badge-green { color: #d7fbe0; }
+
+/* Toast 通知移至顶栏下方，不遮挡大厅开始按钮与底部手牌 */
+.toast-stack { bottom: auto; top: 62px; }
+
+/* 五势力开关按钮视觉明确 */
+.switch-btn { display: inline-flex; align-items: center; gap: 6px; border-style: dashed; }
+.switch-dot { width: 8px; height: 8px; border-radius: 50%; background: #7c6d55; display: inline-block; }
+.switch-btn.switch-on { border-style: solid; }
+.switch-btn.switch-on .switch-dot { background: #5ef08a; box-shadow: 0 0 6px rgba(94, 240, 138, 0.7); }
+
+/* 手机短横屏：弹窗紧凑化，缩小顶部展示大卡，给选牌按钮与吸底确认条留足空间 */
+@media (orientation: landscape) and (max-height: 540px) {
+  .modal.pending-modal { max-height: 96dvh; padding: 6px 10px; border-radius: 12px; }
+  .modal.pending-modal > .table-focus { flex: 0 0 auto; padding: 0; }
+  .modal.pending-modal .table-focus .stage-turn { font-size: 11px; margin: 0; }
+  .modal.pending-modal .table-focus .stage-big-card .sgs-card { --cw: 56px; width: 56px; height: 80px; }
+  .modal.pending-modal .table-focus .stage-cards { flex-direction: row; justify-content: center; gap: 8px; }
+  .modal.pending-modal .table-focus figcaption { font-size: 10px; }
+  .modal.pending-modal .stage-action { font-size: 11px; margin-top: 2px; }
+  .modal.pending-modal .stage-action span { display: none; }
+  .modal.pending-modal .modal-title { font-size: 14px; margin: 2px 0; }
+  .modal.pending-modal .modal-prompt { font-size: 12px; line-height: 1.35; margin-bottom: 4px; }
+  .pending-body .selectable-cards { grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 6px; }
+  .mini-card-btn.has-desc { padding: 4px 7px !important; gap: 2px; }
+  .mini-card-btn.has-desc .mini-card-btn-title { font-size: 12px; }
+  .mini-card-btn.has-desc .mini-card-btn-desc { font-size: 10px; line-height: 1.22; }
+  .pending-body > div > div:last-child:has(button) { padding: 4px 2px 2px; margin-top: 4px; }
+}
+
+@media (orientation: landscape) and (max-height: 540px) {
+  .pending-body > div > div:last-child:has(button) .btn { padding: 5px 12px; font-size: 13px; min-height: 30px; }
+}
+
+.mini-card-btn.has-desc .mini-card-btn-title .small { white-space: nowrap; }

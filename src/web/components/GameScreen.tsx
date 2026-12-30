@@ -660,7 +660,7 @@ export function GameScreen(props: {
       ) : null}
 
       <GeneralDetailModal id={inspectId} onClose={() => setInspectId(null)} />
-      {showRule ? <RuleModal onClose={() => setShowRule(false)} /> : null}
+      {showRule ? <RuleModal onClose={() => setShowRule(false)} ruleset={room.ruleset} allowFiveFactions={room.allowFiveFactions} /> : null}
       {showPeeks ? <PeeksModal game={game} onClose={() => setShowPeeks(false)} /> : null}
       {showDiscard ? <DiscardModal cards={game.discard} onClose={() => setShowDiscard(false)} /> : null}
       {activeSkill ? (
@@ -751,22 +751,22 @@ function ChoosePhaseView(props: {
           }
           return { main: id, vice: prev.vice };
         }
-        // 双势力：只能作副将，势力随主将声明
+        // 双势力：只能作副将，势力随主将声明（允许先选双势力直接放入副将槽，再选主将自动配）
         if (g?.isDouble) {
           if (!prev.main) {
-            setError(`双势力武将【${g.name}】只能放在副将槽！请先点选一张普通武将作为主将`);
-            return prev;
+            setError(`已先将双势力武将【${g.name}】放入副将位，请再选一张主将（其势力须包含于该双势力中）`);
+          } else if (!validatePair2027(prev.main, id).ok) {
+            setError(`【${g.name}】与主将势力不兼容：它只能作副将，势力须包含当前主将势力`);
           }
           return { main: prev.main, vice: id };
         }
-        // 普通武将：优先填主将（若主将已占用则尝试副将）
+        // 普通武将：优先与已选副将（如双势力副将/野心家已配副将）匹配；新牌既可当主将也可当副将时优先保证合法配对
         if (!prev.main) return { main: id, vice: prev.vice };
         if (!prev.vice) {
           const chk = validatePair2027(prev.main, id);
           if (!chk.ok) {
-            // 当前主将与之不配，询问式默认把新选的作为主将（除非它不能作主将），同时检查原主将能否当副将
-            setError(chk.reason || "这两名武将不能按当前主副位置搭配，已替换主将请重配副将");
-            const canOldBeVice = prev.vice ? validatePair2027(id, prev.vice).ok : validatePair2027(id, prev.main).ok;
+            const canOldBeVice = validatePair2027(id, prev.main).ok;
+            setError(chk.reason || "这两名武将不能按当前主副位置搭配，已为你换至可配位置");
             return { main: id, vice: canOldBeVice ? prev.main : null };
           }
           return { main: prev.main, vice: id };
@@ -817,7 +817,12 @@ function ChoosePhaseView(props: {
           </div>
         </div>
         <div className="choose-progress">
-          <span className="badge badge-gold">已选 {game.chooseReadySeats.length}/{game.players.length}</span>
+          <span className="badge badge-gold" title="已点确定出战的玩家人数 / 总人数">玩家就绪 {game.chooseReadySeats.length}/{game.players.length}</span>
+          {game.viewerSeat !== null && !hasChosen ? (
+            <span className={`badge ${sel.main && sel.vice && validPair ? "badge-green" : ""}`}>
+              你已选 {(sel.main ? 1 : 0) + (sel.vice ? 1 : 0)}/2 张{sel.main && sel.vice && !validPair ? "（需调整搭配）" : ""}
+            </span>
+          ) : null}
           {game.players.map(p => (
             <span key={p.seat} className={`seat-dot ${game.chooseReadySeats.includes(p.seat) ? "done" : ""}`} title={`${p.name} ${game.chooseReadySeats.includes(p.seat) ? "已选好" : "选将中"}`} />
           ))}
@@ -853,7 +858,7 @@ function ChoosePhaseView(props: {
             </div>
           </div>
           {error ? <div className="choose-error">{error}</div> : null}
-          <div className="choose-heroes-grid">
+          <div className={`choose-heroes-grid cand-count-${candidates.length}`}>
             {candidates.map(id => (
               <GeneralCandidateCard
                 key={id}

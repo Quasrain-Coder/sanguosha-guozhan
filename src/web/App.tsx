@@ -44,7 +44,10 @@ export default function App() {
         setNick(nickname);
         setAuthError("");
       },
-      onRoom: r => setRoom(r),
+      onRoom: r => {
+        setRoom(r);
+        if (r) setToasts(prev => prev.filter(t => t.error));
+      },
       onError: msg => {
         setAuthError(prev => (msg.includes("口令") ? msg : prev));
         pushToast(msg, true);
