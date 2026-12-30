@@ -1,3 +1,4 @@
+import { triggerZhiyuPrompt } from "../skillGapFixes";
 // 2027 伤害前防伤链、加减伤数值结算与受伤后/造成伤害后游标技能链
 import type { Card, CardName } from "../../shared/types";
 import { CARD_INFO } from "../data/cards";
@@ -509,16 +510,8 @@ export function runGz2027AfterDmgTask(state: EngineState, task: string, ev: Dama
     }
 
     case "g27_zhiyu_node": {
-      // 荀攸智愚：受伤后摸一张牌，展示所有手牌颜色均相同伤害来源弃1手牌
-      if (victim && victim.alive && src && src.alive && src.seat !== victim.seat && isShownGeneralSkill(state, victim, "zhiyu")) {
-        drawCards(state, victim, 1);
-        const cols = new Set(victim.hand.map(c => cardSuitFor(state, c, victim) === "heart" || cardSuitFor(state, c, victim) === "diamond" ? "red" : "black"));
-        log(state, `${playerLabel(victim)}【智愚】摸一张牌并展示手牌（${cols.size === 1 ? "同色" : "异色"}）`, "skill");
-        if (cols.size === 1 && src.hand.length > 0) {
-          discardFromPlayer2027(state, src, [src.hand[0].uid]);
-          log(state, `【智愚】伤害来源${playerLabel(src)}弃置一张手牌`, "skill");
-        }
-      }
+      // 荀攸智愚：询问是否发动 -> 摸1展示 -> 同色则伤害来源自选1张手牌弃置（与太阳神/官方卡面一致）
+      triggerZhiyuPrompt(state, victim.seat, src ? src.seat : null);
       return;
     }
 

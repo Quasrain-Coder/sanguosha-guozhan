@@ -522,12 +522,16 @@ registerGz2027Action("g27_shilu_decide", (state, _pid, ctx, input) => {
   sc.strLists = sc.strLists || {};
   sc.strLists.luIds = sc.strLists.luIds || [];
   const added: string[] = [];
+  const deadP = state.players[ctx.deadSeat];
   for (const gid of [ctx.deadMain, ctx.deadVice]) {
-    if (gid && GENERALS[gid] && !GENERALS[gid].isLord && !GENERALS[gid].isYexinjiaGeneral && !sc.strLists.luIds.includes(gid) && !sc.viceId !== (gid === sc.viceId)) {
-      if (!sc.strLists.luIds.includes(gid) && gid !== sc.mainId) {
-        sc.strLists.luIds.push(gid);
-        added.push(gid);
-      }
+    if (!gid || !GENERALS[gid] || GENERALS[gid].isLord || GENERALS[gid].isYexinjiaGeneral) continue;
+    if (sc.strLists.luIds.includes(gid) || gid === sc.mainId || gid === sc.viceId) continue;
+    sc.strLists.luIds.push(gid);
+    added.push(gid);
+    // 物理武将牌已被孙綝收走，清除原死者身上该槽位引用，避免同一武将牌同时挂在两人身上
+    if (deadP) {
+      if (deadP.mainId === gid) deadP.mainId = null;
+      if (deadP.viceId === gid) deadP.viceId = null;
     }
   }
   log(state, `【嗜戮】${playerLabel(sc)}收取了 ${added.map(id => `【${GENERALS[id].name}】`).join("")} 作为“戮”（当前共 ${sc.strLists.luIds.length} 张戮）`, "skill");
@@ -563,6 +567,9 @@ registerGz2027Action("g27_shilu_remove_vice", (state, _pid, ctx, input) => {
   const vg = GENERALS[viceId];
   if (!vg || vg.isLord || vg.isYexinjiaGeneral) return; // 君主和野心家牌不能被孙綝夺为副将/戮
   removeGeneralSlot2027(state, t.seat, 1); // 移除目标副将（变士兵）
+  // 牌被孙綝收作“戮”而非离开本局：清掉原持有者残留引用与 removedGeneralIds 标记，避免同一张牌同时挂在两人身上
+  t.viceId = null;
+  if (Array.isArray(state.removedGeneralIds)) state.removedGeneralIds = state.removedGeneralIds.filter(id => id !== viceId);
   sc.strLists = sc.strLists || {};
   sc.strLists.luIds = sc.strLists.luIds || [];
   if (!sc.strLists.luIds.includes(viceId)) sc.strLists.luIds.push(viceId);

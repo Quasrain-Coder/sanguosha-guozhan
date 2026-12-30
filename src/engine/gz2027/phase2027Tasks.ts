@@ -1377,6 +1377,9 @@ registerGz2027Action("g27_xiongnve_pick", (state, _pid, ctx, input) => {
   const luIds = p.strLists?.luIds || [];
   const gid = luIds[idx];
   if (!gid || !GENERALS[gid]) return;
+  // 兜底防重：绝不与其它存活玩家当前持有的武将牌重复
+  const dupAlive = alivePlayers(state).some(q => q.seat !== p.seat && ((q.mainId === gid && !q.removedMain) || (q.viceId === gid && !q.removedVice)));
+  if (dupAlive || gid === p.mainId) return;
   // 副将变更为一张“戮”（明置，势力为该戮武将势力）
   const oldVice = p.viceId;
   if (oldVice) {

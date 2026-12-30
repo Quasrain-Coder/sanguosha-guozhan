@@ -1,5 +1,6 @@
 import type { Card } from "../shared/types";
 import { makeDamageStep, pushNext, setPending } from "./flow";
+import { snapshotPlayPhaseStart, interceptPlayEndBeforeDiscard } from "./skillGapFixes";
 import {
   alivePlayers,
   bump,
@@ -260,11 +261,17 @@ export function enterPlayStep(state: EngineState, seat: number): void {
   }
   state.turnStep = "play";
   p.lastAction = "出牌阶段";
+  snapshotPlayPhaseStart(state);
   log(state, `${playerLabel(p)}进入出牌阶段`, "turn");
   bump(state);
 }
 
 export function runPhaseDiscard(state: EngineState, seat: number): void {
+  if (interceptPlayEndBeforeDiscard(state, seat)) return;
+  runPhaseDiscardAfterHooks(state, seat);
+}
+
+export function runPhaseDiscardAfterHooks(state: EngineState, seat: number): void {
   if (isV2Engine(state)) { runV2PhaseStep(state, "discard", seat); return; }
   const p = state.players[seat];
   if (!p || !p.alive) {
