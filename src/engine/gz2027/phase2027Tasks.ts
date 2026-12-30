@@ -1,5 +1,6 @@
 // 2027 国战典藏阶段任务表与任务执行器（准备/摸牌/出牌/弃牌/结束）
 import type { Card, CardName, EquipSlot } from "../../shared/types";
+import { offerPreshowForSkill, performZaiqi27End } from "../skillGapFixes";
 import { nextRandom } from "../prng";
 import { CARD_INFO, cardLabel } from "../data/cards";
 import { GENERALS, SKILL_DEFS } from "../data/generals";
@@ -797,22 +798,11 @@ export function runGz2027PhaseTask(state: EngineState, task: string, phase: stri
     }
 
     case "g27_zaiqi_end": {
-      // 群狼再起：结束阶段可令至多 X 名角色选 1.摸1 或 2.令你回1（X 为本回合进入弃牌堆的红桃牌数）
-      if (isShownGeneralSkill(state, p, "g27_zaiqi")) {
-        const st = state as any;
-        const x = st.heartsDiscardThisTurn || 0;
-        if (x > 0) {
-          ask27(state, {
-            playerId: seat, tag: "choose_targets", title: "再起",
-            prompt: `【再起】本回合有 ${x} 张红桃牌进入过弃牌堆（X=${x}）。你可以选择至多 ${x} 名角色，每人选择摸1张牌或令你回复1点体力（也可点取消）：`,
-            action: "g27_zaiqi_pick_targets",
-            canPass: true, ctx: { seat, x },
-            allowedTargetSeats: alivePlayers(state).map(q => q.seat),
-            minTargets: 1, maxTargets: Math.min(x, alivePlayers(state).length),
-            aiHint: { targetSeats: [seat] },
-          });
-        }
+      // 群狼新版再起（2027 官方卡面）：结束阶段可令至多 X 名角色选摸1或令孟获回1；支持暗将预明置
+      if (!isShownGeneralSkill(state, p, "g27_zaiqi") && ((state as any).heartsDiscardThisTurn || 0) > 0) {
+        if (offerPreshowForSkill(state, seat, "g27_zaiqi", "再起", "fix_do_zaiqi27_now", { seat })) return;
       }
+      performZaiqi27End(state, seat);
       return;
     }
 

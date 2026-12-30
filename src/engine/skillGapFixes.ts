@@ -12,6 +12,9 @@ import {
 } from "./helpers";
 import { runPhaseDiscardAfterHooks } from "./phaseFlow";
 import { removeGeneralSlot, offerChangeVice } from "./v2/stateOps";
+import { GENERALS } from "./data/generals";
+import { revealGeneral } from "./reveal";
+import { isV2Engine } from "./v2/meta";
 
 function ownCardUids(p: PlayerState): string[] {
   return [
@@ -128,6 +131,25 @@ export function runFixSkillFollowup(state: EngineState, action: string, ctx: Rec
       triggerZhiyuPrompt(state, ctx.seat, ctx.sourceSeat ?? null);
       return true;
     }
+    case "fix_do_guanxing_now": {
+      performGuanxingNow(state, ctx.seat);
+      return true;
+    }
+    case "fix_continue_nanman_after_ps": {
+      const t = state.players[ctx.targetSeat];
+      if (t && t.alive) {
+        if (isNanmanImmune(state, t)) {
+          log(state, `${playerLabel(t)}的【祸首】使【南蛮入侵】对其无效！`, "skill");
+        } else {
+          startAoeResponse(state, ctx.sourceSeat, ctx.targetSeat, "sha", "nanman", ctx.cardUids || [], !!ctx.virtual, !!ctx.fromLuanji);
+        }
+      }
+      return true;
+    }
+    case "fix_do_zaiqi27_now": {
+      performZaiqi27End(state, ctx.seat);
+      return true;
+    }
     default:
       return false;
   }
@@ -142,7 +164,7 @@ export function handleFixGenericPrompt(
   cmd: { kind: string; cardUids?: string[]; option?: string }
 ): { ok: boolean; reason?: string } | null {
   const act = data?.action;
-  if (act !== "fix_diancai_ask" && act !== "fix_zhiyu_ask" && act !== "fix_zhiyu_discard") return null;
+  if (act !== "fix_diancai_ask" && act !== "fix_zhiyu_ask" && act !== "fix_zhiyu_discard" && act !== "fix_skill_preshow") return null;
   const me = state.players[playerId];
   const isPass = cmd.kind === "pass";
   const ansUids = cmd.kind === "answer" ? (cmd.cardUids || []) : [];
@@ -220,5 +242,131 @@ export function handleFixGenericPrompt(
     return { ok: true };
   }
 
+  if (act === "fix_skill_preshow") {
+    state.pending = null;
+    const p = state.players[playerId];
+    const slotStr = cmd.kind === "answer" ? cmd.option : undefined;
+    if (p && p.alive && !isPass && (slotStr === "0" || slotStr === "1")) {
+      revealGeneral(state, playerId, Number(slotStr) as 0 | 1);
+    }
+    bump(state);
+    // 无论玩家选择明置还是取消，都推入后续统一步骤，由后续步骤按当前实际明置状态决定是否执行技能
+    pushNext(state, { type: "skill_followup", action: data.ctx?.nextAction || "", ctx: data.ctx?.extra || {} });
+    return { ok: true };
+  }
+
   return null;
+}
+
+
+// ---------------- 暗将预明置（对标太阳神 canPreshow）：准备/摸牌/结束阶段及南蛮祸首的暗将预明置询问 ----------------
+import { isNanmanImmune } from "./v2/hooksV2";
+import { startAoeResponse } from "./cardsFlow";
+import { hasYizhiGuanxing } from "./v2/phaseV2";
+
+function canPreshowSlot2027Like(state: EngineState, p: PlayerState, slot: 0 | 1): boolean {
+  if (p.flags?.qinglongShaLock) return false;
+  const gid = slot === 0 ? p.mainId : p.viceId;
+  if (!gid) return false;
+  if (slot === 0 && (p.shownMain || p.removedMain)) return false;
+  if (slot === 1 && (p.shownVice || p.removedVice)) return false;
+  for (const q of state.players) {
+    if (q.alive && q.seat !== p.seat && state.currentTurn === q.seat && isShownGeneralSkill(state, q, "huoshui")) return false;
+  }
+  if (state.ruleset === "gz2027") {
+    if (slot === 0 && (p.noRevealMain || p.flags.noRevealMainUntilTurnEnd)) return false;
+    if (slot === 1 && (p.noRevealVice || p.flags.noRevealViceUntilTurnEnd)) return false;
+  }
+  return true;
+}
+
+export function findPreshowSlotsForSkill(p: PlayerState, skillId: string): number[] {
+  const out: number[] = [];
+  if (p.mainId && (GENERALS[p.mainId]?.skills || []).includes(skillId)) out.push(0);
+  if (p.viceId && (GENERALS[p.viceId]?.skills || []).includes(skillId)) out.push(1);
+  return out;
+}
+
+export function offerPreshowForSkill(
+  state: EngineState,
+  seat: number,
+  skillId: string,
+  skillLabelName: string,
+  nextAction: string,
+  extra: Record<string, any>
+): boolean {
+  const p = state.players[seat];
+  if (!p || !p.alive) return false;
+  const slots = findPreshowSlotsForSkill(p, skillId).filter(s => canPreshowSlot2027Like(state, p, s as 0 | 1));
+  if (slots.length === 0) return false;
+  const opts = slots.map(s => {
+    const gid = s === 0 ? p.mainId : p.viceId;
+    const gName = gid ? GENERALS[gid]?.name : "武将";
+    return { value: String(s), label: `明置${s === 0 ? "主将" : "副将"}【${gName}】并发动【${skillLabelName}】` };
+  });
+  setPending(state, {
+    tag: "choice",
+    playerId: seat,
+    title: `${skillLabelName}·预明置`,
+    prompt: `你的暗置武将拥有【${skillLabelName}】（未明置时不能发动）。是否亮明武将牌触发本次【${skillLabelName}】？（也可点下方取消保持暗置）`,
+    canPass: true,
+    timeoutMs: 25000,
+    data: {
+      action: "fix_skill_preshow",
+      ctx: { nextAction, extra: { ...extra, seat } },
+      options: opts,
+    },
+  });
+  return true;
+}
+
+export function performGuanxingNow(state: EngineState, seat: number): void {
+  const p = state.players[seat];
+  if (!p || !p.alive) return;
+  const hasGx = isShownGeneralSkill(state, p, "guanxing") || (isV2Engine(state) && hasYizhiGuanxing(state, p));
+  if (!hasGx || (state.deck.length === 0 && state.discard.length === 0)) return;
+  const yizhiBoost = isV2Engine(state) && isShownGeneralSkill(state, p, "yizhi");
+  const x = yizhiBoost ? 5 : Math.min(5, alivePlayers(state).length);
+  const cards: Card[] = [];
+  for (let i = 0; i < x; i++) {
+    if (state.deck.length === 0) {
+      if (state.discard.length === 0) break;
+      state.deck.push(...state.discard.splice(0));
+    }
+    const c = state.deck.shift();
+    if (c) cards.push(c);
+  }
+  if (cards.length > 0) {
+    setPending(state, {
+      tag: "guanxing",
+      playerId: seat,
+      title: "观星",
+      prompt: `观看牌堆顶 ${cards.length} 张牌${yizhiBoost ? "（遗志强化观星至5张）" : ""}：可调整顺序置顶，或全部置于牌堆底`,
+      canPass: true,
+      timeoutMs: 30000,
+      data: { cards },
+    });
+  }
+}
+
+export function performZaiqi27End(state: EngineState, seat: number): void {
+  const p = state.players[seat];
+  if (!p || !p.alive || !isShownGeneralSkill(state, p, "g27_zaiqi")) return;
+  const x = (state as any).heartsDiscardThisTurn || 0;
+  if (x <= 0) return;
+  setPending(state, {
+    tag: "choose_targets",
+    playerId: seat,
+    title: "再起",
+    prompt: `【再起】本回合有 ${x} 张红桃牌进入过弃牌堆（X=${x}）。你可以选择至多 ${x} 名角色，每人选择摸1张牌或令你回复1点体力（也可点取消）：`,
+    canPass: true,
+    timeoutMs: 25000,
+    data: {
+      action: "g27_zaiqi_pick_targets",
+      ctx: { seat, x },
+      allowedTargetSeats: alivePlayers(state).map(q => q.seat),
+      minTargets: 1,
+      maxTargets: Math.min(x, alivePlayers(state).length),
+    },
+  });
 }

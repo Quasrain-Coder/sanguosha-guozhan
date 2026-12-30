@@ -1,6 +1,6 @@
 import type { Card } from "../shared/types";
 import { makeDamageStep, pushNext, setPending } from "./flow";
-import { snapshotPlayPhaseStart, interceptPlayEndBeforeDiscard } from "./skillGapFixes";
+import { snapshotPlayPhaseStart, interceptPlayEndBeforeDiscard, offerPreshowForSkill } from "./skillGapFixes";
 import {
   alivePlayers,
   bump,
@@ -57,6 +57,10 @@ export function runPhasePrepare(state: EngineState, seat: number): void {
     pushNext(state, { type: "judge_effect", purpose: "luoshen", seat: p.seat, extra: {} });
   }
 
+  // 观星暗将预明置（classic）：暗诸葛亮可在准备阶段询问亮将观星
+  if (!isShownGeneralSkill(state, p, "guanxing") && offerPreshowForSkill(state, seat, "guanxing", "观星", "fix_do_guanxing_now", { seat })) {
+    return;
+  }
   // 观星：观看牌堆顶 X 张（X=存活人数且至多5）
   if (isShownGeneralSkill(state, p, "guanxing") && (state.deck.length > 0 || state.discard.length > 0)) {
     const x = Math.min(5, alivePlayers(state).length);

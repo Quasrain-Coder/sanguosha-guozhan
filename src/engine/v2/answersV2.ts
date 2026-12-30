@@ -1955,6 +1955,12 @@ function runDrawMenuChoice(state: EngineState, me: PlayerState, choice: string, 
     runZaiqiEffect(state, me);
     return;
   }
+  if (choice === "zaiqi_ps_0" || choice === "zaiqi_ps_1") {
+    const slot = choice === "zaiqi_ps_0" ? 0 : 1;
+    revealGeneral(state, me.seat, slot);
+    runZaiqiEffect(state, me);
+    return;
+  }
   if (choice === "hengzheng") {
     // 依次从每名其他有牌角色拿一张牌（队列串行）
     const steps: QueueStep[] = [];
