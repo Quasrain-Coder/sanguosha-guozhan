@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import type { ActiveSkillOption, GameCommand, GameView, PlayableCardOption, PlayerView, RoomView } from "../../shared/types";
+import type { ActiveSkillOption, Card, GameCommand, GameView, PlayableCardOption, PlayerView, RoomView } from "../../shared/types";
 import { isPerfectPair } from "../../engine/data/generals";
 import { validatePair2027 } from "../../engine/gz2027/choose2027";
 import { GENERALS as GENERALS_MAP } from "../util";
@@ -13,7 +13,8 @@ import {
   tableBgUrl,
 } from "../util";
 import { TableFocus, actionText } from "./TableFocus";
-import { GeneralCandidateCard, GeneralDetailModal, GeneralSlotCard, HandCardView, HpRow } from "./CardViews";
+import { GeneralCandidateCard, GeneralDetailModal, GeneralSlotCard, HandCardView, HpRow, ZoneMiniCard } from "./CardViews";
+import { HandResponseBar } from "./HandResponseBar";
 import {
   ActiveSkillModal,
   DiscardModal,
@@ -65,8 +66,6 @@ export function GameScreen(props: {
   const [activeSkill, setActiveSkill] = useState<ActiveSkillOption | null>(null);
   const [showMark, setShowMark] = useState(false);
   const [selectedUids, setSelectedUids] = useState<string[]>([]);
-  const [hoverCardUid, setHoverCardUid] = useState<string | null>(null);
-  const [inspectCardUid, setInspectCardUid] = useState<string | null>(null);
   const [inspectChip, setInspectChip] = useState<{ title: string; desc: string } | null>(null);
   const [flow, setFlow] = useState<PendingPlayFlow | null>(null);
 
@@ -93,6 +92,63 @@ export function GameScreen(props: {
       return selectedUids.every(u => compat.includes(u));
     });
   }, [controls, canAct, selectedUids]);
+
+  // ---- 手牌类响应：直接在武将右侧牌库区选牌，不弹居中大窗 ----
+  const myPending = game.pending && game.pending.playerId === mySeat ? game.pending : null;
+  const ownedUidSet = useMemo(() => new Set<string>([
+    ...(myPlayer?.hand ?? []).map(c => c.uid),
+    ...((Object.values(myPlayer?.equip ?? {}).filter(Boolean) as Card[]).map(c => c.uid)),
+  ]), [myPlayer]);
+  // 仅当所有候选牌都在手牌/装备区时才走内联选牌，否则回退弹窗，避免出现点不到牌的死锁
+  const handPickPending = useMemo(() => {
+    if (!myPending || !HAND_PICK_TAGS.has(myPending.tag) || !myPending.hints) return null;
+    const allowed = myPending.hints.allowedCardUids ?? [];
+    if (!allowed.every(u => ownedUidSet.has(u))) return null;
+    return myPending;
+  }, [myPending, ownedUidSet]);
+  const handPickAllowed = useMemo(
+    () => new Set<string>(handPickPending?.hints?.allowedCardUids ?? []),
+    [handPickPending]
+  );
+  const [respUids, setRespUids] = useState<string[]>([]);
+  const pendingKey = myPending ? `${myPending.tag}_${myPending.playerId}_${myPending.deadline}_${game.turnNumber}` : "";
+  useEffect(() => { setRespUids([]); }, [pendingKey]);
+
+  const handleHandPickClick = (uid: string) => {
+    const pd = handPickPending;
+    if (!pd || !handPickAllowed.has(uid)) return;
+    const hints = pd.hints || {};
+    const combos = hints.combos;
+    const minC = hints.minCards ?? 1;
+    const maxC = hints.maxCards ?? minC;
+
+    // 无懈可击：普通无懈单击即出；多目标锦囊上的【无懈可击·国】先选中再选「对单体/对势力」
+    if (pd.tag === "wuxie") {
+      const card = myPlayer?.hand.find(c => c.uid === uid);
+      if (card?.guo && pd.extra?.multiTarget) {
+        setRespUids(prev => (prev.includes(uid) ? [] : [uid]));
+        return;
+      }
+      onGameCmd({ kind: "answer", cardUids: [uid] });
+      return;
+    }
+    // 组合型（决斗/南蛮/丈八）：能单牌打出则单击即出，否则多选后确认
+    if (combos && combos.length > 0) {
+      if (combos.some(c => c.length === 1 && c[0] === uid)) {
+        onGameCmd({ kind: "answer", cardUids: [uid] });
+        return;
+      }
+      setRespUids(prev => (prev.includes(uid) ? prev.filter(u => u !== uid) : prev.length >= maxC ? [...prev.slice(1), uid] : [...prev, uid]));
+      return;
+    }
+    // 单牌响应（出闪/求桃/火攻展示/改判/弃装备等）：单击即提交
+    if (minC === 1 && maxC === 1) {
+      onGameCmd({ kind: "answer", cardUids: [uid] });
+      return;
+    }
+    // 多牌响应（弃牌阶段/以逸待劳/贯石斧等）：多选后确认
+    setRespUids(prev => (prev.includes(uid) ? prev.filter(u => u !== uid) : prev.length >= maxC ? prev : [...prev, uid]));
+  };
 
   const toggleCardUid = (uid: string) => {
     if (flow) setFlow(null);
@@ -166,7 +222,6 @@ export function GameScreen(props: {
       // 两步出杀：已选杀后直接点发光对手头像立即出杀
       onGameCmd({ kind: "play_card", cardUids: [quickShaInfo.card.uid], cardName: "sha", targetSeats: [seat] });
       setSelectedUids([]);
-      setInspectCardUid(null);
       return;
     }
     if (!flow) return;
@@ -240,6 +295,8 @@ export function GameScreen(props: {
         className={`opp-card ${!p.alive ? "is-dead" : ""} ${myTurn ? "is-turn" : ""} ${acting ? "is-acting" : ""} ${targetable ? "targetable" : ""} ${isPickedInFlow ? "is-picked-seat" : ""}`}
         onClick={() => handleSeatClick(p.seat)}
       >
+        {myTurn ? <span className="seat-ribbon ribbon-turn">主回合</span> : null}
+        {acting ? <span className="seat-ribbon ribbon-acting">{game.pending ? "响应中" : "操作中"}</span> : null}
         <div className="opp-head">
           <span className="opp-title">{p.seat + 1}号位 · {p.name}</span>
           <div className="row" style={{ gap: 4 }}>
@@ -297,15 +354,15 @@ export function GameScreen(props: {
               {p.marks.yinyang > 0 ? <span className="mini-mark">鱼{p.marks.yinyang}</span> : null}
             </div>
             {Object.keys(p.equip).length + p.judge.length > 0 ? (
-              <div className="mini-chips opp-equips">
-                {Object.entries(p.equip).map(([k, c]) => c ? (
-                  <button key={k} className="chip equip-chip chip-btn" title="点击查看这张装备牌的效果" onClick={e => { e.stopPropagation(); setInspectChip({ title: `【${cardLabel(c)}】· ${p.name} 的装备`, desc: CARD_INFO[c.name].desc }); }}>{cardLabel(c)}</button>
-                ) : null)}
-                {p.judge.map(c => <button key={c.uid} className="chip chip-judge chip-btn" title="点击查看判定牌效果" onClick={e => { e.stopPropagation(); setInspectChip({ title: `【${cardLabel(c)}】· ${p.name} 的判定区`, desc: CARD_INFO[c.name].desc }); }}>{cardLabel(c)}</button>)}
+              <div className="zone-row opp-zone-row">
+                {(["weapon", "armor", "horseMinus", "horsePlus", "treasure"] as const).map(k => {
+                  const c = p.equip[k];
+                  return c ? <ZoneMiniCard key={k} card={c} tag={slotLabelShort(k)} size="sm" /> : null;
+                })}
+                {p.judge.map(c => <ZoneMiniCard key={c.uid} card={c} tag="判" size="sm" />)}
               </div>
             ) : null}
             {!p.alive ? <div className="dead-stamp">阵 亡</div> : null}
-            {acting ? <div className="turn-flag">{game.pending ? "响应中" : "出牌中"}</div> : null}
             {targetable ? <div className="targetable-tip">{flow ? "点此指定目标" : "⚔ 点我出杀"}</div> : null}
           </div>
         </div>
@@ -442,7 +499,9 @@ export function GameScreen(props: {
 
           {/* 自己的主将台 */}
           {myPlayer ? (
-            <div className={`self-dais ${game.actionSeat === mySeat && myPlayer.alive ? "is-my-turn" : ""}`}>
+            <div className={`self-dais ${game.phase === "playing" && game.currentTurn === mySeat && myPlayer.alive ? "is-my-turn" : ""} ${game.actionSeat === mySeat && myPlayer.alive ? "is-my-acting" : ""}`}>
+              {game.phase === "playing" && game.currentTurn === mySeat && myPlayer.alive ? <span className="seat-ribbon ribbon-turn">主回合</span> : null}
+              {game.actionSeat === mySeat && myPlayer.alive ? <span className="seat-ribbon ribbon-acting">{game.pending ? "轮到你响应" : "轮到你操作"}</span> : null}
               <div className="self-dais-main">
                 <div className="self-portraits">
                   <GeneralSlotCard
@@ -477,21 +536,32 @@ export function GameScreen(props: {
                     {myPlayer.overflowCount > 0 ? <span className="chip">空城扣置 {myPlayer.overflowCount} 张</span> : null}
                   </div>
                   <HpRow hp={myPlayer.hp} maxHp={myPlayer.maxHp} singleHp={myPlayer.singleHp} />
-                  <div className="mini-chips">
-                    {Object.entries(myPlayer.equip).map(([k, c]) => c ? (
-                      <button
-                        key={k}
-                        className={`chip equip-chip ${selectedUids.includes(c.uid) ? "selected-chip" : ""}`}
-                        style={{ cursor: canAct ? "pointer" : "default" }}
-                        title={`${CARD_INFO[c.name].desc}（点击可选中用于技能/转化）`}
-                        onClick={() => toggleCardUid(c.uid)}
-                      >
-                        {slotLabelShort(k)}·{cardLabel(c)}
-                      </button>
-                    ) : null)}
-                    {myPlayer.judge.map(c => <span key={c.uid} className="chip chip-judge" title={CARD_INFO[c.name].desc}>{cardLabel(c)}</span>)}
-                    {myPlayer.chuangRanks.length > 0 ? <span className="chip chip-zi" title="周泰创牌点数">创（{myPlayer.chuangRanks.join("/")}）</span> : null}
-                  </div>
+                  {Object.keys(myPlayer.equip).length + myPlayer.judge.length > 0 ? (
+                    <div className="zone-row self-zone-row">
+                      {(["weapon", "armor", "horseMinus", "horsePlus", "treasure"] as const).map(k => {
+                        const c = myPlayer.equip[k];
+                        if (!c) return null;
+                        const pickable = !!handPickPending && handPickAllowed.has(c.uid);
+                        const clickable = canAct || pickable;
+                        return (
+                          <ZoneMiniCard
+                            key={k}
+                            card={c}
+                            tag={slotLabelShort(k)}
+                            size="md"
+                            selected={(handPickPending ? respUids : selectedUids).includes(c.uid)}
+                            pickable={pickable}
+                            dimmed={!!handPickPending && !pickable}
+                            onClick={clickable ? () => (handPickPending ? handleHandPickClick(c.uid) : toggleCardUid(c.uid)) : undefined}
+                          />
+                        );
+                      })}
+                      {myPlayer.judge.map(c => <ZoneMiniCard key={c.uid} card={c} tag="判" size="md" />)}
+                    </div>
+                  ) : null}
+                  {myPlayer.chuangRanks.length > 0 ? (
+                    <div className="mini-chips"><span className="chip chip-zi" title="周泰创牌点数">创（{myPlayer.chuangRanks.join("/")}）</span></div>
+                  ) : null}
                   {game.ruleset === "gz2027" ? (
                     <div className="self-v2-extras mt8" style={{ flexWrap: "wrap" }}>
                       {relationBadgesForSeat(game, myPlayer.seat)}
@@ -607,42 +677,17 @@ export function GameScreen(props: {
               </div>
 
               <div className="hand-fan-wrap">
-              {/* 手牌效果说明条：悬停或点选任意手牌即可查看它的完整作用（含回合外点牌查看） */}
-              {(() => {
-                const activeUid = hoverCardUid || inspectCardUid || selectedUids[selectedUids.length - 1] || null;
-                const activeCard = activeUid ? myPlayer.hand.find(c => c.uid === activeUid) : null;
-                return (
-                  <div className={`hand-desc-bar ${activeCard ? "has-card" : ""}`}>
-                    {activeCard ? (
-                      <span>
-                        <b className="hand-desc-name">【{cardLabel(activeCard)}】</b>
-                        <span className={activeCard.suit === "heart" || activeCard.suit === "diamond" ? "red-text" : ""} style={{ marginRight: 6, fontWeight: 700 }}>
-                          {activeCard.suit === "heart" ? "♥" : activeCard.suit === "diamond" ? "♦" : activeCard.suit === "spade" ? "♠" : "♣"}{activeCard.rank === 1 ? "A" : activeCard.rank === 11 ? "J" : activeCard.rank === 12 ? "Q" : activeCard.rank === 13 ? "K" : activeCard.rank}
-                        </span>
-                        <span>{CARD_INFO[activeCard.name]?.desc || activeCard.name}</span>
-                      </span>
-                    ) : (
-                      <span className="hand-desc-tip">提示：选中【杀】后直接点发光的敌人即可出杀；悬停或点手牌看效果</span>
-                    )}
-                    {canAct && selectedUids.length > 0 ? (() => {
-                      const directZero = (controls?.playableCards || []).filter(o =>
-                        selectedUids.length === 1 &&
-                        ((o.cardUids || []).includes(selectedUids[0]) || (o.allCompatibleUids || []).includes(selectedUids[0])) &&
-                        o.needsTargets && o.needsTargets.min === 0 && o.needsTargets.max === 0 && !o.pairTargets && !o.recast
-                      ).slice(0, 2);
-                      return directZero.length > 0 ? (
-                        <div className="hand-quick-actions" onClick={e => e.stopPropagation()}>
-                          {directZero.map((o, idx) => (
-                            <button key={idx} className="btn btn-primary btn-sm" onClick={() => handlePlayOptionClick(o)}>
-                              {o.label === "重铸" ? `重铸【${o.label}】` : `立即使用【${o.label}】`}
-                            </button>
-                          ))}
-                        </div>
-                      ) : null;
-                    })() : null}
-                  </div>
-                );
-              })()}
+              {/* 手牌类响应：提示与操作条内联在手牌区上方，直接在下方牌库区选牌 */}
+              {handPickPending && myPlayer ? (
+                <HandResponseBar
+                  pending={handPickPending}
+                  myHand={myPlayer.hand}
+                  selectedUids={respUids}
+                  onClearSelection={() => setRespUids([])}
+                  onAutoPick={uids => setRespUids(uids)}
+                  onSend={cmd => { setRespUids([]); onGameCmd(cmd); }}
+                />
+              ) : null}
               {/* 手牌扇 */}
                 {myPlayer.hand.length === 0 ? (
                   <div className="muted" style={{ padding: "18px 0" }}>{myPlayer.alive ? "手牌已空" : "—"}</div>
@@ -653,11 +698,13 @@ export function GameScreen(props: {
                       const center = (n - 1) / 2;
                       const rot = n <= 12 ? (idx - center) * 1.6 : 0;
                       const arcY = n <= 12 ? Math.pow(Math.abs(idx - center), 1.4) * 1.3 : 0;
-                      const selected = selectedUids.includes(c.uid);
+                      const selected = (handPickPending ? respUids : selectedUids).includes(c.uid);
+                      const pickable = !!handPickPending && handPickAllowed.has(c.uid);
+                      const dimmed = !!handPickPending && !pickable;
                       return (
                         <div
                           key={c.uid}
-                          className={`fan-card-item ${selected ? "is-up" : ""}`}
+                          className={`fan-card-item ${selected ? "is-up" : ""} ${pickable ? "is-pickable" : ""} ${dimmed ? "is-resp-dim" : ""}`}
                           style={{
                             ["--fan-rot" as string]: `${rot}deg`,
                             ["--fan-y" as string]: `${arcY}px`,
@@ -669,11 +716,9 @@ export function GameScreen(props: {
                             selected={selected}
                             disabled={false}
                             onClick={() => {
-                              setInspectCardUid(c.uid);
+                              if (handPickPending) { handleHandPickClick(c.uid); return; }
                               if (canAct) toggleCardUid(c.uid);
                             }}
-                            onMouseEnter={() => setHoverCardUid(c.uid)}
-                            onMouseLeave={() => setHoverCardUid(null)}
                           />
                         </div>
                       );
@@ -753,10 +798,10 @@ export function GameScreen(props: {
         );
       })()}
       {/* 弹窗 */}
-      {game.pending && game.pending.playerId === mySeat ? (
+      {myPending && !handPickPending ? (
         <PendingModal
-          key={`${game.pending.tag}_${game.pending.playerId}_${game.pending.deadline}_${game.turnNumber}`}
-          pending={game.pending}
+          key={pendingKey}
+          pending={myPending}
           game={game}
           onSend={cmd => onGameCmd(cmd)}
         />
@@ -1062,3 +1107,9 @@ function broadcastTag(kind?: string): string {
     default: return "出牌";
   }
 }
+
+// 需要「从自己的手牌/装备区选牌」的待响应类型：一律在武将右侧牌库区内联完成，不弹居中大窗
+const HAND_PICK_TAGS = new Set([
+  "wuxie", "sha_response", "aoe_response", "duel_response",
+  "dying_save", "discard_phase", "yiyi_discard", "choose_cards",
+]);

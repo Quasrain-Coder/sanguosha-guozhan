@@ -169,6 +169,13 @@ export function startCardUse(
         sourceSeat, targetSeats: [], seq: ++state.nextPeekSeq,
       };
       log(state, `${playerLabel(p)}装备了【${cardLabel(card)}】`, "play");
+      // 司命：锁定技，当你使用此牌时，你回复所有体力并将手牌摸至五张
+      if (card.name === "siming" && p.alive) {
+        if (p.hp < p.maxHp) healPlayer(state, p, p.maxHp - p.hp, "【司命】");
+        const need = 5 - p.hand.length;
+        if (need > 0) drawCards(state, p, need);
+        log(state, `【司命】${playerLabel(p)}回复体力至上限并将手牌摸至五张（当前手牌 ${p.hand.length} 张）`, "skill");
+      }
       notifyEquipEntered(state, p.seat);
       return;
     }

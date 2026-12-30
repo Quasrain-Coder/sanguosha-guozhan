@@ -1087,10 +1087,10 @@ input:focus, select:focus { border-color: var(--gold); box-shadow: 0 0 0 2px rgb
 @media (min-width: 1080px) and (min-height: 600px) {
   .arena-table { padding: 10px; }
   .ring-top { margin-bottom: 8px; }
-  .center-stage { min-height: 248px; }
+  .center-stage { min-height: 238px; }
   .self-dais {
     --dais-card-h: 138px;
-    margin-top: 8px;
+    margin-top: 4px;
     padding: 8px 10px;
     gap: 12px;
   }
@@ -1120,7 +1120,6 @@ input:focus, select:focus { border-color: var(--gold); box-shadow: 0 0 0 2px rgb
 .pack-count { font-size: 11px; color: #cbb98f; }
 .pack-req { font-size: 10px; padding: 0 4px; border-radius: 3px; background: rgba(212, 175, 55, 0.28); color: #ffe9a8; }
 .pack-warn { margin-top: 6px; font-size: 11.5px; color: #ffb4a8; }
-
 
 /* ===== UI 交互体验优化：弹窗吸底确认、选牌网格、手牌不裁半、选将紧凑 ===== */
 .kbd-hint { font-size: 11px; font-weight: 400; color: #a89676; }
@@ -1429,4 +1428,182 @@ input:focus, select:focus { border-color: var(--gold); box-shadow: 0 0 0 2px rgb
 @media (orientation: landscape) and (max-height: 540px) {
   .player-action-item { padding: 2px 5px; font-size: 11px; gap: 4px; }
   .player-action-item .pa-who { font-size: 11px; max-width: 56px; }
+}
+
+/* 手牌区内联响应条：替代居中弹窗，选牌直接在武将右侧牌库区完成 */
+.hand-resp-bar {
+  width: 100%; box-sizing: border-box; margin: 0 auto 6px;
+  padding: 6px 10px; border-radius: 9px;
+  background: rgba(40, 26, 10, 0.94); border: 1px solid var(--gold);
+  box-shadow: 0 2px 12px rgba(0, 0, 0, 0.45);
+  animation: broadcastIn 0.22s ease-out;
+}
+.hand-resp-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.hand-resp-title { font-family: "STKaiti", "KaiTi", serif; font-size: 15px; font-weight: 800; color: #ffe6a3; white-space: nowrap; }
+.hand-resp-prompt { font-size: 12.5px; color: #f0e2c6; line-height: 1.35; }
+.hand-resp-actions { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-top: 5px; }
+.hand-resp-hint { font-size: 12px; color: #f3cf6d; font-weight: 700; margin-right: 4px; }
+.hand-resp-sel { font-size: 11.5px; color: #cbb98f; }
+/* 可被点选响应的手牌：金框微抬；不可选的手牌压暗 */
+.fan-card-item.is-pickable { transform: translateY(-10px) rotate(var(--fan-rot, 0deg)); }
+.fan-card-item.is-pickable .sgs-card { border-color: #ffd75e; box-shadow: 0 0 0 2px rgba(255, 215, 94, 0.75), 0 6px 16px rgba(0, 0, 0, 0.55); cursor: pointer; }
+.fan-card-item.is-pickable:hover { transform: translateY(-20px) scale(1.05) rotate(0deg); z-index: 75; }
+.fan-card-item.is-resp-dim { opacity: 0.38; filter: grayscale(0.55); }
+.fan-card-item.is-resp-dim .sgs-card { cursor: not-allowed; }
+.equip-chip.is-pickable { border-color: #ffd75e; box-shadow: 0 0 0 2px rgba(255, 215, 94, 0.55); color: #fff2c6; }
+
+/* 桌面端内联响应条：宽度不足时按钮自然换到第二行，绝不出现横向滚动条 */
+@media (min-width: 1080px) and (min-height: 600px) {
+  .hand-resp-bar { display: flex; align-items: center; gap: 4px 12px; padding: 3px 10px; margin-bottom: 3px; flex-wrap: wrap; }
+  .hand-resp-head { flex: 1 1 360px; min-width: 0; flex-wrap: nowrap; }
+  .hand-resp-prompt { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .hand-resp-actions { flex: 1 1 auto; min-width: 0; margin-top: 0; flex-wrap: wrap; justify-content: flex-end; row-gap: 4px; }
+  .hand-fan-wrap:has(.hand-resp-bar) .hand-fan { padding-top: 22px; min-height: calc(var(--dais-card-h, 138px) + 26px); }
+}
+
+/* ===== 整张官方原卡渲染（文字已印在图内，前端不再重排卡牌文字） ===== */
+.sgs-card.sgs-card-face { padding: 0; background: #140f0a; border-color: #2a1f12; }
+.sgs-face-img {
+  position: absolute; inset: 0; width: 100%; height: 100%;
+  object-fit: fill; display: block; border-radius: inherit;
+  pointer-events: none; user-select: none;
+}
+.sgs-face-corner {
+  position: absolute; top: 3.4%; left: 4.4%; width: 13.4%; height: 15.6%;
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  border-radius: 12%; background: rgba(250, 244, 228, 0.95);
+  border: 1px solid rgba(120, 88, 40, 0.55);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.35);
+  line-height: 1; font-family: "Georgia", "STKaiti", "KaiTi", serif; font-weight: 900;
+  pointer-events: none;
+}
+.sgs-face-corner.red { color: #c01d22; }
+.sgs-face-corner.black { color: #17120d; }
+.sgs-face-corner .sfc-rank { font-size: calc(var(--cw, 104px) * 0.082); line-height: 1.08; }
+.sgs-face-corner .sfc-suit { font-size: calc(var(--cw, 104px) * 0.076); line-height: 1.08; }
+.sgs-face-corner.is-virtual { background: rgba(38, 26, 12, 0.92); color: #f6dc9a; }
+.sgs-face-corner .sfc-virt { font-size: calc(var(--cw, 104px) * 0.08); }
+.sgs-card-face .sgs-guo-seal { position: absolute; right: 3%; bottom: 2%; font-size: calc(var(--cw, 104px) * 0.078); }
+.sgs-card-face .sgs-hezong-mark { right: 3.5%; top: 3.5%; }
+/* 悬停放大原卡浮层：fixed 挂 body，不参与布局，绝不引起界面高度变化 */
+.card-zoom-pop {
+  position: fixed; z-index: 9999; pointer-events: none;
+  --cw: 216px;
+  border-radius: 10px; overflow: hidden; background: #140f0a;
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.75), 0 0 0 2px rgba(212, 175, 55, 0.8);
+}
+.card-zoom-pop > img { width: 100%; height: 100%; object-fit: fill; display: block; }
+.card-zoom-pop .sgs-hezong-mark { position: absolute; right: 3.5%; top: 3.5%; }
+
+/* ===== 装备区 / 判定区小卡面（借鉴网杀：直接呈现带花色点数与插画的迷你卡） ===== */
+.zone-row { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; margin-top: 4px; }
+.zone-mini-card {
+  position: relative; overflow: hidden; border-radius: 5px; box-sizing: border-box;
+  border: 1.5px solid #b08e4e; background: linear-gradient(170deg, #f7efdc, #e2cfa8);
+  box-shadow: 0 2px 5px rgba(0, 0, 0, 0.45); user-select: none; flex: none;
+}
+.zmc-sm { width: 34px; height: 46px; }
+.zmc-md { width: 42px; height: 57px; }
+.zmc-art { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: fill; opacity: 0.95; }
+.zmc-judge { border-color: #c0563f; background: linear-gradient(170deg, #fbe4dc, #eec2b2); }
+.zmc-corner {
+  position: absolute; top: 1px; left: 2px; font-size: 9px; font-weight: 900; line-height: 1.05;
+  text-shadow: 0 0 3px #fff, 0 0 3px #fff;
+}
+.zmc-md .zmc-corner { font-size: 10px; }
+.zmc-red .zmc-corner { color: #b71c1c; }
+.zmc-black .zmc-corner { color: #1a1a1a; }
+.zmc-tag {
+  position: absolute; top: 1px; right: 1px; font-size: 8px; font-weight: 800; line-height: 1.2;
+  padding: 0 2px; border-radius: 2px; background: rgba(20, 14, 8, 0.82); color: #f6dc9a;
+}
+.zmc-judge .zmc-tag { background: #a6301f; color: #fff1e6; }
+.zmc-name {
+  position: absolute; left: 0; right: 0; bottom: 0; padding: 6px 1px 1px;
+  background: linear-gradient(180deg, transparent, rgba(18, 12, 6, 0.9) 55%);
+  color: #fff3d6; font-size: 8.5px; font-weight: 800; line-height: 1.1; text-align: center;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.zmc-md .zmc-name { font-size: 9.5px; }
+.zone-mini-card.is-clickable { cursor: pointer; }
+.zone-mini-card.is-clickable:hover { transform: translateY(-3px); border-color: #ffd75e; }
+.zone-mini-card.is-selected { border-color: #ffd75e; box-shadow: 0 0 0 2px rgba(255, 215, 94, 0.8), 0 3px 8px rgba(0, 0, 0, 0.5); transform: translateY(-3px); }
+.zone-mini-card.is-pickable { border-color: #ffd75e; box-shadow: 0 0 0 2px rgba(255, 215, 94, 0.75), 0 0 10px rgba(255, 215, 94, 0.45); }
+.zone-mini-card.is-dim { opacity: 0.4; filter: grayscale(0.6); }
+
+/* ===== 主回合（金）与当前操作者（青蓝）双重醒目标注 ===== */
+.seat-ribbon {
+  position: absolute; top: -1px; z-index: 6; font-size: 10.5px; font-weight: 900; letter-spacing: 1px;
+  padding: 1px 8px 2px; border-radius: 0 0 6px 6px; pointer-events: none; white-space: nowrap;
+}
+.ribbon-turn { left: 10px; background: linear-gradient(180deg, #f6cf5b, #c98f14); color: #2a1a02; box-shadow: 0 2px 8px rgba(246, 207, 91, 0.6); }
+.ribbon-acting { right: 10px; background: linear-gradient(180deg, #4fd1c5, #1d8fa8); color: #03222b; box-shadow: 0 2px 8px rgba(79, 209, 197, 0.6); }
+.opp-card.is-turn {
+  border-color: #ffd24a;
+  box-shadow: 0 0 0 3px rgba(255, 210, 74, 0.75), 0 0 24px rgba(255, 196, 40, 0.5);
+}
+.opp-card.is-acting:not(.targetable) {
+  border-color: #4fd1c5;
+  box-shadow: 0 0 0 3px rgba(79, 209, 197, 0.8), 0 0 22px rgba(79, 209, 197, 0.5);
+}
+/* 同时是主回合与当前操作者：外金内青双环，一眼区分两种身份 */
+.opp-card.is-turn.is-acting:not(.targetable) {
+  border-color: #ffd24a;
+  box-shadow: 0 0 0 3px rgba(255, 210, 74, 0.8), 0 0 0 6px rgba(79, 209, 197, 0.65), 0 0 24px rgba(79, 209, 197, 0.45);
+}
+.self-dais { position: relative; }
+.self-dais.is-my-turn { border-color: #ffd24a; box-shadow: 0 0 0 3px rgba(255, 210, 74, 0.55), 0 0 26px rgba(255, 196, 40, 0.35); }
+.self-dais.is-my-acting:not(.is-my-turn) { border-color: #4fd1c5; box-shadow: 0 0 0 3px rgba(79, 209, 197, 0.6), 0 0 24px rgba(79, 209, 197, 0.35); }
+
+/* ===== 选将界面单屏化：宽屏 8 候选单行铺满，无需上下滚动 ===== */
+@media (min-width: 1200px) {
+  .choose-stage { padding: 10px 12px; border-radius: 16px; }
+  .choose-header-bar { margin-bottom: 8px; }
+  .choose-title { font-size: 24px; letter-spacing: 4px; }
+  .choose-dock { padding: 6px 12px; margin-bottom: 8px; gap: 14px; position: static; }
+  .choose-slot-empty { width: 34px; height: 46px; }
+  .choose-confirm-btn { padding: 6px 22px; font-size: 16px; }
+  .choose-heroes-grid { grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 8px; }
+  /* 覆盖上游 4×2 两排规则（同等双类优先级），保证 1440x813 下单行 8 候选零纵向滚动 */
+  .choose-heroes-grid.cand-count-8 { grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 8px; }
+  .choose-heroes-grid.cand-count-7 { grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 8px; }
+  .choose-heroes-grid.cand-count-8 .hero-cand-art, .choose-heroes-grid.cand-count-7 .hero-cand-art { aspect-ratio: 3 / 3.5; height: auto; }
+  .choose-heroes-grid.cand-count-8 .hero-cand-body, .choose-heroes-grid.cand-count-7 .hero-cand-body { padding: 5px 7px 7px; }
+  .choose-heroes-grid.cand-count-8 .hero-cand-name, .choose-heroes-grid.cand-count-7 .hero-cand-name { font-size: 18px; margin-bottom: 2px; }
+  .choose-heroes-grid.cand-count-8 .hero-skill-row, .choose-heroes-grid.cand-count-7 .hero-skill-row { font-size: 10.5px; line-height: 1.35; margin-top: 3px; }
+  .choose-heroes-grid.cand-count-8 .hero-skill-desc, .choose-heroes-grid.cand-count-7 .hero-skill-desc { -webkit-line-clamp: 3; }
+  .hero-cand-art { aspect-ratio: 3 / 3.5; }
+  .hero-cand-body { padding: 5px 7px 7px; }
+  .hero-cand-name { font-size: 18px; margin-bottom: 2px; }
+  .hero-cand-hp { font-size: 11px; padding: 0 5px; }
+  .hero-cand-faction { font-size: 10px; padding: 0 5px; }
+  .hero-cand-stamp { font-size: 15px; padding: 1px 6px; top: 6px; right: 6px; }
+  .hero-skill-row { font-size: 10.5px; line-height: 1.35; margin-top: 3px; }
+  .hero-skill-desc { -webkit-line-clamp: 3; }
+  .hero-pair-hint { font-size: 10px; margin-bottom: 2px; }
+}
+@media (min-width: 900px) and (max-width: 1199px) {
+  .choose-heroes-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+  .hero-cand-art { aspect-ratio: 3 / 2.6; }
+}
+
+/* 桌面端进一步收紧纵向留白，保证内联响应条出现时 1440x813 也无滚动 */
+@media (min-width: 1080px) and (min-height: 600px) {
+  .opp-card { padding: 5px; }
+  .ring-side { gap: 6px; }
+  .zmc-sm { width: 32px; height: 42px; }
+  .center-stage { min-height: 222px; }
+  .stage-show-zone { min-height: 116px; }
+  .stage-big-card .sgs-card { --cw: 120px; }
+}
+
+/* 桌面端出现内联响应条时进一步收紧中央与牌库区高度，保证 1440x813 仍零纵向滚动 */
+@media (min-width: 1080px) and (min-height: 600px) {
+  .arena-table:has(.hand-resp-bar) { padding: 6px 10px; }
+  .arena-table:has(.hand-resp-bar) .ring-top { margin-bottom: 4px; }
+  .arena-table:has(.hand-resp-bar) .center-stage { min-height: 168px; padding: 4px; gap: 4px; }
+  .arena-table:has(.hand-resp-bar) .stage-big-card .sgs-card { --cw: 82px; }
+  .arena-table:has(.hand-resp-bar) .stage-broadcast-list { max-height: 48px; overflow: hidden; }
+  .arena-table:has(.hand-resp-bar) .self-dais { padding: 6px 10px; margin-top: 4px; }
+  .arena-table:has(.hand-resp-bar) .hand-fan { padding-top: 16px; min-height: calc(var(--dais-card-h, 138px) + 20px); }
 }

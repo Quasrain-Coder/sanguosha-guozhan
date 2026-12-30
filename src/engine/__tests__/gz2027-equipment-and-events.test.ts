@@ -139,4 +139,66 @@ describe("2027 专武/防具与鏖战事件规则回归", () => {
     // 限一次
     expect(validateActiveSkill(s, 0, "g27_btn_dinglan", [p.hand[0].uid], []).ok).toBe(false);
   });
+
+  it("【司命】使用时回复所有体力并将手牌摸至五张（手牌已满五张则不摸）", () => {
+    const s = makeGame([["g27_caocao", "g27_simayi"], ["g27_liubei", "g27_guanyu"]]);
+    const p = s.players[0];
+    p.hp = Math.max(1, p.maxHp - 2);
+    const sm = mk("siming", "diamond", 2);
+    p.hand = [sm];
+    expect(dispatch(s, 0, { kind: "play_card", cardUids: [sm.uid], cardName: "siming", targetSeats: [] }).ok).toBe(true);
+    expect(p.equip.treasure?.name).toBe("siming");
+    expect(p.hp).toBe(p.maxHp);
+    expect(p.hand.length).toBe(5);
+
+    const s2 = makeGame([["g27_caocao", "g27_simayi"], ["g27_liubei", "g27_guanyu"]]);
+    const p2 = s2.players[0];
+    const sm2 = mk("siming", "diamond", 2);
+    p2.hand = [sm2, ...Array.from({ length: 5 }, () => mk("sha", "club", 7))];
+    expect(dispatch(s2, 0, { kind: "play_card", cardUids: [sm2.uid], cardName: "siming", targetSeats: [] }).ok).toBe(true);
+    expect(p2.hand.length).toBe(5);
+  });
+
+  it("【血色之玺】未确定势力角色出牌阶段开始可视为对持玺者使用知己知彼；已确定势力不触发", () => {
+    const s = makeGame([["g27_caocao", "g27_simayi"], ["g27_liubei", "g27_guanyu"]]);
+    s.players[0].shownMain = false;
+    s.players[0].shownVice = false;
+    s.players[1].equip.treasure = mk("xuesezhixi", "spade", 12);
+    s.players[1].hand = [mk("sha", "club", 8)];
+    s.queue = [{ type: "skill_followup", action: "v2_phase_chain", ctx: { phase: "play", seat: 0, taskIndex: 0 } }];
+    s.pending = null;
+    advance(s);
+    let guard = 0;
+    while (pend(s) && pend(s)!.title !== "血色之玺·知己知彼" && guard++ < 15) {
+      const pd = pend(s)!;
+      dispatch(s, pd.playerId, { kind: "pass" });
+    }
+    expect(pend(s)?.title).toBe("血色之玺·知己知彼");
+    expect(pend(s)?.playerId).toBe(0);
+    expect(dispatch(s, 0, { kind: "answer", option: "yes" }).ok).toBe(true);
+    // 跳过无懈响应窗口后进入知己知彼观看选择
+    guard = 0;
+    while (pend(s) && pend(s)!.title !== "知己知彼" && guard++ < 10) {
+      const pd = pend(s)!;
+      dispatch(s, pd.playerId, { kind: "pass" });
+    }
+    expect(pend(s)?.title).toBe("知己知彼");
+    expect(pend(s)?.playerId).toBe(0);
+
+    // 已确定势力角色不触发血色之玺
+    const s2 = makeGame([["g27_caocao", "g27_simayi"], ["g27_liubei", "g27_guanyu"]]);
+    s2.players[1].equip.treasure = mk("xuesezhixi", "spade", 12);
+    s2.queue = [{ type: "skill_followup", action: "v2_phase_chain", ctx: { phase: "play", seat: 0, taskIndex: 0 } }];
+    s2.pending = null;
+    advance(s2);
+    let saw = false;
+    guard = 0;
+    while (pend(s2) && guard++ < 15) {
+      if (pend(s2)!.title === "血色之玺·知己知彼") saw = true;
+      const pd = pend(s2)!;
+      if (!pd.canPass) break;
+      dispatch(s2, pd.playerId, { kind: "pass" });
+    }
+    expect(saw).toBe(false);
+  });
 });

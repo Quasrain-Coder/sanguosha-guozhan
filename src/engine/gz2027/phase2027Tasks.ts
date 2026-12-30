@@ -75,6 +75,7 @@ export const PHASE_TASKS_2027: Record<string, string[]> = {
     "g27_xuanhuo_play",       // 2027 法正眩惑
     "g27_zhengpi_play",       // 2027 崔琰毛玠征辟
     "g27_yuxi_play",          // 玉玺/庸肆视为玉玺知己知彼
+    "g27_xuesezhixi_play",    // 血色之玺：未确定势力角色出牌阶段开始可视为对持玺者使用知己知彼
     "g27_guowu_play",         // 吕玲绮帼武（展示手牌按类别给增益）
     "g27_wenji_play",         // 刘琦问计（出牌阶段开始）
     "g27_zhidao_play",        // 严白虎雉盗（出牌阶段开始锁定）
@@ -644,6 +645,22 @@ export function runGz2027PhaseTask(state: EngineState, task: string, phase: stri
             prompt: "【玉玺】出牌阶段开始，你可以视为使用一张【知己知彼】（也可点取消）：",
             action: "g27_yuxi_zhibi_ask",
             canPass: true, ctx: { seat, ts },
+          });
+        }
+      }
+      return;
+    }
+
+    case "g27_xuesezhixi_play": {
+      // 血色之玺：未确定势力的其他角色出牌阶段开始时，其可以视为对你使用一张【知己知彼】
+      if (!isFactionKnown2027(state, p)) {
+        const holder = alivePlayers(state).find(q => q.seat !== seat && q.equip.treasure?.name === "xuesezhixi");
+        if (holder && (holder.hand.length > 0 || !isFactionKnown2027(state, holder))) {
+          ask27(state, {
+            playerId: seat, tag: "confirm", title: "血色之玺·知己知彼",
+            prompt: `${playerLabel(holder)}装备着【血色之玺】：你可以视为对其使用一张【知己知彼】（也可点取消）：`,
+            action: "g27_xuesezhixi_zhibi_ask",
+            canPass: true, ctx: { seat, holderSeat: holder.seat },
           });
         }
       }
@@ -1801,6 +1818,17 @@ registerGz2027Action("g27_yuxi_zhibi_ask", (state, _pid, ctx, input) => {
 });
 import { startCardUse as _startCardUse } from "../cardsFlow";
 function requireCardsFlowLocal() { return { startCardUse: _startCardUse }; }
+
+// 血色之玺：未确定势力角色出牌阶段开始视为对持玺者使用知己知彼
+registerGz2027Action("g27_xuesezhixi_zhibi_ask", (state, _pid, ctx, input) => {
+  const p = state.players[ctx.seat];
+  const holder = state.players[ctx.holderSeat];
+  if (input.pass || !p || !p.alive || !holder || !holder.alive) return;
+  if (holder.equip.treasure?.name !== "xuesezhixi") return;
+  log(state, `【血色之玺】${playerLabel(p)}视为对${playerLabel(holder)}使用了一张【知己知彼】`, "skill");
+  const { startCardUse } = requireCardsFlowLocal();
+  startCardUse(state, p.seat, "zhibi", [], [holder.seat], "normal", true);
+});
 
 // 问计
 registerGz2027Action("g27_wenji_pick_target", (state, _pid, ctx, input) => {
