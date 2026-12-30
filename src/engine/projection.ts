@@ -157,7 +157,10 @@ export function projectGameForPlayer(
     players,
     candidates: state.phase === "choose" && viewerSeat !== null ? (state.candidates[viewerSeat] ?? []).slice() : undefined,
     chooseReadySeats: state.chooseSubmitted.slice(),
-    chosenGeneralIds: Array.from(new Set(state.players.filter(p => state.chooseSubmitted.includes(p.seat)).flatMap(p => [p.mainId, p.viceId].filter(Boolean) as string[]))),
+    ...(state.phase === "choose" && viewerSeat !== null && !state.chooseSubmitted.includes(viewerSeat) ? {
+      chosenGeneralIds: (state.candidates[viewerSeat] ?? []).filter(id =>
+        state.chooseSubmitted.some(seat => state.players[seat].mainId === id || state.players[seat].viceId === id)),
+    } : {}),
     deckCount: state.deck.length,
     discard: state.discard.map(c => ({ ...c })),
     viewerSeat,
@@ -245,16 +248,11 @@ function buildPendingView(
         hints.allowedCardUids = getResponseAllowedUids(state, me.seat, d.needed === "sha" ? "sha" : "shan");
         extra.preOpts = d.mode === "luanwu" ? getPreRevealOptions(state, me, "sha") : (d.needed === "sha" ? getPreRevealOptions(state, me, "sha") : getPreRevealOptions(state, me, "shan"));
         extra.mode = d.mode;
+        extra.canBagua = !!d.canBagua;
         if (d.needed === "sha") {
           const combos = getShaResponseCombos(state, me.seat, 1).map(c => c.uids);
-          // 丈八两张组合也允许
-          const allCombos = [...combos];
-          if (me.equip.weapon?.name === "zhangba") {
-            const combos2 = getShaResponseCombos(state, me.seat, 2);
-            for (const c of combos2) allCombos.push(c.uids);
-          }
-          extra.combos = allCombos;
-          hints.combos = allCombos;
+          extra.combos = combos;
+          hints.combos = combos;
         } else {
           const singles = (hints.allowedCardUids ?? []).map(u => [u]);
           hints.combos = singles;
@@ -265,8 +263,9 @@ function buildPendingView(
       case "duel_response":
         hints.combos = d.combos;
         extra.combos = d.combos;
-        hints.minCards = d.needSha;
-        hints.maxCards = d.needSha;
+        const counts = (d.combos as string[][]).map(c => c.length);
+        hints.minCards = counts.reduce((min, n) => Math.min(min, n), counts[0] ?? d.needSha);
+        hints.maxCards = counts.reduce((max, n) => Math.max(max, n), d.needSha);
         {
           const set = new Set<string>();
           for (const c of d.combos || []) for (const u of c) set.add(u);
@@ -349,9 +348,10 @@ function buildPendingView(
 function buildSelfControls(state: EngineState, seat: number, actionSeat: number | null) {
   const p = state.players[seat];
   const canEndPlay = !state.pending && actionSeat === seat;
+  const mayReveal = canEndPlay && !p.flags.qinglongShaLock;
   const canShow = [
-    canEndPlay && !p.shownMain && !p.removedMain && !!p.mainId && !(state.ruleset === "gz2027" && (p.noRevealMain || p.flags.noRevealMainUntilTurnEnd)),
-    canEndPlay && !p.shownVice && !p.removedVice && !!p.viceId && !(state.ruleset === "gz2027" && (p.noRevealVice || p.flags.noRevealViceUntilTurnEnd)),
+    mayReveal && !p.shownMain && !p.removedMain && !!p.mainId && !(state.ruleset === "gz2027" && (p.noRevealMain || p.flags.noRevealMainUntilTurnEnd)),
+    mayReveal && !p.shownVice && !p.removedVice && !!p.viceId && !(state.ruleset === "gz2027" && (p.noRevealVice || p.flags.noRevealViceUntilTurnEnd)),
   ];
 
   const activeSkills: ActiveSkillOption[] = [];
@@ -520,8 +520,12 @@ function buildPlayableOptions(state: EngineState, p: PlayerState, out: PlayableC
 
   // 1. 直接实体牌出牌（手牌中的非延时? 延时也在手牌直接用）
   const singleDirectNames: CardName[] = ["sha", "tao", "jiu", "juedou", "guohe", "shunshou", "wuzhong", "wanjian", "nanman", "taoyuan", "wugu", "huogong", "jiedao", "zhibi", "yuanjiao", "yiyi", "tiesuo", "lebu", "bingliang", "shandian"];
+  if (state.ruleset === "gz2027") {
+    singleDirectNames.push(...(Object.keys(CARD_INFO) as CardName[]).filter(isNewTrick2027));
+  }
+  const directPool = [...p.hand, ...(p.muniuCards ?? [])];
   for (const name of singleDirectNames) {
-    const directCards = p.hand.filter(c => c.name === name);
+    const directCards = directPool.filter(c => c.name === name);
     for (const c of directCards) {
       // 检查通用校验（不带目标先验基础条件？validatePlayCard 会验目标，这里先枚举目标算合法目标集）
       const targets = computeValidTargets(state, p.seat, [c.uid], name);
@@ -529,7 +533,7 @@ function buildPlayableOptions(state: EngineState, p: PlayerState, out: PlayableC
       const testSelf = validateBasicPlayWithoutTarget(state, p.seat, [c.uid], name);
       if (!testSelf) continue;
       if (CARD_INFO[name].targetType === "other" || CARD_INFO[name].targetType === "any") {
-        if (targets.length === 0 && !(name === "sha" && isShaLimitedOnlyByCount(state, p))) continue;
+        if (name !== "jiedao" && targets.length === 0 && !(name === "sha" && isShaLimitedOnlyByCount(state, p))) continue;
       }
       pushPlayOption(state, p, out, {
         cardName: name,
@@ -542,8 +546,8 @@ function buildPlayableOptions(state: EngineState, p: PlayerState, out: PlayableC
     // 装备牌直接装备
   }
 
-  // 装备牌（手牌）
-  for (const c of p.hand) {
+  // 装备牌（手牌或木牛粮牌）
+  for (const c of directPool) {
     if (CARD_INFO[c.name].category === "equip") {
       out.push({
         cardName: c.name,
@@ -665,16 +669,12 @@ function buildPlayableOptions(state: EngineState, p: PlayerState, out: PlayableC
       out.push(opt27);
     }
   }
-  // 重铸选项：铁索连环、知己知彼（含连环转化梅花）
-  const recastUids = p.hand.filter(c => c.name === "tiesuo" || c.name === "zhibi" || (isShownGeneralSkill(state, p, "lianhuan") && cardSuitFor(state, c, p) === "club")).map(c => c.uid);
-  if (recastUids.length > 0) {
-    out.push({
-      cardName: "tiesuo",
-      label: "重铸（摸1张）",
-      cardUids: [recastUids[0]],
-      allCompatibleUids: recastUids,
-      recast: true,
-      needsTargets: { min: 0, max: 0, seats: [] },
+  // 分牌名生成选项，避免将知己知彼和勠力同心按铁索连环提交。
+  for (const name of ["tiesuo", "zhibi", "lulitongxin"] as const) {
+    const ids = p.hand.filter(c => validateRecast(state, p.seat, [c.uid], name).ok).map(c => c.uid);
+    if (ids.length) out.push({
+      cardName: name, label: "重铸（摸1张）", cardUids: [ids[0]], allCompatibleUids: ids,
+      recast: true, needsTargets: { min: 0, max: 0, seats: [] },
     });
   }
 }
@@ -691,6 +691,7 @@ function isShaLimitedOnlyByCount(state: EngineState, p: PlayerState): boolean {
 import { validatePlayCard, validateRecast } from "./query";
 import { isV2Engine } from "./v2/meta";
 import { describeGz2027Buttons } from "./gz2027/active2027";
+import { isNewTrick2027 } from "./gz2027/tricks2027";
 import { getExtraPlayableOptions2027, maxShaTargets2027 } from "./gz2027/play2027";
 import { AOZHAN_EVENT_INFO_2027 } from "./gz2027/choose2027";
 import { pubFaction2027, isYexinjiaCamp2027, isSmallFactionPlayer2027 } from "./gz2027/state2027";
@@ -742,7 +743,8 @@ function pushPlayOption(
     return;
   }
 
-  const needsT = name === "sha" && state.ruleset === "gz2027"
+  const needsT = name === "kefuzhongyuan" ? { min: 1, max: state.players.length }
+    : name === "sha" && state.ruleset === "gz2027"
     ? { min: 1, max: maxShaTargets2027(state, p) }
     : name === "sha" && isV2Engine(state) && canShaMultipleTargets(state, p)
     ? { min: 1, max: 2 }

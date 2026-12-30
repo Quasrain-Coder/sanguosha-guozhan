@@ -7,7 +7,7 @@ import { pushNext, healPlayer, loseHp } from "../flow";
 import { cardColor,
   addToDiscard, alivePlayers, aliveSeatsFrom, bump, cardSuitFor, checkVictory, drawCards,
   isShownGeneralSkill, isWanshaRestricted, log, nextAliveSeat, playerLabel, publicFactionOf,
-  takeCardsFromPlayer, restoreJudgeCard, giveCardsToPlayer,
+  takePlayedCards, takeCardsFromPlayer, restoreJudgeCard, giveCardsToPlayer,
 } from "../helpers";
 import type { DamageEvent, EngineState, PlayerState } from "../types";
 import { ask27, registerGz2027Action, registerGz2027Followup } from "./bridge2027";
@@ -32,20 +32,21 @@ export function getDyingHelpUids2027(state: EngineState, helper: PlayerState, dy
   const dyingP = state.players[dyingSeat];
   if (!dyingP) return [];
   const isSelf = helper.seat === dyingSeat;
+  const usable = [...helper.hand, ...(helper.muniuCards || [])];
   const wansha = isWanshaRestricted(state, helper.seat, dyingSeat);
   const yimie = isYimieActive2027(state);
   const out: string[] = [];
 
   // 1. 酒自救：仅限濒死者本人（不受完杀外限制，因酒不能对他人使用；完杀也禁止别人用酒救，酒自救官方允许）
   if (isSelf) {
-    for (const c of helper.hand) {
+    for (const c of usable) {
       if ((c.name === "jiu" || (state.aozhan && c.name === "tao")) && !out.includes(c.uid)) out.push(c.uid);
     }
   }
 
   // 2. 桃类救援（非酒实体桃或急救转化；鏖战下桃不能当桃回血只能当酒，故非自救不可用）
   if (!wansha && !(state.aozhan && !isSelf)) {
-    for (const c of helper.hand) {
+    for (const c of usable) {
       if (out.includes(c.uid)) continue;
       const isTaoEntity = c.name === "tao";
       const isJiJiu = isShownGeneralSkill(state, helper, "jijiu") && state.currentTurn !== helper.seat && cardColor(state, c, helper) === "red";
@@ -282,10 +283,10 @@ registerGz2027Action("g27_dying_save_answer", (state, playerId, ctx, input) => {
     advanceDyingAsk2027(state, ctx.dyingSeat, ctx.sourceSeat, ctx.askedSeats, ctx.ev);
     return;
   }
-  const card = me.hand.find(c => c.uid === uid)!;
+  const card = [...me.hand, ...(me.muniuCards || [])].find(c => c.uid === uid)!;
   const isWine = card.name === "jiu" || (state.aozhan && card.name === "tao");
-  const isTaoWine = card.name === "tao";
-  const rem = takeCardsFromPlayer(state, me, [uid]);
+  const isTaoWine = state.aozhan && card.name === "tao";
+  const rem = takePlayedCards(state, me, [uid]);
   addToDiscard(state, rem);
   dyingP.hp += 1;
   log(state, `${playerLabel(me)}打出【${isTaoWine ? "桃→当酒" : isWine ? "酒" : "桃"}】救援，${playerLabel(dyingP)}体力恢复至 ${dyingP.hp}`, "skill");

@@ -203,26 +203,24 @@ try {
     if (!fits) throw new Error("Candidates outside viewport at " + w);
   }
 
-  // 智能点选两张同势力候选（根据卡片上 .badge.faction-xxx 的势力标签）
+  // 双势力只能作副将，野心家只能作主将。以出战按钮的实际可用状态确认组合。
   await waitEval(`document.querySelectorAll(".seat-dot.done").length === document.querySelectorAll(".seat-dot").length - 1`, 20000, "bots finished choosing");
-  const picked = await evalJs(`(() => {
-    const cards = [...document.querySelectorAll(".hero-cand-card")];
-    const info = cards.map((el, idx) => {
-      const b = el.querySelector(".hero-cand-faction");
-      return { idx, fac: b ? b.textContent.trim() : "" };
-    });
-    for (let i = 0; i < info.length; i++) {
-      for (let j = i + 1; j < info.length; j++) {
-        if (info[i].fac === info[j].fac && !cards[i].classList.contains("is-cand-disabled") && !cards[j].classList.contains("is-cand-disabled")) {
-          cards[i].click();
-          setTimeout(() => cards[j] && cards[j].click(), 60);
-          return { i, j, fac: info[i].fac };
-        }
+  const picked = await evalJs(`(async () => {
+    const cards = [...document.querySelectorAll(".hero-cand-card:not(.is-cand-disabled)")];
+    const click = async el => { el.click(); await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))); };
+    for (const main of cards) {
+      for (const vice of cards) {
+        if (main === vice) continue;
+        for (const selected of cards.filter(c => c.classList.contains("is-selected"))) await click(selected);
+        await click(main);
+        if (!main.classList.contains("is-selected")) break;
+        await click(vice);
+        if (document.querySelector('[data-testid="confirm-choose"]:enabled')) return true;
       }
     }
-    return null;
+    return false;
   })()`);
-  console.log("[browser] clicked same-faction pair:", JSON.stringify(picked));
+  if (!picked) throw new Error("No legal general pair available");
   await sleep(300);
   await viewport(390, 844);
   await checkOrientation(true);

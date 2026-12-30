@@ -36,9 +36,10 @@ describe("初始选将 8 名候选规则", () => {
     const r0 = dispatch(st, 0, { kind: "choose_generals", mainId: "caocao", viceId: "xuhuang" });
     expect(r0.ok).toBe(true);
 
-    // 他人候选不含座位归属的已选武将列表只公开 caocao/xuhuang
+    // 仅通知本人候选中已被占用的武将
     const view = projectGameForPlayer(st, 1);
-    expect(view.chosenGeneralIds?.slice().sort()).toEqual(["caocao", "xuhuang"].sort());
+    expect(view.chosenGeneralIds).toEqual(["caocao"]);
+    expect(projectGameForPlayer(st, null).chosenGeneralIds).toBeUndefined();
 
     // 座位1想选已被抢的曹操，应被拒绝且座位1仍未提交
     const r1 = dispatch(st, 1, { kind: "choose_generals", mainId: "caocao", viceId: "zhangliao" });

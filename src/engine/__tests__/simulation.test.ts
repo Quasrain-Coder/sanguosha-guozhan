@@ -26,6 +26,13 @@ function runBotGame(seed: number, playerCount = 8): { state: EngineState; fallba
 }
 
 describe("国战 AI 全场模拟与信息隔离测试", () => {
+  it("近距离单挑保留连弩，回血拉锯局在模拟预算内完赛", () => {
+    const { state, fallbacks } = runBotGame(29897);
+    expect(state.phase).toBe("over");
+    expect(state.turnNumber).toBeLessThanOrEqual(400);
+    expect(fallbacks).toBe(0);
+  });
+
   it("200 局全 AI 国战完整打完，零卡死、零兜底、零手牌/暗将泄露", () => {
     let totalTurns = 0;
     let totalFallbacks = 0;

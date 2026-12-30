@@ -255,7 +255,7 @@ export interface GameView {
   players: PlayerView[];
   candidates?: string[]; // ONLY viewer's own candidates during choose
   chooseReadySeats: number[];
-  chosenGeneralIds?: string[]; // 已被选定出战的武将 id 列表（不含座位归属，不泄露谁选了哪两个将）
+  chosenGeneralIds?: string[]; // 仅选将期间本人候选中已被占用的武将
   myMainChoice?: string | null;
   myViceChoice?: string | null;
   deckCount: number;

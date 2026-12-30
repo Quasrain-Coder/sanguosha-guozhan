@@ -14,6 +14,8 @@ import {
   publicFactionOf,
   restoreJudgeCard,
 } from "./helpers";
+import { startAoeResponse } from "./cardsFlow";
+import { finishWanjianShan } from "./triggers";
 import { shuffle } from "./prng";
 import { getResponseAllowedUids } from "./query";
 import type { EngineState, PlayerState, ShaContext } from "./types";
@@ -160,6 +162,17 @@ export function runJudgeApply(
       return;
     }
     case "bagua": {
+      if (extra?.aoe) {
+        const d = extra.aoe;
+        finishJudgeCard(state, judgeCard, seat, true);
+        if (color === "red") {
+          log(state, "【八卦阵】判定为红色，视为打出【闪】响应万箭齐发", "skill");
+          finishWanjianShan(state, state.players[seat], d);
+        } else {
+          startAoeResponse(state, d.sourceSeat, seat, "shan", "wanjian", d.cardUids, d.virtual, d.fromLuanji, true);
+        }
+        return;
+      }
       const ctx: ShaContext = extra?.shaCtx;
       if (!ctx) return;
       const success = color === "red";

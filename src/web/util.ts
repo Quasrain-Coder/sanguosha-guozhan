@@ -28,6 +28,7 @@ export function collectOwnCards(p: PlayerView | undefined): Record<string, { car
   const map: Record<string, { card: Card; zoneLabel: string }> = {};
   if (!p) return map;
   for (const c of p.hand) map[c.uid] = { card: c, zoneLabel: "手牌" };
+  for (const c of p.ownMuniuCards ?? []) map[c.uid] = { card: c, zoneLabel: "木牛粮牌" };
   const slotNames: Record<string, string> = { weapon: "武器", armor: "防具", horsePlus: "+1马", horseMinus: "-1马", treasure: "宝物" };
   for (const [k, c] of Object.entries(p.equip)) {
     if (c) map[c.uid] = { card: c, zoneLabel: slotNames[k] || "装备" };

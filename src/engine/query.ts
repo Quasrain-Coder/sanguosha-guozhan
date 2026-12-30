@@ -276,6 +276,7 @@ export function validatePlayCard(
   skillId?: string,
   option?: string
 ): ValidationResult {
+  if (new Set(targetSeats).size !== targetSeats.length) return { ok: false, virtual: true, reason: "目标重复" };
   if (state.ruleset === "gz2027") {
     const p = state.players[playerId];
     if (!p || !p.alive || state.phase !== "playing" || state.turnStep !== "play" || state.pending || state.currentTurn !== playerId) {
@@ -387,6 +388,7 @@ function validatePlayCardInner(
   const rep: { ok: boolean; reason?: string; skillId?: string; virtual: boolean; cards: Card[] } | null = isSelfEquipping && cardUids.length === 1
     ? (() => {
         const f = findCardInPlayer(p, cardUids[0]);
+        if (!f && state.ruleset === "gz2027") return canRepresentCard2027(state, p, cardUids, cardName, { context: "play" });
         if (!f || f.zone !== "hand" || f.card.name !== cardName) return null;
         return { ok: true, virtual: false, cards: [f.card] };
       })()
@@ -540,7 +542,7 @@ export function validateRecast(
   if (!p || !p.alive) return { ok: false, reason: "你已阵亡" };
   if (state.phase !== "playing" || state.turnStep !== "play" || state.pending) return { ok: false, reason: "当前不可重铸" };
   if (state.currentTurn !== playerId) return { ok: false, reason: "还没轮到你" };
-  if (cardName !== "tiesuo" && cardName !== "zhibi") return { ok: false, reason: "该牌不能重铸" };
+  if (!CARD_INFO[cardName]?.recastable || (cardName === "lulitongxin" && state.ruleset !== "gz2027")) return { ok: false, reason: "该牌不能重铸" };
   for (const uid of cardUids) {
     const f = findCardInPlayer(p, uid);
     if (!f || f.zone !== "hand") return { ok: false, reason: "只能用你的手牌重铸" };
@@ -701,7 +703,8 @@ export function getResponseAllowedUids(
     return [];
   }
   const out: string[] = [];
-  for (const c of (p.flags.noHandUntilTurnEnd ? [] : p.hand)) {
+  const stored = state.ruleset === "gz2027" && ["shan", "sha", "duel_sha", "wuxie", "tao"].includes(mode) ? p.muniuCards ?? [] : [];
+  for (const c of [...(p.flags.noHandUntilTurnEnd ? [] : p.hand), ...stored]) {
     if (isV2Engine(state) && isHandCardBanned(state, p, c)) continue;
     let ok = false;
     switch (mode) {
@@ -718,7 +721,7 @@ export function getResponseAllowedUids(
         break;
       case "wuxie":
         ok = c.name === "wuxie";
-        if (!ok && isV2Engine(state) && canUseKanpo(state, p) && cardColor(state, c, p) === "black") ok = true;
+        if (!ok && canUseKanpo(state, p) && cardColor(state, c, p) === "black") ok = true;
         break;
       case "guicai":
         ok = true; // 鬼才任意手牌
@@ -743,9 +746,6 @@ export function getResponseAllowedUids(
         if (c && cardColor(state, c, p) === "red" && !out.includes(c.uid)) out.push(c.uid);
       }
     }
-  }
-  if (mode === "wuxie" && state.ruleset === "gz2027") {
-    appendXiaoceWuxieUids2027(state, p, out);
   }
   if (mode === "wuxie" && state.ruleset === "gz2027") {
     appendXiaoceWuxieUids2027(state, p, out);

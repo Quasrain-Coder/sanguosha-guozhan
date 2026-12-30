@@ -21,6 +21,7 @@ import {
   removeEquipCard,
   restoreJudgeCard,
   shaQuotaOf,
+  takePlayedCards,
   takeCardsFromPlayer,
 } from "./helpers";
 import {
@@ -44,7 +45,7 @@ import {
 import { advanceDyingAsk, applyDamageNumbers } from "./damageFlow";
 import { askNextJudgeReplacer, drawTopCardOnly } from "./judge";
 import { performFreeCard, shensuTargetSeats } from "./skillsActive";
-import { onShanUsedOrPlayed } from "./triggers";
+import { finishWanjianShan, onShanUsedOrPlayed } from "./triggers";
 import { performNormalDraw } from "./phaseFlow";
 import { revealGeneral } from "./reveal";
 import { runAfterDamage } from "./damageFlow";
@@ -193,10 +194,10 @@ export function answerPrompt(state: EngineState, playerId: number, cmd: PromptAn
       if (uids.length !== 1) return { ok: false, reason: "请选择一张无懈可击" };
       const allowed = getResponseAllowedUids(state, playerId, "wuxie");
       if (!allowed.includes(uids[0])) return { ok: false, reason: "所选牌不是有效的无懈可击" };
-      const c = me.hand.find(x => x.uid === uids[0]);
+      const c = [...me.hand, ...(me.muniuCards || [])].find(x => x.uid === uids[0]);
       if (!c) return { ok: false, reason: "找不到该牌" };
       state.pending = null;
-      takeCardsFromPlayer(state, me, [c.uid]);
+      takePlayedCards(state, me, [c.uid]);
       addToDiscard(state, [c]);
       showResponse(state, me, "wuxie", [c]);
       ctx.negations += 1;
@@ -238,7 +239,7 @@ export function answerPrompt(state: EngineState, playerId: number, cmd: PromptAn
       const rep = canRepresentCard(state, me, uids, "shan", { context: "response" });
       if (!rep.ok) return { ok: false, reason: "该牌不能当【闪】打出" };
       state.pending = null;
-      const removed = takeCardsFromPlayer(state, me, uids);
+      const removed = takePlayedCards(state, me, uids);
       addToDiscard(state, removed);
       showResponse(state, me, "shan", removed);
       ctx.shanCount += 1;
@@ -285,7 +286,7 @@ export function answerPrompt(state: EngineState, playerId: number, cmd: PromptAn
           return { ok: false, reason: "请打出一张有效的【杀】响应挑衅（或点取消）" };
         }
         state.pending = null;
-        const rmT = takeCardsFromPlayer(state, me, matchT);
+        const rmT = takePlayedCards(state, me, matchT);
         addToDiscard(state, rmT);
         const natureT = rmT[0]?.nature ?? "normal";
         const tCtx = buildShaContext(state, playerId, pending.data.jiangSeat, uidsT, natureT, false, 0);
@@ -307,7 +308,7 @@ export function answerPrompt(state: EngineState, playerId: number, cmd: PromptAn
         const match = combos.find(c => c.slice().sort().join(",") === uids.slice().sort().join(","));
         if (!match) return { ok: false, reason: "请打出一张有效的【杀】" };
         state.pending = null;
-        const removed = takeCardsFromPlayer(state, me, match);
+        const removed = takePlayedCards(state, me, match);
         addToDiscard(state, removed);
         const nature = removed.length === 1 ? (removed[0].nature ?? "normal") : "normal";
         const target = state.players[pending.data.targetSeat];
@@ -332,7 +333,7 @@ export function answerPrompt(state: EngineState, playerId: number, cmd: PromptAn
         const rep = canRepresentCard(state, me, uids, "sha", { context: "response" });
         if (!rep.ok) return { ok: false, reason: "请打出一张有效的【杀】" };
         state.pending = null;
-        const removed = takeCardsFromPlayer(state, me, uids);
+        const removed = takePlayedCards(state, me, uids);
         addToDiscard(state, removed);
         const nature = removed.length === 1 ? (removed[0].nature ?? "normal") : "normal";
         log(state, `${playerLabel(me)}借刀出杀，对${playerLabel(state.players[pending.data.targetSeat])}使用了一张【杀】`, "play");
@@ -341,6 +342,11 @@ export function answerPrompt(state: EngineState, playerId: number, cmd: PromptAn
         return { ok: true };
       }
       const needed = pending.data.needed as "sha" | "shan";
+      if (answerCmd?.option === "bagua" && pending.data.canBagua && needed === "shan") {
+        state.pending = null;
+        pushNext(state, { type: "judge_effect", purpose: "bagua", seat: me.seat, extra: { aoe: pending.data } });
+        return { ok: true };
+      }
       if (isPass) {
         state.pending = null;
         pushNext(
@@ -362,7 +368,7 @@ export function answerPrompt(state: EngineState, playerId: number, cmd: PromptAn
         const rep = canRepresentCard(state, me, uids, "sha", { context: "response" });
         if (!rep.ok) return { ok: false, reason: "所选牌不能作为【杀】打出" };
         state.pending = null;
-        const removed = takeCardsFromPlayer(state, me, uids);
+        const removed = takePlayedCards(state, me, uids);
         addToDiscard(state, removed);
         if (isV2Engine(state)) recordV2CardUsed(state, me);
         showResponse(state, me, "sha", removed);
@@ -372,21 +378,12 @@ export function answerPrompt(state: EngineState, playerId: number, cmd: PromptAn
         const rep = canRepresentCard(state, me, uids, "shan", { context: "response" });
         if (!rep.ok) return { ok: false, reason: "所选牌不能作为【闪】打出" };
         state.pending = null;
-        const removed = takeCardsFromPlayer(state, me, uids);
+        const removed = takePlayedCards(state, me, uids);
         addToDiscard(state, removed);
         if (isV2Engine(state)) recordV2CardUsed(state, me);
         showResponse(state, me, "shan", removed);
         log(state, `${playerLabel(me)}打出【闪】响应【万箭齐发】`, "play");
-        if (pending.data.fromLuanji) {
-          const srcP = state.players[pending.data.sourceSeat];
-          const myPubF = publicFactionOf(state, me);
-          const srcPubF = srcP ? publicFactionOf(state, srcP) : "unknown";
-          if (myPubF !== "unknown" && srcPubF !== "unknown" && myPubF === srcPubF) {
-            drawCards(state, me, 1);
-            log(state, `【乱击】同势力角色响应袁绍的万箭打出【闪】，摸一张牌！`, "skill");
-          }
-        }
-        onShanUsedOrPlayed(state, me.seat);
+        finishWanjianShan(state, me, { sourceSeat: pending.data.sourceSeat, fromLuanji: pending.data.fromLuanji });
       }
       return { ok: true };
     }
@@ -424,7 +421,7 @@ export function answerPrompt(state: EngineState, playerId: number, cmd: PromptAn
       const matched = combos.find(c => c.slice().sort().join(",") === uids.join(","));
       if (!matched) return { ok: false, reason: `请选出恰好${pending.data.needSha}张可当作【杀】的牌` };
       state.pending = null;
-      const removed = takeCardsFromPlayer(state, me, matched);
+      const removed = takePlayedCards(state, me, matched);
       addToDiscard(state, removed);
       showResponse(state, me, "sha", removed);
       const oppSeat = me.seat === pending.data.sourceSeat ? pending.data.targetSeat : pending.data.sourceSeat;
@@ -1180,9 +1177,28 @@ function handleGenericPrompt(
       }
       case "cixiong": {
         const shaCtx: ShaContext = data.ctx.shaCtx;
-        if (val === "drawSelf") {
+        const target = state.players[shaCtx.targetSeat];
+        if (!target?.alive || !target.hand.length) {
           drawCards(state, me, 1);
-          log(state, `【雌雄双股剑】${playerLabel(me)}摸了1张牌`, "skill");
+          continueShaOnTargetHooks(state, shaCtx);
+          return { ok: true };
+        }
+        setPending(state, {
+          tag: "choice", playerId: target.seat, title: "雌雄双股剑", canPass: false, timeoutMs: 20000,
+          prompt: "弃置一张手牌，或令使用杀的角色摸一张牌。",
+          data: { action: "cixiong_target", ctx: { shaCtx }, options: [
+            { value: "drawSource", label: "令对方摸一张牌" },
+            { value: "discardTarget", label: "弃置一张手牌" },
+          ] },
+        });
+        return { ok: true };
+      }
+      case "cixiong_target": {
+        const shaCtx: ShaContext = data.ctx.shaCtx;
+        if (val === "drawSource") {
+          const src = state.players[shaCtx.sourceSeat];
+          drawCards(state, src, 1);
+          log(state, `【雌雄双股剑】${playerLabel(src)}摸了1张牌`, "skill");
           continueShaOnTargetHooks(state, shaCtx);
           return { ok: true };
         }
