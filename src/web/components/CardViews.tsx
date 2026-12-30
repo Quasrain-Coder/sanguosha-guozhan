@@ -1,5 +1,6 @@
 import React from "react";
 import type { Card, Sex } from "../../shared/types";
+import { CARD_OFFICIAL_TEXT } from "../../engine/data/cardOfficialText";
 import {
   CARD_INFO,
   FACTION_LABEL,
@@ -239,7 +240,7 @@ export function HandCardView(props: {
       onClick={props.disabled && !props.onClick ? undefined : props.onClick}
       onMouseEnter={props.onMouseEnter}
       onMouseLeave={props.onMouseLeave}
-      title={`【${label}】（${typeLabel}）${info.desc}`}
+      title={`【${label}】（${typeLabel}）${CARD_OFFICIAL_TEXT[card.name] ?? info.desc}`}
     >
       <div className="sgs-top">
         {!props.virtual ? (
@@ -266,7 +267,7 @@ export function HandCardView(props: {
       </div>
 
       <div className="sgs-desc-box">
-        <div className="sgs-desc-text">{props.fullDesc ? info.desc : (info.shortDesc || info.desc)}</div>
+        <div className="sgs-desc-text">{CARD_OFFICIAL_TEXT[card.name] ?? (props.fullDesc ? info.desc : (info.shortDesc || info.desc))}</div>
       </div>
 
       <div className="sgs-bottom-bar">
@@ -346,4 +347,43 @@ function kindLabel(kind: string): string {
     case "limit": return "限定技";
     default: return kind;
   }
+}
+
+// 装备区 / 判定区小卡面（借鉴网杀标准：直接以带花色点数与插画的迷你卡展示，而非纯文字标签）
+export function ZoneMiniCard(props: {
+  card: Card;
+  tag?: string;          // 槽位角标：武/防/+1/-1/宝/判
+  size?: "sm" | "md";    // sm=对手座位卡，md=自己主将台
+  selected?: boolean;
+  pickable?: boolean;
+  dimmed?: boolean;
+  onClick?: () => void;
+}) {
+  const { card, size = "sm" } = props;
+  const info = CARD_INFO[card.name];
+  const red = suitColor(card.suit) === "red";
+  const label = cardLabel(card);
+  const official = CARD_OFFICIAL_TEXT[card.name] ?? info.desc;
+  return (
+    <div
+      className={[
+        "zone-mini-card",
+        size === "md" ? "zmc-md" : "zmc-sm",
+        red ? "zmc-red" : "zmc-black",
+        props.tag === "判" ? "zmc-judge" : "zmc-equip",
+        props.selected ? "is-selected" : "",
+        props.pickable ? "is-pickable" : "",
+        props.dimmed ? "is-dim" : "",
+        props.onClick ? "is-clickable" : "",
+      ].filter(Boolean).join(" ")}
+      title={`${props.tag ? `[${props.tag}] ` : ""}【${label}】${SUIT_LABEL[card.suit]}${rankLabel(card.rank)}｜${official}`}
+      onClick={props.onClick ? e => { e.stopPropagation(); props.onClick?.(); } : undefined}
+    >
+      <img className="zmc-art" src={cardArtUrl(card.name)} alt={label} draggable={false} loading="lazy"
+        onError={e => { (e.currentTarget as HTMLImageElement).style.display = "none"; }} />
+      <span className="zmc-corner">{SUIT_LABEL[card.suit]}{rankLabel(card.rank)}</span>
+      {props.tag ? <span className="zmc-tag">{props.tag}</span> : null}
+      <span className="zmc-name">{label}</span>
+    </div>
+  );
 }
