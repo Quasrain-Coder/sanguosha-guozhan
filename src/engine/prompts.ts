@@ -177,7 +177,9 @@ export function answerPrompt(state: EngineState, playerId: number, cmd: PromptAn
       return { ok: false, reason: "此项为必选提示，请选择符合要求的选项" };
     }
     state.pending = null;
-    return answerV2Prompt(state, playerId, pending, cmd, isPass);
+    const resV2 = answerV2Prompt(state, playerId, pending, cmd, isPass);
+    if (!resV2.ok && !state.pending) state.pending = pending; // 校验失败且子处理器未生成新提示时恢复原弹窗供重答
+    return resV2;
   }
 
   // 统一：所有非 pass 必填校验通过后，先清空 pending，再执行分支（分支内可安全设置下一个 pending）

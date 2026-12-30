@@ -89,7 +89,7 @@ export function advanceV2PreDamageChain(state: EngineState, ev: DamageEvent, sta
             tag: "choose_cards", playerId: t.seat, title: "恪守·减伤",
             prompt: `你即将受到 ${ev.amount} 点伤害，是否发动【恪守】弃置两张颜色相同的牌令此伤害 -1？（可点跳过不发动）`,
             canPass: true, timeoutMs: 20000,
-            data: { action: "v2_keshou_prevent", ctx: { ev, nextStage: "apply" }, minCards: 0, maxCards: 2, allowedCardUids: allC.map(c => c.uid), rawColorCheck: true },
+            data: { action: "v2_keshou_prevent", ctx: { ev, nextStage: "apply" }, minCards: 2, maxCards: 2, allowedCardUids: allC.map(c => c.uid), rawColorCheck: true },
           });
           return;
         }
