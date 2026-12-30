@@ -63,6 +63,13 @@ export function cardArtUrl(name: string): string {
   return `./art/cards/${name}.webp`;
 }
 
+// 整张官方卡面图（卡框、插画与效果文字均已印在图内），由 tools/art/sync_official_card_faces.py 生成
+export function cardFaceUrl(name: string, nature?: string): string {
+  if (name === "sha" && nature === "fire") return "./art/cardfaces/sha_fire.webp";
+  if (name === "sha" && nature === "thunder") return "./art/cardfaces/sha_thunder.webp";
+  return `./art/cardfaces/${name}.webp`;
+}
+
 export function hpIconUrl(kind: "full" | "mid" | "low" | "empty"): string {
   return `./art/ui/hp-${kind}.webp`;
 }

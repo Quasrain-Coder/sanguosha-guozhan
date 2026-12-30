@@ -33,8 +33,10 @@ describe("桌心提示", () => {
     dispatch(state, 1, { kind: "answer", cardUids: ["dodge"] }, { autoAdvance: false });
     const html = render(null);
     expect(html).toContain("正在结算");
-    expect(html).toContain(">杀<");
-    expect(html).toContain(">闪<");
+    expect(html).toContain('alt="杀"');
+    expect(html).toContain("cardfaces/sha.webp");
+    expect(html).toContain('alt="闪"');
+    expect(html).toContain("cardfaces/shan.webp");
     state.phase = "over";
     expect(render(null)).not.toContain("轮到");
   });

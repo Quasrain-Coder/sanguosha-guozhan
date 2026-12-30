@@ -1,18 +1,16 @@
-import React from "react";
+import React, { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import type { Card, Sex } from "../../shared/types";
-import { CARD_OFFICIAL_TEXT } from "../../engine/data/cardOfficialText";
 import {
-  CARD_INFO,
   FACTION_LABEL,
   GENERALS,
   SKILL_DEFS,
-  cardArtUrl,
   cardBackUrl,
+  cardFaceUrl,
   cardLabel,
   hpIconUrl,
   factionNameLabel,
   generalArtUrl,
-  publicFactionLabel,
   rankLabel,
   SUIT_LABEL,
   suitColor,
@@ -192,7 +190,74 @@ export function GeneralCandidateCard(props: {
   );
 }
 
-// 原版实体卡版式手牌卡面：顶部点数花色+牌名、中部插画、下方效果说明框、底部类别与印章
+// 动态花色点数角标：整卡原图上印有固定花色点数，用实际手牌的花色点数覆盖左上角，保证判定/花色信息准确
+function CardCornerBadge({ card, virtual }: { card: Card; virtual?: boolean }) {
+  const red = suitColor(card.suit) === "red";
+  return (
+    <div className={`sgs-face-corner ${virtual ? "is-virtual" : red ? "red" : "black"}`}>
+      {virtual ? (
+        <span className="sfc-virt">视</span>
+      ) : (
+        <>
+          <span className="sfc-rank">{rankLabel(card.rank)}</span>
+          <span className="sfc-suit">{SUIT_LABEL[card.suit]}</span>
+        </>
+      )}
+    </div>
+  );
+}
+
+// 悬停放大查看整张原卡：fixed 浮层挂在 body 下，不参与任何布局计算（不会引起界面高度变化）
+function CardZoomPortal({ card, anchor, virtual }: { card: Card; anchor: DOMRect; virtual?: boolean }) {
+  const W = 216;
+  const H = Math.round(W * 1.44);
+  const gap = 12;
+  const vw = window.innerWidth;
+  const vh = window.innerHeight;
+  let left = Math.max(8, Math.min(vw - W - 8, anchor.left + anchor.width / 2 - W / 2));
+  let top = anchor.top - H - gap;
+  if (top < 8) {
+    const midY = Math.max(8, Math.min(vh - H - 8, anchor.top + anchor.height / 2 - H / 2));
+    if (anchor.right + gap + W <= vw - 8) {
+      left = anchor.right + gap;
+      top = midY;
+    } else if (anchor.left - gap - W >= 8) {
+      left = anchor.left - gap - W;
+      top = midY;
+    } else {
+      top = 8;
+    }
+  }
+  return createPortal(
+    <div className="card-zoom-pop" style={{ left, top, width: W, height: H }}>
+      <img src={cardFaceUrl(card.name, card.nature)} alt={cardLabel(card)} draggable={false} />
+      <CardCornerBadge card={card} virtual={virtual} />
+      {card.hezong ? <span className="sgs-hezong-mark">合</span> : null}
+    </div>,
+    document.body
+  );
+}
+
+function useCardZoom() {
+  const ref = useRef<HTMLDivElement | null>(null);
+  const [rect, setRect] = useState<DOMRect | null>(null);
+  const timer = useRef<number | null>(null);
+  useEffect(() => () => { if (timer.current !== null) window.clearTimeout(timer.current); }, []);
+  const onMouseEnter = () => {
+    if (timer.current !== null) window.clearTimeout(timer.current);
+    timer.current = window.setTimeout(() => {
+      if (ref.current) setRect(ref.current.getBoundingClientRect());
+    }, 110);
+  };
+  const onMouseLeave = () => {
+    if (timer.current !== null) window.clearTimeout(timer.current);
+    timer.current = null;
+    setRect(null);
+  };
+  return { ref, rect, onMouseEnter, onMouseLeave };
+}
+
+// 整张官方原卡卡面（卡框、插画与效果文字均已印在图内），仅叠加实际花色点数角标与合纵标记
 export function HandCardView(props: {
   virtual?: boolean;
   card: Card;
@@ -205,75 +270,29 @@ export function HandCardView(props: {
   onMouseLeave?: () => void;
 }) {
   const { card } = props;
-  const info = CARD_INFO[card.name];
   const red = suitColor(card.suit) === "red";
   const label = cardLabel(card);
-
-  let typeLabel: string;
-  if (info.slot === "weapon") typeLabel = `武器·射程${info.attackRange || 1}`;
-  else if (info.slot === "armor") typeLabel = "防具";
-  else if (info.slot === "horsePlus") typeLabel = info.dualHorse ? "双坐骑" : "+1坐骑";
-  else if (info.slot === "horseMinus") typeLabel = "进攻坐骑";
-  else if (info.slot === "treasure") typeLabel = "宝物";
-  else if (info.slot) typeLabel = "装备";
-  else if (info.category === "delay") typeLabel = "延时锦囊";
-  else if (info.category === "trick") typeLabel = "锦囊";
-  else typeLabel = "基本牌";
-
-  const catClass = info.slot
-    ? "cat-equip"
-    : info.category === "delay"
-      ? "cat-delay"
-      : info.category === "trick"
-        ? "cat-trick"
-        : "cat-basic";
-
-  const natureTag = card.nature === "fire" ? <span className="sgs-nature fire">火</span>
-    : card.nature === "thunder" ? <span className="sgs-nature thunder">雷</span> : null;
-
-  const titleLen = label.length;
-  const titleSizeClass = titleLen <= 1 ? "t1" : titleLen === 2 ? "t2" : titleLen === 3 ? "t3" : titleLen === 4 ? "t4" : "t5";
+  const zoom = useCardZoom();
 
   return (
     <div
-      className={`sgs-card ${catClass} ${props.selected ? "is-selected" : ""} ${props.disabled ? "is-dim" : ""} ${red ? "suit-red" : "suit-black"} ${props.fullDesc ? "has-full-desc" : ""}`}
+      ref={zoom.ref}
+      className={`sgs-card sgs-card-face ${props.selected ? "is-selected" : ""} ${props.disabled ? "is-dim" : ""} ${red ? "suit-red" : "suit-black"}`}
       onClick={props.disabled && !props.onClick ? undefined : props.onClick}
-      onMouseEnter={props.onMouseEnter}
-      onMouseLeave={props.onMouseLeave}
-      title={`【${label}】（${typeLabel}）${CARD_OFFICIAL_TEXT[card.name] ?? info.desc}`}
+      onMouseEnter={() => { zoom.onMouseEnter(); props.onMouseEnter?.(); }}
+      onMouseLeave={() => { zoom.onMouseLeave(); props.onMouseLeave?.(); }}
     >
-      <div className="sgs-top">
-        {!props.virtual ? (
-          <div className={`sgs-corner ${red ? "red" : "black"}`}>
-            <span className="sgs-suit">{SUIT_LABEL[card.suit]}</span>
-            <span className="sgs-rank">{rankLabel(card.rank)}</span>
-          </div>
-        ) : (
-          <div className={`sgs-corner virtual-tag ${red ? "red" : "black"}`}><span className="sgs-virt">视</span></div>
-        )}
-        <div className={`sgs-title ${titleSizeClass}`}>{label}</div>
-        {natureTag}
-      </div>
-
-      <div className="sgs-illust">
-        <img
-          src={cardArtUrl(card.name)}
-          alt={label}
-          draggable={false}
-          loading="lazy"
-          onError={e => { (e.currentTarget as HTMLImageElement).style.display = "none"; }}
-        />
-        {card.hezong ? <span className="sgs-hezong-mark" title="合纵牌">合</span> : null}
-      </div>
-
-      <div className="sgs-desc-box">
-        <div className="sgs-desc-text">{CARD_OFFICIAL_TEXT[card.name] ?? (props.fullDesc ? info.desc : (info.shortDesc || info.desc))}</div>
-      </div>
-
-      <div className="sgs-bottom-bar">
-        <span className="sgs-type-name">{typeLabel}</span>
-        {card.guo ? <span className="sgs-guo-seal">国</span> : null}
-      </div>
+      <img
+        className="sgs-face-img"
+        src={cardFaceUrl(card.name, card.nature)}
+        alt={label}
+        draggable={false}
+        loading="lazy"
+      />
+      <CardCornerBadge card={card} virtual={props.virtual} />
+      {card.hezong ? <span className="sgs-hezong-mark">合</span> : null}
+      {card.guo ? <span className="sgs-guo-seal">国</span> : null}
+      {zoom.rect ? <CardZoomPortal card={card} anchor={zoom.rect} virtual={props.virtual} /> : null}
     </div>
   );
 }
@@ -360,12 +379,12 @@ export function ZoneMiniCard(props: {
   onClick?: () => void;
 }) {
   const { card, size = "sm" } = props;
-  const info = CARD_INFO[card.name];
   const red = suitColor(card.suit) === "red";
   const label = cardLabel(card);
-  const official = CARD_OFFICIAL_TEXT[card.name] ?? info.desc;
+  const zoom = useCardZoom();
   return (
     <div
+      ref={zoom.ref}
       className={[
         "zone-mini-card",
         size === "md" ? "zmc-md" : "zmc-sm",
@@ -376,14 +395,16 @@ export function ZoneMiniCard(props: {
         props.dimmed ? "is-dim" : "",
         props.onClick ? "is-clickable" : "",
       ].filter(Boolean).join(" ")}
-      title={`${props.tag ? `[${props.tag}] ` : ""}【${label}】${SUIT_LABEL[card.suit]}${rankLabel(card.rank)}｜${official}`}
       onClick={props.onClick ? e => { e.stopPropagation(); props.onClick?.(); } : undefined}
+      onMouseEnter={zoom.onMouseEnter}
+      onMouseLeave={zoom.onMouseLeave}
     >
-      <img className="zmc-art" src={cardArtUrl(card.name)} alt={label} draggable={false} loading="lazy"
+      <img className="zmc-art" src={cardFaceUrl(card.name, card.nature)} alt={label} draggable={false} loading="lazy"
         onError={e => { (e.currentTarget as HTMLImageElement).style.display = "none"; }} />
       <span className="zmc-corner">{SUIT_LABEL[card.suit]}{rankLabel(card.rank)}</span>
       {props.tag ? <span className="zmc-tag">{props.tag}</span> : null}
       <span className="zmc-name">{label}</span>
+      {zoom.rect ? <CardZoomPortal card={card} anchor={zoom.rect} /> : null}
     </div>
   );
 }
