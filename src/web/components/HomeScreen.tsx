@@ -74,9 +74,12 @@ export function HomeScreen(props: {
 }) {
   const [playerCount, setPlayerCount] = useState(8);
   const [turnSeconds, setTurnSeconds] = useState(90);
-  const [ruleset, setRuleset] = useState<"classic" | "v2" | "gz2027">("gz2027");
+  // mode 为界面选项：std60 底层走完整国战引擎 + 仅标准包60将（太阳神国战标准包标准），classic 保留为旧40将怀旧选项
+  const [mode, setMode] = useState<"gz2027" | "std60" | "v2" | "classic">("gz2027");
+  const ruleset: "classic" | "v2" | "gz2027" = mode === "gz2027" ? "gz2027" : mode === "classic" ? "classic" : "v2";
   const [allowFiveFactions, setAllowFiveFactions] = useState(false);
   const [enabledPacks, setEnabledPacks] = useState<string[] | undefined>(undefined);
+  const [stdPacks, setStdPacks] = useState<string[]>(["standard"]);
   const [roomCode, setRoomCode] = useState((props.initialRoomCode || "").toUpperCase());
 
   return (
@@ -94,10 +97,11 @@ export function HomeScreen(props: {
           <h3 className="panel-title">创建国战房间</h3>
           <div className="form-row">
             <label>规则包版本</label>
-            <select value={ruleset} onChange={e => { const v = e.target.value; setRuleset(v === "classic" ? "classic" : v === "gz2027" ? "gz2027" : "v2"); setEnabledPacks(undefined); }}>
+            <select value={mode} onChange={e => { const v = e.target.value; setMode(v === "gz2027" ? "gz2027" : v === "std60" ? "std60" : v === "classic" ? "classic" : "v2"); setEnabledPacks(undefined); if (v === "std60") setStdPacks(["standard"]); }}>
               <option value="gz2027">三国杀·国战典藏2027版（官方典藏·晋/双势力/君主/鏖战事件）★默认</option>
-              <option value="v2">国战 V2 四包全扩（92将·阵法/军令/变更副将/鏖战）</option>
-              <option value="classic">经典 V1（40将·经典规则）</option>
+              <option value="std60">标准版（国战标准包60将·太阳神标准 · 108标准牌）</option>
+              <option value="v2">四包全扩（92将·阵/势/权/变扩展）</option>
+              <option value="classic">怀旧精简版（40将·旧 V1 规则）</option>
             </select>
           </div>
           <div className="form-row">
@@ -117,7 +121,16 @@ export function HomeScreen(props: {
             </select>
           </div>
           <div className="form-row">
-            <PackPicker ruleset={ruleset} value={enabledPacks} playerCount={playerCount} onChange={setEnabledPacks} />
+            {mode === "std60" ? (
+              <>
+                <PackPicker ruleset="v2" value={stdPacks} playerCount={playerCount} onChange={p => setStdPacks(p ?? ["standard"])} />
+                <div className="muted" style={{ fontSize: 11, marginTop: 4 }}>默认仅勾选「标准包」（太阳神国战标准包完整 60 将），也可额外勾选扩展包扩充将池。</div>
+              </>
+            ) : mode === "classic" ? (
+              <div className="muted" style={{ fontSize: 12 }}>武将包：旧版精简 40 将（固定；推荐选择上方「标准版」使用完整国战标准包 60 将）</div>
+            ) : (
+              <PackPicker ruleset={ruleset} value={enabledPacks} playerCount={playerCount} onChange={setEnabledPacks} />
+            )}
           </div>
           {ruleset === "gz2027" ? (
             <div className="form-row">
@@ -130,11 +143,16 @@ export function HomeScreen(props: {
           <div className="muted mb8">
             {ruleset === "gz2027"
               ? "2027 国战典藏版：标准+紫气东来晋（禁1势力规则）+君临+不臣（双势力/野心家专属）+纵横+限定+金印紫绶，共156将官方池；4主公君主首回合升变与亡国变野、群狼变更副将与士兵移除、诏书与4势力锦囊、势备164牌+4件专武、鏖战5张事件牌与桃只能当酒！"
-              : ruleset === "v2"
-                ? "V2 规则包：标包完整60将 + 阵/势/权/变四包32将 = 92将全池！含队列/围攻/阵法技与阵法召唤、主副将技与减鱼、变更副将、军令、鏖战，并支持暗将预明置。"
-                : "经典 V1 规则包：40 名经典国战武将 + 经典 108 牌堆，含除疠、完杀乱武、谋断、雄异与暗将预明置。"}
+              : mode === "std60"
+                ? "标准版（对齐太阳神三国杀国战标准包）：国战标准包完整 60 将（魏蜀吴群各 15，含乐进、刘禅、鲁肃、纪灵等完整标准将）+ 经典 108 张牌堆，不加势备扩展牌。候选全场互不重叠（4~7人局每人8张、8人局每人7张，与太阳神默认7张标准一致）。"
+                : ruleset === "v2"
+                ? "V2 四包全扩：标包60将 + 阵/势/权/变四包32将 = 92将全池！含队列/围攻/阵法技、主副将技与减鱼、变更副将、军令、鏖战。"
+                : "怀旧精简 V1 规则：40 名早期精简武将 + 108 牌堆（武将较少，非完整标准包）。"}
           </div>
-          <button data-testid="create-room" className="btn btn-primary" style={{ width: "100%", padding: 13, fontSize: 17 }} onClick={() => props.onCreate(playerCount, turnSeconds, ruleset, ruleset === "gz2027" ? allowFiveFactions : undefined, ruleset === "classic" ? undefined : enabledPacks)}>
+          <button data-testid="create-room" className="btn btn-primary" style={{ width: "100%", padding: 13, fontSize: 17 }} onClick={() => {
+            if (mode === "std60") props.onCreate(playerCount, turnSeconds, "v2", undefined, stdPacks.length > 0 ? stdPacks : ["standard"]);
+            else props.onCreate(playerCount, turnSeconds, ruleset, ruleset === "gz2027" ? allowFiveFactions : undefined, ruleset === "classic" ? undefined : enabledPacks);
+          }}>
             开 设 牌 局
           </button>
         </div>
