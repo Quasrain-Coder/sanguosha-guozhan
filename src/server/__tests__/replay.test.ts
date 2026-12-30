@@ -143,6 +143,9 @@ describe("Replay 录像录制与回放接口", () => {
     expect(recJ.frames.length).toBeGreaterThan(0);
     // 上帝视角帧里存有真实双将与手牌结构（可供终局复盘视角切换）
     expect(recJ.frames[0].god[0]).toHaveProperty("hand");
+    // 录像中包含每个玩家的操作流水
+    expect(Array.isArray(recJ.actions)).toBe(true);
+    expect(recJ.actions.length).toBeGreaterThan(0);
     expect(recJ.frames[0].view).toHaveProperty("players");
 
     // 目录穿越防护

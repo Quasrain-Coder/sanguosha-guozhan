@@ -2,6 +2,8 @@ import type WebSocket from "ws";
 import type { GameCommand, RoomSeatView, RoomView } from "../shared/types";
 import { sanitizePacks } from "../shared/packs";
 import { buildReplayFrame, buildReplayMeta, defaultReplayDir, saveReplayRecord, REPLAY_FORMAT, type ReplayFrame, type ReplayFile } from "./replay";
+import { setEngineCommandObserver, runWithDispatchOrigin, type CommandExecInfo } from "../engine/commandObserver";
+import { buildPlayerActionEntry, type PlayerActionEntry } from "./playerActions";
 import {
   advance,
   autoStepForSeat,
@@ -45,6 +47,15 @@ export interface RoomCallbacks {
 
 const ROOM_CODE_CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 
+const gameRoomOwners = new WeakMap<object, Room>();
+if (!(globalThis as any).__sgsPlayerActionObserverV1) {
+  (globalThis as any).__sgsPlayerActionObserverV1 = true;
+  setEngineCommandObserver((state, playerId, cmd, info) => {
+    const owner = gameRoomOwners.get(state);
+    if (owner) owner.handleObservedCommand(state, playerId, cmd, info);
+  });
+}
+
 export class Room {
   roomId: string;
   status: "lobby" | "playing" | "over" = "lobby";
@@ -66,6 +77,9 @@ export class Room {
   private replayStartedAtMs = 0;
   private lastReplayFrameVersion = -1;
   private replaySaved = false;
+  private replayActions: PlayerActionEntry[] = [];
+  private publicActions: PlayerActionEntry[] = [];
+  private nextActionId = 1;
 
   private stepTimer: NodeJS.Timeout | null = null;
   private deadlineTimer: NodeJS.Timeout | null = null;
@@ -145,6 +159,46 @@ export class Room {
     return false;
   }
 
+  // 引擎观察器回调：记录所有执行成功的玩家/托管/AI/超时指令
+  handleObservedCommand(state: EngineState, playerId: number, cmd: any, info: CommandExecInfo): void {
+    if (state !== this.game) return;
+    const entry = buildPlayerActionEntry(state, playerId, cmd, info, this.nextActionId++);
+    entry.tsOffsetMs = this.replayStartedAtMs ? Math.max(0, Date.now() - this.replayStartedAtMs) : 0;
+    this.publicActions.push(entry);
+    if (this.publicActions.length > 250) this.publicActions.splice(0, this.publicActions.length - 250);
+    if (!this.replaySaved && this.replayStartedAtMs) {
+      this.replayActions.push(entry);
+      if (this.replayActions.length > 8000) this.replayActions.splice(0, this.replayActions.length - 8000);
+    }
+  }
+
+  // 记录非 dispatch 的玩家行为备注（开关托管、超时开启代打等）
+  private recordActionNote(seat: number, source: "player" | "timeout", text: string, category: PlayerActionEntry["category"] = "end"): void {
+    const p = this.game?.players?.[seat];
+    if (!p) return;
+    const lastLog = this.game && this.game.logs.length ? this.game.logs[this.game.logs.length - 1] : null;
+    const entry: PlayerActionEntry = {
+      id: this.nextActionId++,
+      seat,
+      playerName: p.name,
+      source,
+      category,
+      text,
+      detailText: text,
+      tsOffsetMs: this.replayStartedAtMs ? Math.max(0, Date.now() - this.replayStartedAtMs) : 0,
+      logSeqAfter: lastLog ? lastLog.seq : 0,
+    };
+    this.publicActions.push(entry);
+    if (this.publicActions.length > 250) this.publicActions.splice(0, this.publicActions.length - 250);
+    if (!this.replaySaved && this.replayStartedAtMs) this.replayActions.push(entry);
+  }
+
+  private getPublicActionsSnapshot() {
+    return this.publicActions.slice(-120).map(a => ({
+      id: a.id, seat: a.seat, playerName: a.playerName, source: a.source, category: a.category, text: a.text, tsOffsetMs: a.tsOffsetMs,
+    }));
+  }
+
   // 录像帧捕获：跟踪引擎 version 变化记录关键步骤，仅在整局结束（phase === "over"）时压缩落盘
   private captureReplayFrameIfNeeded(): void {
     const g = this.game;
@@ -167,10 +221,12 @@ export class Room {
       }
       const id = `${this.roomId}-${this.replayStartedAtMs}`;
       const meta = buildReplayMeta(id, this.roomId, g.ruleset, this.replayStartedAtMs, g, this.replayFrames.length);
-      const rec: ReplayFile = { format: REPLAY_FORMAT, meta, frames: this.replayFrames };
+      const rec: ReplayFile = { format: REPLAY_FORMAT, meta, frames: this.replayFrames, actions: this.replayActions.slice() };
       saveReplayRecord(this.replayDir, rec);
       // 释放内存中的大数组（已落盘，后续通过磁盘接口读取）
       this.replayFrames = [];
+      this.replayActions = [];
+      gameRoomOwners.delete(g);
     }
   }
 
@@ -229,6 +285,7 @@ export class Room {
         ...(this.enabledPacks ? { enabledPacks: this.enabledPacks.slice() } : {}),
         turnSeconds: this.turnSeconds,
         actionSeconds: this.actionSeconds,
+        recentActions: this.getPublicActionsSnapshot(),
         seats: seatViewsFor(mySeat),
         spectators: Array.from(this.spectators.values()),
         game: gameView,
@@ -501,9 +558,13 @@ export class Room {
       { seed: (Date.now() ^ Math.floor(Math.random() * 0xffffffff)) >>> 0, initShowDraw: "mark", ruleset: this.ruleset, allowFiveFactions: this.allowFiveFactions, ...(this.enabledPacks ? { enabledPacks: this.enabledPacks } : {}) }
     );
     this.replayFrames = [];
+    this.replayActions = [];
+    this.publicActions = [];
+    this.nextActionId = 1;
     this.replayStartedAtMs = Date.now();
     this.lastReplayFrameVersion = -1;
     this.replaySaved = false;
+    gameRoomOwners.set(this.game, this);
     for (let i = 0; i < this.game.players.length; i++) {
       const s = this.seats[i]!;
       this.game.players[i].name = s.nickname;
@@ -542,8 +603,10 @@ export class Room {
     const seat = this.getSeatIndexByToken(client.token!);
     if (seat === null || !this.game.players[seat]) return "你不在座位上";
     this.game.players[seat].autoPlay = !!auto;
+    this.recordActionNote(seat, "player", auto ? "开启自动托管（后续由系统代打）" : "关闭自动托管（恢复本人手动操作）");
     this.clearStepTimer();
     this.pump();
+    this.broadcastViews();
     return null;
   }
 
@@ -640,7 +703,7 @@ export class Room {
             if (!this.game || !this.game.pending) { this.pump(); return; }
             const s = this.game.pending.playerId;
             this.game.players[s].connected = this.isSeatConnected(s);
-            autoAnswerForSeat(this.game, s, { autoAdvance: false });
+            runWithDispatchOrigin("auto", () => autoAnswerForSeat(this.game!, s, { autoAdvance: false }));
             this.markBeat("action");
             this.pump();
           });
@@ -669,7 +732,7 @@ export class Room {
         if (this.stepTimer === null) {
           this.scheduleStep(Math.max(this.botDelayMs, waitMs), () => {
             if (!this.game || this.game.phase !== "choose") { this.pump(); return; }
-            autoStepForSeat(this.game, botSeat, { autoAdvance: false });
+            runWithDispatchOrigin("auto", () => autoStepForSeat(this.game!, botSeat, { autoAdvance: false }));
             this.markBeat("phase");
             this.pump();
           });
@@ -732,7 +795,7 @@ export class Room {
           if (this.botStepsInTurn > 90) {
             dispatch(this.game, s, { kind: "end_play" }, { autoAdvance: false });
           } else {
-            autoStepForSeat(this.game, s, { autoAdvance: false });
+            runWithDispatchOrigin("auto", () => autoStepForSeat(this.game!, s, { autoAdvance: false }));
           }
           this.markBeat("action");
           this.pump();
@@ -766,8 +829,8 @@ export class Room {
   private onPendingTimeout(): void {
     if (this.destroyed || !this.game || !this.game.pending) return;
     const seat = this.game.pending.playerId;
-    // 超时交给 AI 代答一次
-    autoAnswerForSeat(this.game, seat, { autoAdvance: false });
+    // 超时交给系统自动代答一次（单独标记 timeout 来源）
+    runWithDispatchOrigin("timeout", () => autoAnswerForSeat(this.game!, seat, { autoAdvance: false }));
     this.markBeat("action");
     this.pump();
   }
@@ -778,6 +841,7 @@ export class Room {
     const seat = this.game.currentTurn;
     // 本回合剩余交给托管自动打完，下回合恢复玩家操作
     this.autoPilotSeats.add(seat);
+    this.recordActionNote(seat, "timeout", "出牌回合超时，本回合剩余交由系统自动代打", "end");
     this.clearStepTimer();
     this.pump();
     // 在当前回合结束后清理 autoPilot 标记
