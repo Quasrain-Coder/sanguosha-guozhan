@@ -73,6 +73,7 @@ export function PendingModal(props: {
           onClick={() => onPick(uid)}
           title={`【${cardLabel(c)}】${CARD_INFO[c.name].desc}`}
         >
+          {selected && selected.includes(uid) ? <span className="mini-card-check">✓</span> : null}
           <span className="mini-card-btn-title">{SUIT_LABEL[c.suit]}{rankLabel(c.rank)} {cardLabel(c)} <span className="small">{entry.zoneLabel}</span></span>
           <span className="mini-card-btn-desc">{CARD_INFO[c.name].shortDesc || CARD_INFO[c.name].desc}</span>
         </button>
@@ -417,17 +418,47 @@ export function PendingModal(props: {
       body = pending.canPass ? <button className="btn" onClick={() => send({ kind: "pass" })}>跳过</button> : null;
   }
 
+  const modalRef = React.useRef<HTMLDivElement | null>(null);
+
+  // 桌面键盘快捷键：数字1~9选牌、Enter确认、Esc跳过/不打出
+  React.useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const tag = (e.target as HTMLElement | null)?.tagName;
+      if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
+      const root = modalRef.current;
+      if (!root) return;
+      if (e.key >= "1" && e.key <= "9") {
+        const btns = Array.from(root.querySelectorAll(".mini-card-btn")) as HTMLButtonElement[];
+        const target = btns[Number(e.key) - 1];
+        if (target && !target.disabled) { e.preventDefault(); target.click(); }
+      } else if (e.key === "Enter") {
+        const actions = Array.from(root.querySelectorAll(".modal-actions button.btn-primary, .btn-primary")) as HTMLButtonElement[];
+        const okBtn = actions.find(b => !b.disabled);
+        if (okBtn) { e.preventDefault(); okBtn.click(); }
+      } else if (e.key === "Escape") {
+        const allBtns = Array.from(root.querySelectorAll("button")) as HTMLButtonElement[];
+        const skipBtn = allBtns.find(b => !b.disabled && /不打出|不发动|跳过|取消|不出闪|承受此杀|放弃/.test(b.textContent || ""));
+        if (skipBtn) { e.preventDefault(); skipBtn.click(); }
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [pending]);
+
   return (
     <div className="modal-backdrop">
-      <div className="modal pending-modal">
+      <div className="modal pending-modal" ref={modalRef}>
         <TableFocus game={game} />
         <div className="modal-title">
           <span>{pending.title}</span>
-          {secs !== null ? <span className="badge badge-gold">{secs}s</span> : null}
+          <div className="row" style={{ gap: 8, alignItems: "center" }}>
+            <span className="kbd-hint">数字键选牌 · Enter确认 · Esc跳过</span>
+            {secs !== null ? <span className="badge badge-gold">{secs}s</span> : null}
+          </div>
         </div>
         <div className="timer-bar mb8"><div className="timer-fill" style={{ width: `${pct}%` }} /></div>
         <div className="modal-prompt">{pending.prompt}</div>
-        {body}
+        <div className="pending-body">{body}</div>
       </div>
     </div>
   );
@@ -616,18 +647,41 @@ export function MarkModal(props: {
   );
 }
 
-export function RuleModal({ onClose }: { onClose: () => void }) {
+export function RuleModal({ onClose, ruleset, allowFiveFactions }: { onClose: () => void; ruleset?: string; allowFiveFactions?: boolean }) {
+  const is27 = ruleset === "gz2027";
+  const isV2 = ruleset === "v2";
   return (
     <div className="modal-backdrop" onClick={onClose}>
-      <div className="modal" onClick={e => e.stopPropagation()}>
-        <div className="modal-title"><span>国战规则说明（本服 V1 规则）</span><button className="btn btn-sm" onClick={onClose}>关闭</button></div>
+      <div className="modal" onClick={e => e.stopPropagation()} style={{ maxWidth: 760 }}>
+        <div className="modal-title">
+          <span>{is27 ? "国战规则说明 · 三国杀2027国战典藏版" : isV2 ? "国战规则说明 · V2四包全扩" : "国战规则说明 · 经典国战"}</span>
+          <button className="btn btn-sm" onClick={onClose}>关闭</button>
+        </div>
         <div className="help-box" style={{ color: "#e7dac3", fontSize: 13 }}>
+          {is27 ? (
+            <div style={{ background: "rgba(212,175,55,0.09)", border: "1px solid rgba(212,175,55,0.35)", borderRadius: 10, padding: "10px 14px", marginBottom: 12 }}>
+              <h4 style={{ marginTop: 0, color: "#ffd76a" }}>★ 2027 典藏版专属规则速览（以本节为准）</h4>
+              <ul>
+                <li><b>武将与分包</b>：牌池包含标准修订、紫气东来·晋、君临（慎势变权）、不臣、限定、纵横、金印紫绶（建房可勾选扩展包）。本局使用<b>五势力（含晋·紫色卡框）</b>，{allowFiveFactions ? <b>本房已开启「五势力全开」：魏蜀吴群晋 5 个势力同时上阵</b> : <b>官方默认开局随机禁用 1 个势力（魏/蜀/吴/群/晋 5 选 4）</b>}（顶栏显示本局禁用势力）。</li>
+                <li><b>选将 8 候选</b>：每人 8 张候选，选主副各 1 张。普通将主副皆可；<b>双势力将只能作副将</b>（势力随主将声明）；<b>野心家专属（孙綝/司马昭/钟会/公孙渊）只能作主将</b>，势力为「野」，副将可搭任意非双势力普通武将。</li>
+                <li><b>野心家机制</b>：大势力存活人数超过初始总人数一半时，新明置者变野心家（之后明置的该势力角色也变野）。野心家主将亮明时获得「野心家标记」（可替代珠联/阴阳鱼/先驱）；触发胜利条件时若只亮副将须【暴露野心】强制亮主将；满足条件时可【拉拢人心】至多 1 人加入。</li>
+                <li><b>君主系统</b>：主将持同名普通将且首回合开始处于暗置时，可明置并升变为对应【君主】（不可再暗置、本势力珠联、护国恢复本势力变野者身份；君主死亡则该势力亡国全员变野）。五军旗与军旗将印效果随对应君主升变生效。</li>
+                <li><b>体力上限与群狼变更副将</b>：体力上限仍按两将体力之和÷2 向下取整，半鱼发「阴阳鱼」。群狼变更副将时从武将牌堆连续翻牌直到亮出与你势力相同的牌，<b>旧副将永久移出游戏，体力上限不变，也不触发珠联/阴阳鱼奖励</b>。移除武将牌变为无技能同势力同性别【士兵牌】且体力上限不变。</li>
+                <li><b>牌堆与新卡牌</b>：164 张牌堆（5 件君主专武替换原武器；含 4 件野心家专武、木牛流马、玉玺、护心镜等）。4 张势力锦囊（号令天下/克复中原/固国安邦/文和乱武）默认不入初始牌堆，由【诏书】集齐四种花色兑换，且势力锦囊使用后移出游戏。</li>
+                <li><b style={{ color: "#ffb4a8" }}>鏖战（2027 专属：桃只能当酒）</b>：进入鏖战后，<b>【桃】不能用来回血、也不能当杀闪，只能当【酒】使用或打出</b>（出牌阶段当酒让杀伤害+1，自己濒死时可当酒自救回 1 点体力）！每轮翻开一张【鏖战事件牌】循环执行（不进则退、胜者为王、激励、落石、祸起）。</li>
+                <li><b>击杀奖惩（按官方说明书）</b>：<b>击杀野心家角色摸 3 张牌</b>；普通明势力角色杀异势力摸「存活该势力角色数 +1」张牌；杀同势力弃置所有手牌与装备牌；势力未明置者击杀无奖惩。胜利条件：非野心家阵营消除所有其他势力/野心家阵营，野心家阵营成为唯一存活阵营（含拉拢加入者共胜）。</li>
+              </ul>
+            </div>
+          ) : (
+            <>
           <h4>1. 选将与体力</h4>
           <ul>
             <li>每人发 8 张候选武将牌（对其他玩家保密），选 2 张<b>同势力</b>武将，并自定谁主谁副。</li>
             <li>初始双将暗置、每人摸 4 张手牌，随机一名玩家先手。体力上限 = 两将体力之和÷2 <b>向下取整</b>。</li>
             <li>两将体力之和为奇数（有半勾玉）时，双将均明置后获得 1 枚「阴阳鱼」标记。</li>
           </ul>
+            </>
+          )}
           <h4>2. 暗置、明置与技能</h4>
           <ul>
             <li>暗置的武将没有技能（包括锁定技也不生效）；自己的回合出牌阶段可点击「明置」翻开主将或副将。</li>
@@ -658,6 +712,8 @@ export function RuleModal({ onClose }: { onClose: () => void }) {
             <li>诸葛连弩/咆哮/苦肉突破出杀次数；青釭剑无视防具（含仁王盾、藤甲、八卦、白银狮子）；藤甲挡南蛮万箭和普通杀但受火伤+1；白银狮子每次受伤至多1点，失去时回血1点。</li>
             <li>铁索连环使角色横置/重置：任意连环角色受到火焰或雷电伤害时，所有其他仍处于连环状态的角色依次受到同数值同属性的传导伤害，并全部解除连环。</li>
           </ul>
+          {!is27 ? (
+            <>
           <h4>6.5 部分核心武将特色规则（均按官方国战版实装）</h4>
           <ul>
             <li><b>袁绍【乱击】</b>：将两张花色彼此不同、且与本回合此前乱击用过的花色均不相同的手牌当【万箭齐发】；与你同势力的角色因此万箭打出【闪】时摸 1 张牌。</li>
@@ -680,12 +736,14 @@ export function RuleModal({ onClose }: { onClose: () => void }) {
             <li><b>鏖战模式</b>：每当进入一个新回合前检查——若存活人数 ≤4（初始 ≤7 人的局为 ≤3 人）且没有两个已明同势力角色存活，则进入永久鏖战（此后即使同势力人数变多也不取消）。<b>鏖战效果：【桃】只能当做【杀】或【闪】使用或打出，不能用来回复体力</b>（酒自救不受限）。</li>
             <li><b>移除 / 暗置武将牌</b>：糜夫人存嗣、董卓暴凌会永久移除指定武将牌（该槽显示“已移除”，其上技能全部失效）；邹氏倾城可将已明置的武将牌翻回暗置（技能失效、势力重新变暗）。</li>
           </ul>
+            </>
+          ) : null}
           <h4>7. 联机、重连与托管</h4>
           <ul>
             <li>这是<b>服务器权威对局</b>：房主关掉浏览器也不会解散房间！朋友掉线或超时会自动由 AI 托管，刷新/重开链接会自动凭本地令牌回到原座位。</li>
             <li><b>逐步播报</b>：无论是 AI 还是真人，每一步最小操作（出牌、无懈读条、出闪、判定、伤害结算等）都会单独广播并至少悬停展示约 3 秒，方便看清每一步发生了什么。</li>
             <li>手牌与暗将严格由服务器按人分发，别人永远看不到你的暗将和手牌（包括观战的旁观者）。</li>
-            <li>当前 V1 开放经典 40 将（魏蜀吴群各10）+ 经典 108 张牌堆。后续 V2 阵/势/权/变、V3 不臣/君主、V4 九变/紫凤衔佩按规则包逐步实装。</li>
+            <li>本局规则包：{is27 ? "三国杀2027国战典藏版（默认房间规则包）" : isV2 ? "V2 四包全扩（92将）" : "经典国战（40将）"}。上方带「6.5 / 6.6」的 V2 专属条目仅在 V2 规则包下生效，2027 典藏版请以页面顶部金色「2027 典藏版专属规则速览」为准。</li>
           </ul>
         </div>
       </div>

@@ -58,8 +58,15 @@ export function LobbyScreen(props: {
               <button className={`btn btn-sm ${room.ruleset === "v2" ? "btn-primary" : ""}`} onClick={() => props.onSend({ type: "set_room_config", ruleset: "v2" })}>V2 四包(92将)</button>
               <button className={`btn btn-sm ${room.ruleset === "classic" ? "btn-primary" : ""}`} onClick={() => props.onSend({ type: "set_room_config", ruleset: "classic" })}>经典(40将)</button>
               {room.ruleset === "gz2027" ? (
-                <button className={`btn btn-sm ${room.allowFiveFactions ? "btn-primary" : ""}`} onClick={() => props.onSend({ type: "set_room_config", allowFiveFactions: !room.allowFiveFactions })}>
-                  {room.allowFiveFactions ? "✓ 五势力全开" : "启用五势力全开"}
+                <button
+                  role="switch"
+                  aria-checked={!!room.allowFiveFactions}
+                  className={`btn btn-sm switch-btn ${room.allowFiveFactions ? "switch-on" : ""}`}
+                  title="切换开局势力规则：官方默认随机禁用魏/蜀/吴/群/晋中1个势力；开启后五个势力全部进入武将池"
+                  onClick={() => props.onSend({ type: "set_room_config", allowFiveFactions: !room.allowFiveFactions })}
+                >
+                  <span className="switch-dot" />
+                  五势力全开：{room.allowFiveFactions ? "已开启" : "关闭（默认禁1势力）"}
                 </button>
               ) : null}
             </div>
@@ -181,7 +188,14 @@ export function LobbyScreen(props: {
               开始国战（空位自动补 AI）
             </button>
           </div>
-          <div className="muted mt8">规则：经典 108 张牌堆 + 经典 40 将；首次明置武将者获得「先驱」标记。对局中你关闭浏览器也不会中断游戏，重开链接即可回来。</div>
+          <div className="muted mt8">
+            {room.ruleset === "gz2027"
+              ? `规则：三国杀·国战典藏2027版（164 张牌堆，当前勾选武将包池 · 支持晋势力/双势力/君主/野心家/群狼变更副将/鏖战桃当酒与事件牌）。${room.allowFiveFactions ? "本房已开启五势力全开（魏蜀吴群晋同时上阵）。" : "本房按官方推荐开局随机禁用 1 个势力（可在上方开启五势力全开）。"}`
+              : room.ruleset === "v2"
+                ? "规则：国战 V2 四包全扩（92 将池 + 队列/围攻/阵法/军令/变更副将/鏖战规则，【桃】在鏖战下可当杀或闪）。"
+                : "规则：经典 108 张牌堆 + 经典 40 将；首次明置武将者获得「先驱」标记。"}
+            对局中你关闭浏览器也不会中断游戏，重开链接即可回来。
+          </div>
         </div>
       ) : (
         <div className="panel" style={{ textAlign: "center" }}>
