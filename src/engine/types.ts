@@ -151,6 +151,8 @@ export interface WuxieContext {
   cursorSeat: number;
   wuxieFactionChoice: boolean;
   sawGuoFaction?: boolean;
+  originalTargetCount?: number;
+  auxSeat?: number;
   fromLuanji?: boolean;
 }
 

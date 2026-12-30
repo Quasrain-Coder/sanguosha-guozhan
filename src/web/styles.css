@@ -1068,7 +1068,19 @@ input:focus, select:focus { border-color: var(--gold); box-shadow: 0 0 0 2px rgb
 /* 修复手牌容器被 flex 压缩导致卡牌互相遮挡 */
 .fan-card-item { flex: 0 0 auto !important; }
 .sgs-card, .hand-fan .sgs-card { width: var(--cw) !important; height: calc(var(--cw) * 1.44) !important; }
-.hand-fan { min-height: calc(var(--cw, 104px) * 1.44 + 24px); }
+@media (min-height: 541px), (orientation: portrait) {
+  .hand-fan { min-height: calc(var(--cw, 104px) * 1.44 + 24px); }
+}
+@media (orientation: landscape) and (max-height: 540px) {
+  .self-dais { position: relative; }
+  .hand-desc-bar:not(.has-card) { display: none; }
+  .hand-desc-bar.has-card {
+    position: absolute; bottom: 100%; left: 0; z-index: 70;
+    margin: 0; padding: 4px 8px; max-height: 24dvh; overflow-y: auto;
+    pointer-events: auto; background: #20150a;
+  }
+  .center-stage .stage-big-card .sgs-card { --cw: clamp(48px, calc(69dvh - 192px), 88px); }
+}
 
 
 /* ===== 桌面单屏精修：主副将与手牌同高同大，压缩中央留白避免整页上下滚动 ===== */

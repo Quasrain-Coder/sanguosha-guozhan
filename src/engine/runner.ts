@@ -545,6 +545,10 @@ export function dispatch(
 
     if (state.chooseSubmitted.length >= state.players.length) {
       finalizeGeneralsAndStart(state, autoAdvance);
+    } else {
+      for (const other of state.players) {
+        if (!state.chooseSubmitted.includes(other.seat)) ensureSeatHasPairCandidates(state, other.seat);
+      }
     }
     return { ok: true };
   }

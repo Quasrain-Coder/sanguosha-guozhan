@@ -264,8 +264,9 @@ export function PendingModal(props: {
       const isJiedao = pending.title === "借刀杀人";
       body = (
         <div>
-          {isSha ? renderPreReveal() : renderPreReveal()}
-          {isSha && combos.length > 1 ? (
+          {renderPreReveal()}
+          {extra.canBagua ? <button className="btn btn-primary" onClick={() => send({ kind: "answer", option: "bagua" })}>发动【八卦阵】判定</button> : null}
+          {isSha && (combos.length > 1 || combos[0]?.length > 1) ? (
             <>
               <div className="muted mb8">可手动选牌，也可一键打出：</div>
               <div className="selectable-cards">
@@ -309,7 +310,7 @@ export function PendingModal(props: {
       body = (
         <div>
           {renderPreReveal()}
-          <div className="muted mb8">请选择 {extra.needSha || 1} 张可当作【杀】的牌（可手动勾选或直接一键打出）：</div>
+          <div className="muted mb8">需打出 {extra.needSha || 1} 张【杀】（丈八蛇矛每两张手牌算一张杀）：</div>
           <div className="selectable-cards">
             {renderCardButtons(hints.allowedCardUids || [], toggleUid, selectedUids)}
           </div>

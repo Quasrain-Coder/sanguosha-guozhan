@@ -468,6 +468,19 @@ export function removeEquipCard(state: EngineState, p: PlayerState, slot: EquipS
   return c;
 }
 
+// 仅在已经验证的使用/响应流程取出木牛牌，不能让其他角色把它当手牌拆走。
+export function takePlayedCards(state: EngineState, p: PlayerState, uids: string[]): Card[] {
+  if (state.ruleset !== "gz2027" || !p.muniuCards?.length) return takeCardsFromPlayer(state, p, uids);
+  const stored = p.muniuCards;
+  const ordinary = takeCardsFromPlayer(state, p, uids.filter(uid => !stored.some(c => c.uid === uid)));
+  return uids.flatMap(uid => {
+    const index = stored.findIndex(c => c.uid === uid);
+    if (index >= 0) return stored.splice(index, 1);
+    const other = ordinary.findIndex(c => c.uid === uid);
+    return other >= 0 ? ordinary.splice(other, 1) : [];
+  });
+}
+
 // 从玩家任意区域移除指定的牌（uid 列表），正确处理装备失去钩子。返回移除的实体牌。
 export function takeCardsFromPlayer(
   state: EngineState,

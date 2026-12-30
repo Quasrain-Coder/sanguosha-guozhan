@@ -23,6 +23,7 @@ import {
   removeEquipCard,
   shaQuotaOf,
   shownSexOf,
+  takePlayedCards,
   takeCardsFromPlayer,
 } from "./helpers";
 import { getResponseAllowedUids, canPlayerShaOther, canRepresentCard, getPreRevealOptions } from "./query";
@@ -118,18 +119,13 @@ export function startCardUse(
     }
   }
 
-  // 2027：若使用的天兵牌或木牛牌来自特殊区域，先移至弃牌堆作为本次实体材料（takeCardsFromPlayer 找不到手牌 uid 不会重复移除）
+  // 2027：若使用的天兵牌来自特殊区域，先移至弃牌堆作为本次实体材料（takeCardsFromPlayer 找不到手牌 uid 不会重复移除）
   if (state.ruleset === "gz2027" && cardUids.length > 0) {
     for (const u of cardUids) {
       if (state.tianbingCards && state.tianbingCards.some(c => c.uid === u)) {
         const idxT = state.tianbingCards.findIndex(c => c.uid === u);
         const cT = state.tianbingCards.splice(idxT, 1)[0];
         addToDiscard(state, [cT]);
-      }
-      if (p.muniuCards && p.muniuCards.some(c => c.uid === u)) {
-        const idxM = p.muniuCards.findIndex(c => c.uid === u);
-        const cM = p.muniuCards.splice(idxM, 1)[0];
-        addToDiscard(state, [cM]);
       }
     }
     if (targetSeats.some(s => s !== sourceSeat)) {
@@ -148,7 +144,7 @@ export function startCardUse(
   if (!virtual) {
     // 装备牌：直接从手牌安装
     if (info.category === "equip") {
-      const cards = takeCardsFromPlayer(state, p, cardUids, { silentEquip: false });
+      const cards = takePlayedCards(state, p, cardUids);
       const card = cards[0];
       if (!card || !info.slot) return;
       // 原装备槽卸下入弃牌堆（takeCardsFromPlayer 只处理了被消耗的牌，旧装备还在槽里）
@@ -177,19 +173,19 @@ export function startCardUse(
     }
 
     // 非装备实体牌：从手牌或装备区移除，进弃牌堆（延时锦囊除外，稍后放入判定区）
-    const removed = takeCardsFromPlayer(state, p, cardUids);
+    const removed = takePlayedCards(state, p, cardUids);
     addToDiscard(state, removed);
     p.lastAction = `使用【${cardLabel({ uid: "", name: cardName, suit: "spade", rank: 1 } as Card)}】`;
   } else {
     // 转化牌：移除用于转化的实体牌（可能是装备区红牌武圣或梅花装备奇袭等）
-    const removed = takeCardsFromPlayer(state, p, cardUids);
+    const removed = takePlayedCards(state, p, cardUids);
     addToDiscard(state, removed);
     const skName = skillId ? `（${skillId}）` : "";
     p.lastAction = `使用转化【${cardLabel({ uid: "", name: cardName, suit: "spade", rank: 1 } as Card)}】`;
   }
 
   const usedCardObjs = cardUids
-    .map(uid => state.discard.find(c => c.uid === uid))
+    .map(uid => state.discard.find(c => c.uid === uid) ?? state.removedFromGameCards?.find(c => c.uid === uid))
     .filter(Boolean) as Card[];
   const suitDesc = usedCardObjs.length === 1 ? `${cardFullLabel(usedCardObjs[0])}` : `${cardUids.length}张转化牌`;
   log(state, `${playerLabel(p)}使用了【${cardLabel({ uid: "", name: cardName, suit: "spade", rank: 1 } as Card)}】${virtual ? `（转化：${suitDesc}）` : ""}`, "play");
@@ -248,6 +244,12 @@ export function startCardUse(
     t.judge.push(inst);
     log(state, `【${CARD_INFO[cardName].label}】进入了${playerLabel(t)}的判定区`, "play");
     if (state.ruleset === "gz2027") runGz2027CardUsedSyncHooks(state, p, cardName, [tSeat], cardUids, false, skillId, nextGzUseInstanceId(state));
+    bump(state);
+    return;
+  }
+
+  if (cardName === "tao") {
+    healPlayer(state, p, 1, "【桃】");
     bump(state);
     return;
   }
@@ -312,28 +314,17 @@ export function startCardUse(
     return;
   }
 
-  // 2027 群体新锦囊一次执行（勠力同心、联军盛宴、火烧连营、文和乱武、敕令），无懈不逐个分割
-  if (state.ruleset === "gz2027" && ["lianjunshengyan", "huoshaolianying", "chiling", "wenheluanwu", "lulitongxin"].includes(cardName)) {
-    const st = state as any;
-    if (cardName === "chiling") {
-      st.chilingChecks = st.chilingChecks || [];
-      const cid = cardUids[0] || ("virt_chiling_" + state.turnNumber + "_" + state.nextLogSeq);
-      st.chilingChecks.push({ uid: cid, triggered: false });
-    }
-    state.excludedTrickTargets = [];
-    pushNext(state, { type: "skill_followup", action: "g27_group_trick_exec", ctx: { cardName, sourceSeat: p.seat, targetSeats: targetSeats.slice(), option: st.trickOption2027 } });
-    st.trickOption2027 = undefined;
-    if (state.ruleset === "gz2027") runGz2027CardUsedSyncHooks(state, p, cardName, targetSeats.slice(), cardUids, virtual, skillId, nextGzUseInstanceId(state));
-    bump(state);
-    return;
-  }
+  if (state.ruleset === "gz2027" && prepareGroupTrick2027(state, {
+    cardName, sourceSeat, cardUids, virtual, skillId, nature, usedCardObjs,
+  })) return;
 
   // 普通锦囊目标展开
-  state.excludedTrickTargets = [];
   let targets: number[] = [];
   if (cardName === "wanjian" || cardName === "nanman") {
     const fromNext = nextAliveSeat(state, p.seat);
     targets = aliveSeatsFrom(state, fromNext).filter(s => s !== p.seat);
+  } else if (cardName === "wuzhong" || cardName === "guoguobang") {
+    targets = [p.seat];
   } else if (cardName === "taoyuan") {
     targets = aliveSeatsFrom(state, p.seat);
   } else if (cardName === "yiyi") {
@@ -351,8 +342,30 @@ export function startCardUse(
     targets = targetSeats.slice();
   }
 
+  queueTrickTargets(state, { cardName, sourceSeat, cardUids, virtual, skillId, nature, usedCardObjs }, targets,
+    cardName === "jiedao" ? targetSeats[1] : undefined);
+}
+
+export interface TrickUse {
+  cardName: CardName;
+  sourceSeat: number;
+  cardUids: string[];
+  virtual: boolean;
+  skillId?: string;
+  nature: Nature;
+  usedCardObjs: Card[];
+}
+
+// 目标确定后走同一条防具、目标技能和无懈结算路径。
+export function queueTrickTargets(state: EngineState, use: TrickUse, targets: number[], auxSeat?: number): void {
+  const { cardName, sourceSeat, cardUids, virtual, skillId, nature, usedCardObjs } = use;
+  const info = CARD_INFO[cardName];
+  const p = state.players[sourceSeat];
+  state.excludedTrickTargets = [];
+  targets = targets.filter(seat => state.players[seat]?.alive && !state.players[seat].flags.removedUntilTurnEnd);
+  const originalTargetCount = targets.length;
   if (state.ruleset === "gz2027" && targets.length > 1) {
-    const isBlackTrick = colorOfCards(state, usedCardObjs, p) === "black" && !["taoyuan", "wugu", "yiyi", "lianjunshengyan"].includes(cardName);
+    const isBlackTrick = colorOfCards(state, usedCardObjs, p) === "black";
     const isDmgCard = ["nanman", "wanjian", "huoshaolianying", "shuiyanqijun"].includes(cardName);
     if (isBlackTrick || isDmgCard) {
       const protectedSeats = targets.filter(s => state.players[s]?.equip.armor?.name === "mingguangkai");
@@ -382,9 +395,9 @@ export function startCardUse(
     cardUids,
     nature,
     virtual,
-    originalTargetCount: targets.length,
+    originalTargetCount,
     excludedSeats: [],
-    ...(cardName === "jiedao" ? { auxSeat: targetSeats[1] } : {}),
+    auxSeat,
     ...(isLuanjiWanjian ? { fromLuanji: true } : {}),
   }));
 
@@ -450,12 +463,14 @@ export function beginWuxieForTrick(state: EngineState, step: {
     cardUids: step.cardUids,
     virtual: step.virtual,
     isDelayJudge: false,
+    originalTargetCount: step.originalTargetCount,
     multiTarget: step.originalTargetCount > 1,
     negations: 0,
     passesInRow: 0,
     cursorSeat: step.targetSeat,
     wuxieFactionChoice: false,
     sawGuoFaction: false,
+    auxSeat: step.auxSeat,
     fromLuanji: step.fromLuanji,
   };
   pushNext(state, { type: "wuxie_loop", ctx });
@@ -477,13 +492,6 @@ export function runWuxieLoop(state: EngineState, ctx: WuxieContext): void {
   }
 
   const wuxieUids = getResponseAllowedUids(state, ctx.cursorSeat, "wuxie");
-  // 全场已无人可能持有无懈时直接结束，省去逐人跳过
-  const anyoneHasWuxie = alive.some(p => p.hand.some(c => c.name === "wuxie"));
-  if (!anyoneHasWuxie) {
-    finishWuxie(state, ctx);
-    return;
-  }
-
   if (wuxieUids.length === 0) {
     // 该玩家无懈可打：自动跳过（计一次 pass，保证有限终止）
     ctx.passesInRow += 1;
@@ -544,7 +552,8 @@ function finishWuxie(state: EngineState, ctx: WuxieContext): void {
       cardUids: ctx.cardUids,
       nature: undefined,
       virtual: ctx.virtual,
-      originalTargetCount: ctx.multiTarget ? 2 : 1,
+      originalTargetCount: ctx.originalTargetCount ?? 1,
+      auxSeat: ctx.auxSeat,
       fromLuanji: ctx.fromLuanji,
     });
   }
@@ -558,7 +567,7 @@ function factionLabelSafe(f: string): string {
 }
 
 // 结算单个目标的无懈后锦囊效果（被排除目标不进来）
-import { execTrickEffect2027, isNewTrick2027 } from "./gz2027/tricks2027";
+import { execTrickEffect2027, isNewTrick2027, prepareGroupTrick2027 } from "./gz2027/tricks2027";
 import { startTargetPassives2027 } from "./gz2027/hooksPlay2027";
 
 export function runTrickEffect(
@@ -578,7 +587,7 @@ export function runTrickEffect(
   }
 
   if (state.ruleset === "gz2027" && isNewTrick2027(cardName)) {
-    execTrickEffect2027(state, cardName, sourceSeat, [targetSeat], { skipPrompt: true });
+    execTrickEffect2027(state, cardName, sourceSeat, [targetSeat], { skipPrompt: true, targetCount: step.originalTargetCount, cardUid: cardUids[0] });
     return;
   }
 
@@ -693,7 +702,8 @@ export function startAoeResponse(
   trickName: "nanman" | "wanjian",
   cardUids: string[],
   virtual: boolean,
-  fromLuanji?: boolean
+  fromLuanji?: boolean,
+  baguaFailed = false
 ): void {
   const t = state.players[targetSeat];
   if (!t || !t.alive) return;
@@ -711,10 +721,13 @@ export function startAoeResponse(
     return;
   }
   const uidsRaw = getResponseAllowedUids(state, targetSeat, needed);
-  const uids = (isV2Engine(state) && trickName === "wanjian" && isTargetBlockedByHuoshui(state, sourceSeat, targetSeat)) ? [] : uidsRaw;
+  const blocked = isV2Engine(state) && trickName === "wanjian" && isTargetBlockedByHuoshui(state, sourceSeat, targetSeat);
+  const uids = blocked ? [] : uidsRaw;
+  const canBagua = needed === "shan" && !blocked && !baguaFailed &&
+    (t.equip.armor?.name === "bagua" || (!t.equip.armor && isV2Engine(state) && isShownGeneralSkill(state, t, "bazhen")));
   if (uids.length === 0 && uidsRaw.length > 0) log(state, `${playerLabel(t)}受邹氏【祸水】限制不能使用【闪】！`, "skill");
-  const preOpts = uids.length === 0 && uidsRaw.length > 0 ? [] : getPreRevealOptions(state, t, needed);
-  if (uids.length === 0 && preOpts.length === 0) {
+  const preOpts = blocked ? [] : getPreRevealOptions(state, t, needed);
+  if (!canBagua && uids.length === 0 && preOpts.length === 0) {
     pushNext(
       state,
       makeDamageStep({
@@ -737,7 +750,7 @@ export function startAoeResponse(
     prompt: `请打出一张【${needed === "sha" ? "杀" : "闪"}】响应【${CARD_INFO[trickName].label}】，否则受到1点伤害`,
     canPass: true,
     timeoutMs: 25000,
-    data: { sourceSeat, targetSeat, needed, trickName, cardUids, virtual, fromLuanji, preOpts },
+    data: { sourceSeat, targetSeat, needed, trickName, cardUids, virtual, fromLuanji, preOpts, canBagua },
   });
 }
 
@@ -906,31 +919,29 @@ export function runDuelNext(
 export function getShaResponseCombos(state: EngineState, playerId: number, count: number): { uids: string[] }[] {
   const p = state.players[playerId];
   if (!p) return [];
-  const singles: string[] = [];
-  for (const c of p.hand) {
-    if (canRepresentCard(state, p, [c.uid], "sha", { context: "response" }).ok) singles.push(c.uid);
-  }
-  // 武圣装备红牌也可当杀打出
-  if (isShownGeneralSkill(state, p, "wusheng")) {
-    for (const c of Object.values(p.equip).filter(Boolean) as Card[]) {
-      if (cardColor(state, c, p) === "red") singles.push(c.uid);
-    }
-  }
-  const out: { uids: string[] }[] = [];
-  if (count === 1) return singles.map(u => ({ uids: [u] }));
-  for (let i = 0; i < singles.length; i++) {
-    for (let j = i + 1; j < singles.length; j++) {
-      out.push({ uids: [singles[i], singles[j]] });
-    }
-  }
-  if (count === 2 && p.equip.weapon?.name === "zhangba" && p.hand.length >= 2) {
+  const singles = [...p.hand, ...(p.muniuCards || []), ...Object.values(p.equip)]
+    .filter((c): c is Card => !!c && canRepresentCard(state, p, [c.uid], "sha", { context: "response" }).ok)
+    .map(c => [c.uid]);
+  // 一次丈八转化始终只代表一张杀。
+  if (p.equip.weapon?.name === "zhangba") {
     for (let i = 0; i < p.hand.length; i++) {
       for (let j = i + 1; j < p.hand.length; j++) {
-        out.push({ uids: [p.hand[i].uid, p.hand[j].uid] });
+        const pair = [p.hand[i].uid, p.hand[j].uid];
+        if (canRepresentCard(state, p, pair, "sha", { context: "response" }).ok) singles.push(pair);
       }
     }
   }
-  return out;
+  if (count === 1) return singles.map(uids => ({ uids }));
+  if (count !== 2) return [];
+  const distinct = new Map<string, { uids: string[] }>();
+  for (let i = 0; i < singles.length; i++) {
+    for (let j = i + 1; j < singles.length; j++) {
+      if (singles[i].some(uid => singles[j].includes(uid))) continue;
+      const uids = [...singles[i], ...singles[j]].sort();
+      distinct.set(uids.join(","), { uids });
+    }
+  }
+  return [...distinct.values()];
 }
 
 // 杀流程核心：成为目标 → 铁骑/烈弓/雌雄/流离 → 防具/出闪 → 命中/闪避
@@ -989,17 +1000,14 @@ export function continueShaOnTargetHooks(state: EngineState, ctx: ShaContext): v
     const srcSex = shownSexOf(src);
     const dstSex = shownSexOf(t);
     if (srcSex !== null && dstSex !== null && srcSex !== dstSex) {
-      const opts: { value: string; label: string }[] = [];
-      if (t.hand.length > 0) opts.push({ value: "discardTarget", label: `令目标弃置一张手牌` });
-      opts.push({ value: "drawSelf", label: "自己摸一张牌" });
       setPending(state, {
         tag: "choice",
         playerId: src.seat,
         title: "雌雄双股剑",
-        prompt: `【雌雄双股剑】对异性目标生效，请选择效果`,
+        prompt: "是否发动【雌雄双股剑】，令目标选择弃置一张手牌或让你摸一张牌？",
         canPass: true,
         timeoutMs: 20000,
-        data: { action: "cixiong", options: opts, ctx: { shaCtx: ctx } },
+        data: { action: "cixiong", options: [{ value: "use", label: "发动" }], ctx: { shaCtx: ctx } },
       });
       return;
     }

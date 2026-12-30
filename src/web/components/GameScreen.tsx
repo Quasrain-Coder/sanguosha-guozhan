@@ -110,7 +110,7 @@ export function GameScreen(props: {
     if (opt.recast) {
       const recastUids = selectedUids.filter(u => compat.includes(u));
       const finalUids = recastUids.length > 0 ? recastUids : uids;
-      onGameCmd({ kind: "recast_card", cardUids: finalUids, cardName: opt.cardName === "zhibi" ? "zhibi" : "tiesuo" });
+      onGameCmd({ kind: "recast_card", cardUids: finalUids, cardName: opt.cardName });
       setSelectedUids([]);
       return;
     }
@@ -466,7 +466,10 @@ export function GameScreen(props: {
                       {(myPlayer.yeTokens || 0) > 0 ? <span className="badge badge-gold" style={{ fontSize: 11 }} title="野心家标记：可当珠联璧合、阴阳鱼、先驱标记使用">野标记×{myPlayer.yeTokens}</span> : null}
                       {myPlayer.luCount ? <span className="badge badge-gray" style={{ fontSize: 11 }}>戮×{myPlayer.luCount}</span> : null}
                       {myPlayer.zhongCount ? <span className="badge badge-gray" style={{ fontSize: 11 }}>权×{myPlayer.zhongCount}</span> : null}
-                      {(myPlayer.muniuCount || 0) > 0 ? <span className="badge badge-green" style={{ fontSize: 11 }} title={(myPlayer.ownMuniuCards || []).map(c => cardLabel(c)).join("、")}>木牛粮牌×{myPlayer.muniuCount}</span> : null}
+                      {myPlayer.ownMuniuCards?.map(c => (
+                        <button key={c.uid} className={`chip equip-chip ${selectedUids.includes(c.uid) ? "selected-chip" : ""}`}
+                          title={CARD_INFO[c.name].desc} onClick={() => toggleCardUid(c.uid)}>木牛·{cardLabel(c)}</button>
+                      ))}
                       {(myPlayer.ownZiCards && myPlayer.zhaoshuCardsCount) ? null : null}
                       {(myPlayer as any).ownZhaoshuCards?.length || myPlayer.zhaoshuCardsCount ? (
                         <span className="badge badge-gold" style={{ fontSize: 11 }} title="诏书置牌进度：凑齐四种花色即可亮主公开">
@@ -717,6 +720,14 @@ function ChoosePhaseView(props: {
   const hasChosen = game.viewerSeat !== null && game.chooseReadySeats.includes(game.viewerSeat);
 
   const takenSet = new Set(game.chosenGeneralIds || []);
+  useEffect(() => {
+    const available = (id: string | null) => !!id && game.candidates?.includes(id) && !game.chosenGeneralIds?.includes(id);
+    setSel(prev => {
+      const main = available(prev.main) ? prev.main : null;
+      const vice = available(prev.vice) ? prev.vice : null;
+      return main === prev.main && vice === prev.vice ? prev : { main: main || vice, vice: main ? vice : null };
+    });
+  }, [game.candidates, game.chosenGeneralIds]);
 
   const isGz2027 = game.ruleset === "gz2027";
   const handleClickCand = (id: string) => {

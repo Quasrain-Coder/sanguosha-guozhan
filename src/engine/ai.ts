@@ -365,6 +365,7 @@ function botAnswerInner(state: EngineState, playerId: number): GameCommand {
     }
 
     case "aoe_response": {
+      if (d.canBagua) return { kind: "answer", option: "bagua" };
       if (d.mode === "luanwu") {
         const combos = getShaResponseCombos(state, playerId, 1).map(c => c.uids);
         if (combos.length > 0) return { kind: "answer", cardUids: combos[0] };
@@ -685,7 +686,9 @@ function botChoice(
     case "kuanggu":
       return vals.includes("heal") && me.hp <= 2 ? pick("heal") : vals.includes("draw") ? pick("draw") : pick("heal");
     case "cixiong":
-      return vals.includes("discardTarget") ? pick("discardTarget") : pick("drawSelf");
+      return pick("use");
+    case "cixiong_target":
+      return pick("drawSource");
     case "tieji":
       return options[0] ? pick(options[0].value) : { kind: "pass" };
     case "liegong": {
@@ -860,7 +863,14 @@ function botPlayStepInner(state: EngineState, seat: number): GameCommand | null 
     if (info.category !== "equip" || !info.slot) continue;
     const cur = p.equip[info.slot];
     let shouldEquip = !cur;
-    if (cur && info.slot === "weapon" && (info.attackRange ?? 1) > (CARD_INFO[cur.name].attackRange ?? 1)) shouldEquip = true;
+    if (cur && info.slot === "weapon") {
+      const others = alivePlayers(state).filter(q => q.seat !== seat);
+      // 单挑且对手在射程内时，连弩可以连续出杀，单纯增加射程没有收益。
+      const closeDuel = others.length === 1 && distanceBetween(state, seat, others[0].seat) <= 1;
+      shouldEquip = closeDuel && (cur.name === "zhuge" || c.name === "zhuge")
+        ? c.name === "zhuge" && cur.name !== "zhuge"
+        : (info.attackRange ?? 1) > (CARD_INFO[cur.name].attackRange ?? 1);
+    }
     if (shouldEquip) {
       const v = validatePlayCard(state, seat, [c.uid], c.name, []);
       if (v.ok) return { kind: "play_card", cardUids: [c.uid], cardName: c.name, targetSeats: [] };
@@ -1273,14 +1283,8 @@ function botPlayStepInner(state: EngineState, seat: number): GameCommand | null 
 
   // 9. 开副将（若主将亮了且还没亮副将，半体力阴阳鱼/珠联合触发收益）
   const viceHasMarkValue = (p.singleHp && !p.yinyangGranted) || (isPerfectPair(p.mainId, p.viceId) && !p.zhulianGranted);
-  if (!p.shownVice && p.mainId && p.viceId && (!activeTune.holdViceHidden || viceHasMarkValue)) {
-    if (state.ruleset === "gz2027") {
-      if (!p.noRevealVice && !p.flags.noRevealViceUntilTurnEnd && !state.players.some(q => q.alive && q.seat !== p.seat && state.currentTurn === q.seat && isShownGeneralSkill(state, q, "huoshui"))) {
-        return { kind: "show_general", slot: 1 };
-      }
-    } else {
-      return { kind: "show_general", slot: 1 };
-    }
+  if (p.mainId && aiCanReveal(1) && (!activeTune.holdViceHidden || viceHasMarkValue)) {
+    return { kind: "show_general", slot: 1 };
   }
 
   return null;
