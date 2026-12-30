@@ -1,9 +1,8 @@
-// 玩家操作流水构造器：把引擎指令转化为可读操作描述
-// 严格区分 publicText（实时对局可见，绝不含暗将/他人手牌/未公开选牌内容）与 detailText（仅终局录像回放可见）
+// 玩家操作流水构造器：把引擎指令转化为精简、一眼可扫的操作短文本
+// 严格区分公开短文本（实时对局可见，不含暗将/他人手牌/未公开选牌）与复盘详情短文本（仅终局录像回放可见）
 import type { GameCommand, PublicPlayerAction } from "../shared/types";
 import { GENERALS, SKILL_DEFS } from "../engine/data/generals";
 import { CARD_INFO } from "../engine/data/cards";
-const _CI = CARD_INFO;
 import type { CommandExecInfo } from "../engine/commandObserver";
 
 export interface PlayerActionEntry extends PublicPlayerAction {
@@ -13,27 +12,42 @@ export interface PlayerActionEntry extends PublicPlayerAction {
 
 export { type PublicPlayerAction } from "../shared/types";
 
-function cardText(c: { name: string; suit: string; rank: number }): string {
+function cardShort(c: { name: string; suit: string; rank: number }): string {
   const suitSym: Record<string, string> = { spade: "♠", heart: "♥", club: "♣", diamond: "♦", none: "" };
   const rTxt = c.rank === 1 ? "A" : c.rank === 11 ? "J" : c.rank === 12 ? "Q" : c.rank === 13 ? "K" : c.rank > 0 ? String(c.rank) : "";
-  const cn = (_CI as any)[c.name]?.label || c.name;
-  return `${suitSym[c.suit] || ""}${rTxt} ${cn}`;
+  const cn = (CARD_INFO as any)[c.name]?.label || c.name;
+  return `${suitSym[c.suit] || ""}${rTxt}${cn}`;
 }
 
 function skillName(sid?: string): string {
-  if (!sid) return "武将技能";
+  if (!sid) return "";
   return (SKILL_DEFS as any)[sid]?.name || sid;
+}
+
+function shortTitle(title?: string): string {
+  if (!title) return "";
+  const base = String(title).split("·")[0].replace(/[（(].*$/, "").trim();
+  return base.length > 6 ? base.slice(0, 6) : base;
+}
+
+function shortLabel(lab: string): string {
+  // “正常摸牌（摸2张）”→“摸2张”；“选择xxx”去掉前缀；超长截短
+  let s = String(lab || "").replace(/^选择/, "").trim();
+  const m = s.match(/（([^）]{1,7})）/);
+  if (m && (s.startsWith("正常") || s.startsWith("发动"))) return m[1];
+  s = s.replace(/（.*?）/, "").trim();
+  return s.length > 8 ? s.slice(0, 8) : s;
 }
 
 const MARK_LABEL: Record<string, string> = {
   xianqu: "先驱", zhulian: "珠联璧合", yinyang: "阴阳鱼", yexinjia: "野心家",
 };
 
-function seatListText(state: any, seats?: number[]): string {
+function seatNames(state: any, seats?: number[]): string {
   if (!Array.isArray(seats) || seats.length === 0) return "";
   return seats.map(s => {
-    const p = state.players[s];
-    return `${s + 1}号位${p?.name ? "·" + p.name : ""}`;
+    const n = state.players[s]?.name || `${s + 1}号`;
+    return String(n).length > 5 ? String(n).slice(0, 5) : String(n);
   }).join("、");
 }
 
@@ -47,77 +61,77 @@ export function buildPlayerActionEntry(
   const p = state.players?.[playerId];
   const playerName = p?.name || `${playerId + 1}号位`;
   let category: PublicPlayerAction["category"] = "respond";
-  let publicText = "";
+  let text = "";
   let detailText = "";
 
-  const tLabel = info.pendingBefore?.title || "";
+  const st = shortTitle(info.pendingBefore?.title);
+  const cancelTxt = st ? `取消【${st}】` : "跳过";
 
   switch (cmd.kind) {
     case "choose_generals": {
       category = "choose";
-      publicText = "提交了选将（出战双将保密）";
+      text = "选将提交";
       const mName = (GENERALS as any)[(cmd as any).mainId]?.name || (cmd as any).mainId;
       const vName = (GENERALS as any)[(cmd as any).viceId]?.name || (cmd as any).viceId;
-      detailText = `选择出战【${mName}】+【${vName}】`;
+      detailText = `选将：${mName}/${vName}`;
       break;
     }
     case "play_card": {
       category = "play";
-      const cn = (_CI as any)[cmd.cardName]?.label || cmd.cardName;
-      const targetsTxt = seatListText(state, cmd.targetSeats);
-      const skillTxt = cmd.skillId ? `（技能【${skillName(cmd.skillId)}】）` : "";
-      const via = cmd.cardUids.length > 1 && info.cardsBefore.length !== 1
-        ? `以 ${cmd.cardUids.length} 张牌转化使用【${cn}】`
-        : info.cardsBefore.length === 1 && info.cardsBefore[0].name === cmd.cardName
-          ? `使用【${cn}】（${cardText(info.cardsBefore[0]).split(" ")[0]}）`
-          : `使用【${cn}】`;
-      const optTxt = cmd.option === "fire" ? "（火属性）" : cmd.option === "thunder" ? "（雷属性）" : "";
-      publicText = `${via}${optTxt}${skillTxt}${targetsTxt ? ` → 指定 ${targetsTxt}` : ""}`;
-      detailText = publicText;
+      const cn = (CARD_INFO as any)[cmd.cardName]?.label || cmd.cardName;
+      const targetsTxt = seatNames(state, cmd.targetSeats);
+      const optTxt = cmd.option === "fire" ? "火" : cmd.option === "thunder" ? "雷" : "";
+      let head = `【${cn}】`;
+      if (info.cardsBefore.length === 1 && info.cardsBefore[0].name === cmd.cardName) {
+        const cb = cardShort(info.cardsBefore[0]);
+        // cb 形如 ♠7杀，拼为 【杀】♠7
+        head = `【${cn}】${cb.slice(0, cb.length - cn.length)}`;
+      }
+      const skillTxt = cmd.skillId ? `${skillName(cmd.skillId)}:` : "";
+      text = `${skillTxt}${optTxt}${head}${targetsTxt ? `→${targetsTxt}` : ""}`;
+      detailText = text;
       break;
     }
     case "recast_card": {
       category = "play";
-      const cn = (_CI as any)[cmd.cardName]?.label || "铁索连环";
-      publicText = `重铸【${cn}】摸1张牌`;
-      detailText = publicText;
+      const cn = (CARD_INFO as any)[cmd.cardName]?.label || "铁索";
+      text = `重铸【${cn}】`;
+      detailText = text;
       break;
     }
     case "show_general": {
       category = "reveal";
-      publicText = `选择明置${cmd.slot === 0 ? "主将" : "副将"}`;
-      detailText = publicText;
+      text = cmd.slot === 0 ? "明置主将" : "明置副将";
+      detailText = text;
       break;
     }
     case "activate_skill": {
       category = "skill";
-      const tTxt = seatListText(state, (cmd as any).targetSeats);
-      publicText = `发动技能【${skillName(cmd.skillId)}】${tTxt ? `，指定 ${tTxt}` : ""}`;
-      if (info.cardsBefore.length > 0) {
-        detailText = `发动技能【${skillName(cmd.skillId)}】，使用/交出 ${info.cardsBefore.map(cardText).join("、")}${tTxt ? `，目标 ${tTxt}` : ""}`;
-      } else {
-        detailText = publicText;
-      }
+      const sk = skillName(cmd.skillId);
+      const tTxt = seatNames(state, (cmd as any).targetSeats);
+      text = `【${sk}】${tTxt ? `→${tTxt}` : ""}`;
+      detailText = info.cardsBefore.length > 0
+        ? `${text} (${info.cardsBefore.map(cardShort).join(" ")})`
+        : text;
       break;
     }
     case "use_mark": {
       category = "mark";
       const mTxt = MARK_LABEL[(cmd as any).mark] || (cmd as any).mark;
-      const tTxt = seatListText(state, (cmd as any).targetSeat !== undefined && (cmd as any).targetSeat !== null ? [(cmd as any).targetSeat] : []);
-      publicText = `使用【${mTxt}】标记${tTxt ? `，对 ${tTxt}` : ""}`;
-      detailText = publicText;
+      text = `用【${mTxt}】`;
+      detailText = text;
       break;
     }
     case "end_play": {
       category = "end";
-      publicText = "结束出牌阶段";
-      detailText = publicText;
+      text = "结束回合";
+      detailText = text;
       break;
     }
     case "pass": {
       category = "pass";
-      publicText = tLabel ? `在【${tLabel}】中选择「取消 / 不发动」` : "选择跳过 / 不出牌";
-      detailText = publicText;
+      text = cancelTxt;
+      detailText = text;
       break;
     }
     case "answer": {
@@ -125,44 +139,48 @@ export function buildPlayerActionEntry(
       const isEmptyPass = (!cmd.cardUids || cmd.cardUids.length === 0) && (!cmd.option) && (!cmd.targetSeats || cmd.targetSeats.length === 0);
       if (isEmptyPass) {
         category = "pass";
-        publicText = tLabel ? `在【${tLabel}】中选择「取消 / 不发动」` : "选择取消 / 跳过";
-        detailText = publicText;
+        text = cancelTxt;
+        detailText = text;
         break;
       }
       if (cmd.option) {
         const opts = info.pendingBefore?.options || [];
         const found = opts.find(o => o.value === cmd.option);
-        const lab = found ? found.label : (cmd.option === "yes" ? "发动 / 是" : cmd.option === "no" ? "不发动 / 否" : /^h:\d+$/.test(String(cmd.option)) ? `选项 ${String(cmd.option).slice(2)}` : String(cmd.option));
-        publicText = `${tLabel ? `回应【${tLabel}】` : "选项确认"}：选择「${lab}」`;
-        detailText = publicText;
+        const rawLab = found ? found.label : (cmd.option === "yes" ? "发动" : cmd.option === "no" ? "不发动" : String(cmd.option));
+        // 每回合常规摸牌极简记为“摸牌”不刷屏，但保留来源徽标（本人/托管/超时）
+        if (info.pendingBefore?.title === "摸牌阶段" && /正常摸牌/.test(rawLab)) {
+          text = "摸牌";
+        } else {
+          text = `${st ? `${st}：` : ""}${shortLabel(rawLab)}`;
+        }
+        detailText = text;
         break;
       }
       if (cmd.cardUids && cmd.cardUids.length > 0) {
-        // 实时公开：出闪/求桃是向全场亮出的牌可以写牌名；其它选牌操作只写张数（绝不暴露暗牌内容）
-        const isPublicRevealTag = info.pendingBefore?.tag === "shan" || info.pendingBefore?.tag === "tao";
-        if (isPublicRevealTag && info.cardsBefore.length > 0) {
-          publicText = `${tLabel ? `回应【${tLabel}】` : "打出"}：打出 ${info.cardsBefore.map(cardText).join("、")}`;
+        const isPublicTag = info.pendingBefore?.tag === "shan" || info.pendingBefore?.tag === "tao";
+        if (isPublicTag && info.cardsBefore.length > 0) {
+          text = info.cardsBefore.map(cardShort).join(" ");
         } else {
-          publicText = `${tLabel ? `回应【${tLabel}】` : "选牌提交"}：提交 ${cmd.cardUids.length} 张牌`;
+          text = `${st || "选牌"}:${cmd.cardUids.length}张`;
         }
         detailText = info.cardsBefore.length > 0
-          ? `${tLabel ? `回应【${tLabel}】` : "选牌提交"}：打出/选择 ${info.cardsBefore.map(cardText).join("、")}`
-          : `${publicText}`;
+          ? `${st || "选牌"}:${info.cardsBefore.map(cardShort).join(" ")}`
+          : text;
         break;
       }
       if (cmd.targetSeats && cmd.targetSeats.length > 0) {
-        publicText = `${tLabel ? `回应【${tLabel}】` : "选择目标"}：指定 ${seatListText(state, cmd.targetSeats)}`;
-        detailText = publicText;
+        text = `${st ? `${st}→` : ""}${seatNames(state, cmd.targetSeats)}`;
+        detailText = text;
         break;
       }
-      publicText = `${tLabel ? `回应【${tLabel}】` : "完成选择"}`;
-      detailText = publicText;
+      text = st || "确认";
+      detailText = text;
       break;
     }
     default: {
       category = "respond";
-      publicText = "执行了一次游戏操作";
-      detailText = publicText;
+      text = "操作";
+      detailText = text;
     }
   }
 
@@ -172,9 +190,9 @@ export function buildPlayerActionEntry(
     playerName,
     source: info.origin,
     category,
-    text: publicText,
+    text,
     detailText,
-    tsOffsetMs: 0, // 由调用方填入相对开局毫秒
+    tsOffsetMs: 0,
     logSeqAfter: info.logSeqAfter,
   };
 }

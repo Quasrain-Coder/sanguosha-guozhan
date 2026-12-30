@@ -603,7 +603,7 @@ export class Room {
     const seat = this.getSeatIndexByToken(client.token!);
     if (seat === null || !this.game.players[seat]) return "你不在座位上";
     this.game.players[seat].autoPlay = !!auto;
-    this.recordActionNote(seat, "player", auto ? "开启自动托管（后续由系统代打）" : "关闭自动托管（恢复本人手动操作）");
+    this.recordActionNote(seat, "player", auto ? "开启托管" : "关闭托管");
     this.clearStepTimer();
     this.pump();
     this.broadcastViews();
@@ -841,7 +841,7 @@ export class Room {
     const seat = this.game.currentTurn;
     // 本回合剩余交给托管自动打完，下回合恢复玩家操作
     this.autoPilotSeats.add(seat);
-    this.recordActionNote(seat, "timeout", "出牌回合超时，本回合剩余交由系统自动代打", "end");
+    this.recordActionNote(seat, "timeout", "超时交托管", "end");
     this.clearStepTimer();
     this.pump();
     // 在当前回合结束后清理 autoPilot 标记

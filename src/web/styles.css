@@ -1420,3 +1420,13 @@ input:focus, select:focus { border-color: var(--gold); box-shadow: 0 0 0 2px rgb
   .action-filter-bar { gap: 4px; margin-bottom: 3px; }
   .action-filter-bar select { font-size: 10px; max-width: 112px; }
 }
+
+/* 玩家操作精简单行排列（覆盖旧双行卡片） */
+.player-action-item { display: flex; align-items: baseline; gap: 5px; padding: 3px 7px; margin-bottom: 2px; font-size: 12px; line-height: 1.38; }
+.player-action-item .src-badge { flex: 0 0 28px; text-align: center; padding: 0 3px; font-size: 10px; }
+.player-action-item .pa-who { flex: 0 0 auto; max-width: 76px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11.5px; color: #f2cd6b; }
+.player-action-item .pa-body { flex: 1 1 auto; min-width: 0; color: #efe5d0; }
+@media (orientation: landscape) and (max-height: 540px) {
+  .player-action-item { padding: 2px 5px; font-size: 11px; gap: 4px; }
+  .player-action-item .pa-who { font-size: 11px; max-width: 56px; }
+}

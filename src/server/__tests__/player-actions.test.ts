@@ -58,12 +58,12 @@ describe("每个玩家操作记录（流水、来源区分与信息隔离）", (
     expect(chooseActs.length).toBe(2);
     // 实时公开文本绝不含所选武将名
     for (const a of chooseActs) {
-      expect(a.text).toContain("保密");
-      expect(a.detailText).toContain("【");
+      expect(a.text).toBe("选将提交");
+      expect(a.detailText).toContain("选将：");
     }
     const view0 = (room as any).getPublicActionsSnapshot();
-    expect(JSON.stringify(view0)).not.toContain("【");
-    expect(JSON.stringify(view0)).toContain("提交了选将");
+    expect(JSON.stringify(view0)).not.toContain("选将：");
+    expect(JSON.stringify(view0)).toContain("选将提交");
 
     // 2. 真人回合自由出牌阶段：给座位0一张杀并对座位1出杀，然后结束出牌
     room.clearTimers();
@@ -86,11 +86,11 @@ describe("每个玩家操作记录（流水、来源区分与信息隔离）", (
 
     // 3. 模拟手动结束出牌
     dispatch(room.game, 0, { kind: "end_play" } as any, { autoAdvance: false });
-    expect((room.publicActions as any[]).some(a => a.seat === 0 && a.text === "结束出牌阶段" && a.source === "player")).toBe(true);
+    expect((room.publicActions as any[]).some(a => a.seat === 0 && a.text === "结束回合" && a.source === "player")).toBe(true);
 
     // 4. 模拟手动开关托管与托管来源代打
     room.setAutoPlay(c0, true);
-    expect((room.publicActions as any[]).some(a => a.text.includes("开启自动托管") && a.source === "player")).toBe(true);
+    expect((room.publicActions as any[]).some(a => a.text.includes("开启托管") && a.source === "player")).toBe(true);
     room.game.pending = {
       tag: "choice", playerId: 0, title: "测试询问", prompt: "测试", canPass: true, timeoutMs: 15000,
       data: { options: [{ value: "a", label: "发动选项A" }], ctx: {} },
@@ -123,6 +123,10 @@ describe("每个玩家操作记录（流水、来源区分与信息隔离）", (
       expect((room.publicActions as any[]).some(a => a.category === "pass" || a.text.includes("取消"))).toBe(true);
     }
 
+    // 精简性验证：所有文本精炼不啰嗦
+    for (const a of room.publicActions as any[]) {
+      expect(a.text.length).toBeLessThanOrEqual(28);
+    }
     room.clearTimers();
   });
 
@@ -148,7 +152,7 @@ describe("每个玩家操作记录（流水、来源区分与信息隔离）", (
     runWithDispatchOrigin("timeout", () => {
       dispatch(room.game, 0, { kind: "end_play" } as any, { autoAdvance: false });
     });
-    expect((room.publicActions as any[]).some(a => a.source === "timeout" && a.text === "结束出牌阶段")).toBe(true);
+    expect((room.publicActions as any[]).some(a => a.source === "timeout" && a.text === "结束回合")).toBe(true);
     room.game.turnStep = "play";
     (room as any).onTurnTimeout();
     expect((room.publicActions as any[]).some(a => a.source === "timeout" && a.text.includes("超时"))).toBe(true);

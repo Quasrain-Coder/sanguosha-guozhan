@@ -700,7 +700,7 @@ export function GameScreen(props: {
           <div className="modal-backdrop" onClick={() => setShowFullLog(false)}>
             <div className="modal" role="dialog" aria-label="战局纪要" onClick={e => e.stopPropagation()} style={{ display: "flex", flexDirection: "column", maxHeight: "88dvh" }}>
               <div className="modal-title">
-                <span>{logFilter === "actions" ? `玩家操作记录（公开安全版）` : `战局纪要（${filtered.length}/${game.logs.length} 条）`}</span>
+                <span>{logFilter === "actions" ? `玩家操作` : `战局纪要（${filtered.length}/${game.logs.length} 条）`}</span>
                 <button className="btn btn-sm" onClick={() => setShowFullLog(false)}>关闭</button>
               </div>
               <div className="log-filter-bar">
@@ -731,14 +731,12 @@ export function GameScreen(props: {
                         <div className="muted" style={{ padding: 12, fontSize: 12 }}>暂无玩家操作记录（开局或刷新后产生的操作会自动记录在这里）</div>
                       ) : pubActs.map(a => (
                         <div key={a.id} className="player-action-item">
-                          <div className="pa-head">
-                            <span className={`src-badge src-${a.source}`}>{a.source === "player" ? "本人" : a.source === "auto" ? "托管/AI" : "超时"}</span>
-                            <b className="pa-who">{a.playerName}</b>
-                          </div>
-                          <div className="pa-body">{a.text}</div>
+                          <span className={`src-badge src-${a.source}`}>{a.source === "player" ? "本人" : a.source === "auto" ? "托管" : "超时"}</span>
+                          <b className="pa-who">{a.playerName}</b>
+                          <span className="pa-body">{a.text}</span>
                         </div>
                       ))}
-                      <div className="muted" style={{ fontSize: 11, marginTop: 6 }}>提示：为保护暗将与手牌隐私，实时模式只显示公开安全操作；整局结束后可在「观看本局回放」中查看含选牌与双将详情的完整操作流。</div>
+                      <div className="muted" style={{ fontSize: 11, marginTop: 6 }}>实时仅显示公开安全信息；完整选将/选牌明细在终局回放中查看。</div>
                     </div>
                   </>
                 );

@@ -525,15 +525,11 @@ export function ReplayPlayerView(props: {
                     key={a.id}
                     className={`player-action-item cat-${a.category} ${a.id === activeActionId ? "is-current" : ""}`}
                     onClick={() => jumpToAction(a)}
-                    title={`点击跳转到该操作对应画面（第${Math.round(a.tsOffsetMs / 1000)}秒）`}
+                    title={`点击跳到对应画面（${(a.tsOffsetMs / 1000).toFixed(0)}秒）`}
                   >
-                    <div className="pa-head">
-                      <span className={`src-badge src-${a.source}`}>
-                        {a.source === "player" ? "本人" : a.source === "auto" ? "托管/AI" : "超时"}
-                      </span>
-                      <b className="pa-who">{a.playerName}</b>
-                    </div>
-                    <div className="pa-body">{a.detailText || a.text}</div>
+                    <span className={`src-badge src-${a.source}`}>{a.source === "player" ? "本人" : a.source === "auto" ? "托管" : "超时"}</span>
+                    <b className="pa-who">{a.playerName}</b>
+                    <span className="pa-body">{a.detailText || a.text}</span>
                   </div>
                 ))}
               </div>
