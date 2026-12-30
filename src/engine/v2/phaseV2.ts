@@ -27,6 +27,7 @@ import { startPindian } from "./pindian";
 
 import { runGz2027StartTurn } from "../gz2027/phase2027Turn";
 import { PHASE_TASKS_2027, runGz2027PhaseTask } from "../gz2027/phase2027Tasks";
+import { offerPreshowForSkill, performZaiqi27End } from "../skillGapFixes";
 
 export function runV2StartTurn(state: EngineState, inputSeat: number): void {
   if (state.ruleset === "gz2027") { runGz2027StartTurn(state, inputSeat); return; }
@@ -263,6 +264,13 @@ function runPhaseTask(state: EngineState, task: string, phase: string, seat: num
       return;
     }
     case "guanxing": {
+      // 暗将预明置：若未已明置拥有观星，先尝试弹暗将预明置询问窗（选亮将后由后续 followup 执行观星）
+      if (!isShownGeneralSkill(state, p, "guanxing") && offerPreshowForSkill(state, seat, "guanxing", "观星", "fix_do_guanxing_now", { seat })) {
+        return;
+      }
+      if (!isShownGeneralSkill(state, p, "guanxing")) {
+        // 未明置且无暗置可亮（例如遗志给观星的情况走下方原判断）
+      }
       const hasGx = isShownGeneralSkill(state, p, "guanxing") || hasYizhiGuanxing(state, p);
       if (hasGx && (state.deck.length > 0 || state.discard.length > 0)) {
         const yizhiBoost = isShownGeneralSkill(state, p, "yizhi");
@@ -342,6 +350,13 @@ function runPhaseTask(state: EngineState, task: string, phase: string, seat: num
       }
       if (isShownGeneralSkill(state, p, "zaiqi") && p.hp < p.maxHp) {
         opts.push({ value: "zaiqi", label: `再起（放弃摸牌，亮 ${p.maxHp - p.hp} 张回血并拿非红桃牌）` });
+      } else if (!isShownGeneralSkill(state, p, "zaiqi") && p.hp < p.maxHp) {
+        // 暗将孟获再起：在摸牌菜单直接提供“明置孟获并再起”一键选项
+        if (p.mainId && GENERALS[p.mainId]?.skills.includes("zaiqi") && !p.shownMain && !p.removedMain) {
+          opts.push({ value: "zaiqi_ps_0", label: `明置主将【孟获】并发动再起（亮 ${p.maxHp - p.hp} 张回血拿牌）` });
+        } else if (p.viceId && GENERALS[p.viceId]?.skills.includes("zaiqi") && !p.shownVice && !p.removedVice) {
+          opts.push({ value: "zaiqi_ps_1", label: `明置副将【孟获】并发动再起（亮 ${p.maxHp - p.hp} 张回血拿牌）` });
+        }
       }
       if (isShownGeneralSkill(state, p, "hengzheng") && (p.hp === 1 || p.hand.length === 0)) {
         opts.push({ value: "hengzheng", label: "横征（放弃摸牌，改为获得每名其他角色一张牌）" });

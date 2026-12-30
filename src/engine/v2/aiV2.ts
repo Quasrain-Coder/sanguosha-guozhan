@@ -131,8 +131,22 @@ export function botAnswerV2(state: EngineState, playerId: number): GameCommand |
           return { kind: "answer", option: me.hand.length >= 3 ? "discardAll" : "losehp" };
         case "v2_duanchang_lose":
           return { kind: "answer", option: opts[opts.length - 1].value };
-        case "v2_draw_menu":
+        case "v2_draw_menu": {
+          // 孟获再起：已损失体力>=2时选再起回血拿牌（含暗将一键亮将再起选项）
+          if (me.hp <= me.maxHp - 2) {
+            const zps = opts.find(o => o.value === "zaiqi_ps_0" || o.value === "zaiqi_ps_1");
+            if (zps) return { kind: "answer", option: zps.value };
+            if (has("zaiqi")) return { kind: "answer", option: "zaiqi" };
+          }
+          // 横征：手牌空或体力1时白拿全场收益最高
+          if ((me.hp === 1 || me.hand.length === 0) && has("hengzheng")) return { kind: "answer", option: "hengzheng" };
+          // 突袭：存在手牌>=2的非友方角色时选突袭（后续目标选择由 targetPriority 优先挑敌人）
+          if (has("tuxi")) {
+            const hasRichEnemy = alivePlayers(state).some(q => q.seat !== playerId && q.hand.length >= 2 && !isFriend(state, me, q));
+            if (hasRichEnemy) return { kind: "answer", option: "tuxi" };
+          }
           return { kind: "answer", option: "normal" };
+        }
         case "v2_xuanhuo_skill": {
           const pickOrder = ["wusheng", "longdan", "paoxiao", "liegong", "tieji", "kuanggu"];
           const found = pickOrder.find(v => has(v));

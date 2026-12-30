@@ -29,6 +29,7 @@ import {
 import { getResponseAllowedUids, canPlayerShaOther, canRepresentCard, getPreRevealOptions } from "./query";
 import { notifyEquipEntered, discardCardsWithHooks } from "./v2/activeSkillsV2";
 import { recordV2CardUsed } from "./v2/hooksV2";
+import { offerPreshowForSkill } from "./skillGapFixes";
 import { isNanmanImmune, adjustNanmanSource, isTargetBlockedByHuoshui, findQianhuanCancelHolder } from "./v2/hooksV2";
 import { isSiegeAttackerOf } from "./v2/relations";
 import { isShownGeneralSkill as _isGS } from "./helpers";
@@ -629,6 +630,16 @@ export function runTrickEffect(
       startAoeResponse(state, sourceSeat, targetSeat, "shan", "wanjian", cardUids, virtual, step.fromLuanji);
       break;
     case "nanman":
+      // 暗置祸首预明置：若该目标有暗置可亮孟获带祸首，询问是否明置触发南蛮免疫；否则走原结算（已明置祸首在原函数内免疫）
+      if (!isShownGeneralSkill(state, t, "huoshou")) {
+        pushNext(state, { type: "skill_followup", action: "fix_continue_nanman_after_ps", ctx: { targetSeat, sourceSeat, cardUids, virtual } });
+        if (offerPreshowForSkill(state, targetSeat, "huoshou", "祸首", "fix_continue_nanman_after_ps", { targetSeat, sourceSeat, cardUids, virtual })) {
+          // 移除刚 push 的默认后续（预明置弹窗应答时会自己 push nextAction）
+          state.queue.shift();
+          break;
+        }
+        state.queue.shift();
+      }
       startAoeResponse(state, sourceSeat, targetSeat, "sha", "nanman", cardUids, virtual);
       break;
     case "huogong":
