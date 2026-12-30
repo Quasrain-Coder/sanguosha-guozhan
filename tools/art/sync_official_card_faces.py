@@ -115,6 +115,22 @@ ZW_COMPOSE = {
     "yanwangxuezhou": {"tpl": "mingguangkai", "title": "燕王血胄", "rank": "2", "suit": "♥", "red": True, "crop": (18, 8, 352, 240)},
 }
 
+# 带第三方「紫乔」印章水印的扫描件（32 张 500x697/702 彩色国战版 + 3 张 702x500 横版延时锦囊）：
+# 保留原扫描件的官方卡框、牌名、花色点数角标与底部印章，仅将水印覆盖的插画与说明区替换为
+# 本仓库已收录的 noname 官方无水印插画 + cardOfficialText.ts 官方原文重绘。
+WATERMARKED_PORTRAIT = {
+    "bagua": "normal", "chiling": "normal", "diaohulishan": "normal", "dinglanyemingzhu": "normal",
+    "guoguobang": "normal", "haolingtianxia": "normal", "huoshaolianying": "normal", "huxinjing": "normal",
+    "kefuzhongyuan": "normal", "lianjunshengyan": "normal", "lulitongxin": "normal", "mingguangkai": "normal",
+    "shuiyanqijun": "normal", "taipingyaoshu": "normal", "tiesuo": "normal", "wenheluanwu": "normal",
+    "xietianzi": "normal", "yiyi": "normal", "yuanjiao": "normal", "yuxi": "normal", "zhibi": "normal",
+    "feilongduofeng": "weapon:2", "jilinqianyi": "weapon:X",
+    "chitu": "horse:-1", "dawan": "horse:-1", "dilu": "horse:+1", "jingfan": "horse:-1",
+    "jueying": "horse:+1", "zhuahuang": "horse:+1", "zixin": "horse:-1", "liulongcanjia": "horse:+1 -1",
+    "zhaoshu": "zhaoshu",
+}
+WATERMARKED_LANDSCAPE = ["lebu", "bingliang", "shandian"]
+
 FONT_CANDIDATES = [
     ("/System/Library/Fonts/Supplemental/Songti.ttc", 1, 4),  # macOS: Songti SC Bold / STSong Regular
     ("/usr/share/fonts/opentype/noto/NotoSerifCJK-Bold.ttc", 0, 0),
@@ -221,6 +237,132 @@ def normalize(img: Image.Image) -> Image.Image:
     return canvas
 
 
+def draw_fitted_body(img: Image.Image, box: tuple[int, int, int, int], body: str, regular,
+                     start_fs: int, min_fs: int, fill=(26, 20, 14)) -> None:
+    bw, bh = box[2] - box[0], box[3] - box[1]
+    chosen_font, chosen_lines, lh = None, [], 0
+    for size in range(start_fs, min_fs - 1, -1):
+        f = ImageFont.truetype(regular[0], size, index=regular[1])
+        lines = wrap_text(body, f, bw)
+        lh = round(size * 1.32)
+        if len(lines) * lh <= bh:
+            chosen_font, chosen_lines = f, lines
+            break
+    if chosen_font is None:
+        chosen_font = ImageFont.truetype(regular[0], min_fs, index=regular[1])
+        chosen_lines = wrap_text(body, chosen_font, bw)
+        lh = round(min_fs * 1.3)
+    d = ImageDraw.Draw(img)
+    y = box[1]
+    for ln in chosen_lines:
+        d.text((box[0], y), ln, font=chosen_font, fill=fill)
+        y += lh
+
+
+def paste_clean_art(img: Image.Image, name: str, box: tuple[int, int, int, int]) -> None:
+    parchment_fill(img, box)
+    art = Image.open(ART_DIR / f"{name}.webp").convert("RGB")
+    bw, bh = box[2] - box[0], box[3] - box[1]
+    scale = min(bw / art.width, bh / art.height)
+    art = art.resize((round(art.width * scale), round(art.height * scale)), Image.LANCZOS)
+    img.paste(art, (box[0] + (bw - art.width) // 2, box[1] + (bh - art.height) // 2))
+
+
+def _wipe_lower_residue(img: Image.Image, x1: int = 452, y0: int = 608, y1: int = 668) -> None:
+    """若底部引文带残留旧正文笔画则整条抹平（起点自动避开左下红色类别印章）。"""
+    px = img.load()
+    x0 = 168
+    for x in range(50, 215):
+        if any(px[x, y][0] > 140 and px[x, y][1] < 95 and px[x, y][2] < 85 for y in range(624, 652)):
+            x0 = max(x0, x + 8)
+    strip = img.crop((x0, y0, x1, y1)).convert("L")
+    dark = sum(1 for v in strip.getdata() if v < 150)
+    if dark > 25:
+        parchment_fill(img, (x0, y0, x1, y1))
+
+
+def clean_portrait(name: str, src: Image.Image, text: str, fonts) -> Image.Image:
+    """在 500x700 工作空间内擦除第三方水印：保留卡框/牌名/角标/底印，仅重绘插画与说明区。"""
+    bold, regular, _ = fonts
+    img = src.convert("RGB").resize((500, 700), Image.LANCZOS)
+    kind = WATERMARKED_PORTRAIT[name]
+    if kind != "zhaoshu":
+        # 插画内框（避开四角金色花纹边框，同时完全盖住旧插画边缘）
+        paste_clean_art(img, name, (76, 142, 432, 418))
+    if kind == "normal":
+        parchment_fill(img, (66, 412, 444, 612))
+        _wipe_lower_residue(img)
+        draw_fitted_body(img, (80, 440, 436, 608), "◆" + text, regular, 25, 16)
+    elif kind.startswith("weapon:"):
+        rng = kind.split(":", 1)[1]
+        parchment_fill(img, (50, 412, 214, 612))
+        d = ImageDraw.Draw(img)
+        f_lbl = ImageFont.truetype(bold[0], 34, index=bold[1])
+        d.text((132, 474), "攻擊範圍", font=f_lbl, fill=(22, 16, 10), anchor="mm")
+        f_rng = ImageFont.truetype(bold[0], 78, index=bold[1])
+        d.text((132, 552), rng, font=f_rng, fill=(22, 16, 10), anchor="mm")
+        parchment_fill(img, (214, 412, 444, 612))
+        _wipe_lower_residue(img)
+        draw_fitted_body(img, (220, 440, 438, 608), "◆" + text, regular, 22, 15)
+    elif kind == "horse:+1 -1":
+        # 六龙骖驾：双距离符号 + 说明文字
+        parchment_fill(img, (66, 412, 444, 650))
+        d = ImageDraw.Draw(img)
+        f_sym = fit_font(bold, "+1 -1", 280, 74, 48)
+        d.text((256, 466), "+1 -1", font=f_sym, fill=(22, 16, 10), anchor="mm")
+        draw_fitted_body(img, (80, 506, 436, 644), "◆" + text, regular, 21, 14)
+    elif kind.startswith("horse:"):
+        sym = kind.split(":", 1)[1]
+        parchment_fill(img, (66, 412, 444, 596))
+        d = ImageDraw.Draw(img)
+        f_sym = fit_font(bold, sym, 300, 88, 54)
+        d.text((256, 508), sym, font=f_sym, fill=(22, 16, 10), anchor="mm")
+    elif kind == "zhaoshu":
+        box = (54, 446, 446, 652)
+        px = img.crop((60, 452, 72, 464)).resize((1, 1)).getpixel((0, 0))
+        img.paste(Image.new("RGB", (box[2] - box[0], box[3] - box[1]), px), (box[0], box[1]))
+        draw_fitted_body(img, (66, 456, 438, 646), text, regular, 21, 14)
+    return img
+
+
+def draw_vertical_body(img: Image.Image, box: tuple[int, int, int, int], body: str, regular,
+                       start_fs: int, min_fs: int) -> None:
+    """横版延时锦囊：竖排文字（自上而下、自右向左）。"""
+    bw, bh = box[2] - box[0], box[3] - box[1]
+    chosen = None
+    for size in range(start_fs, min_fs - 1, -1):
+        f = ImageFont.truetype(regular[0], size, index=regular[1])
+        col_h = round(size * 1.12)
+        col_w = round(size * 1.24)
+        per_col = max(1, bh // col_h)
+        n_cols = (len(body) + per_col - 1) // per_col
+        if n_cols * col_w <= bw:
+            chosen = (f, col_h, col_w, per_col)
+            break
+    if chosen is None:
+        f = ImageFont.truetype(regular[0], min_fs, index=regular[1])
+        col_h, col_w = round(min_fs * 1.1), round(min_fs * 1.2)
+        chosen = (f, col_h, col_w, max(1, bh // col_h))
+    f, col_h, col_w, per_col = chosen
+    d = ImageDraw.Draw(img)
+    x_right = box[2] - col_w
+    for i, ch in enumerate(body):
+        col, row = divmod(i, per_col)
+        cx = x_right - col * col_w + col_w // 2
+        cy = box[1] + row * col_h + col_h // 2
+        d.text((cx, cy), ch, font=f, fill=(26, 20, 14), anchor="mm")
+
+
+def clean_landscape(name: str, src: Image.Image, text: str, fonts) -> Image.Image:
+    _, regular, _ = fonts
+    img = src.convert("RGB").resize((702, 500), Image.LANCZOS)
+    paste_clean_art(img, name, (216, 66, 580, 430))
+    vbox = (98, 70, 216, 432)
+    parchment_fill(img, vbox)
+    draw_vertical_body(img, (100, 78, 214, 424), text, regular, 22, 14)
+    return img
+
+
 def compose_zw(name: str, tpl_img: Image.Image, text: str, fonts) -> Image.Image:
     cfg = ZW_COMPOSE[name]
     bold, regular, sym = fonts
@@ -292,15 +434,22 @@ def compose_zw(name: str, tpl_img: Image.Image, text: str, fonts) -> Image.Image
 
 def main() -> None:
     OUT_DIR.mkdir(parents=True, exist_ok=True)
+    texts = load_official_texts()
+    fonts = load_fonts()
     raw: dict[str, Image.Image] = {}
     for name, url in sorted(OFFICIAL_CARDS.items()):
         im = Image.open(io.BytesIO(fetch(url))).convert("RGB")
         raw[name] = im
+        note = ""
+        if name in WATERMARKED_PORTRAIT:
+            im = clean_portrait(name, im, texts[name], fonts)
+            note = " (去水印)"
+        elif name in WATERMARKED_LANDSCAPE:
+            im = clean_landscape(name, im, texts[name], fonts)
+            note = " (去水印)"
         normalize(im).save(OUT_DIR / f"{name}.webp", "WEBP", quality=84, method=5)
-        print(f"OK  {name:18s} {im.width}x{im.height}")
+        print(f"OK  {name:18s} {im.width}x{im.height}{note}")
 
-    texts = load_official_texts()
-    fonts = load_fonts()
     for name in sorted(ZW_COMPOSE):
         tpl = raw[ZW_COMPOSE[name]["tpl"]]
         text = texts.get(name)
