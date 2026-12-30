@@ -315,12 +315,12 @@ export function runGz2027PhaseTask(state: EngineState, task: string, phase: stri
     }
     case "g27_suzhi_end_turn": {
       // 野司马昭夙智④：结束阶段你获得“反馈”直到下回合开始（放入 tempSkills 下回合开始 resetTurnStats 自动清除）
-      const sz = alivePlayers(state).find(q => isShownGeneralSkill(state, q, "g27_y_suzhi") && (q.counters?.suzhiCount || 0) < 3);
+      const sz = alivePlayers(state).find(q => isShownGeneralSkill(state, q, "g27_y_suzhi") && (q.skillUseCounts.suzhiCount || 0) < 3);
       const selfSz = isShownGeneralSkill(state, p, "g27_y_suzhi") ? p : sz;
-      if (selfSz && selfSz.seat === seat && (selfSz.counters?.suzhiCount || 0) < 3) {
+      if (selfSz && selfSz.seat === seat && (selfSz.skillUseCounts.suzhiCount || 0) < 3) {
         if (!selfSz.tempSkills.includes("fankui")) selfSz.tempSkills.push("fankui");
-        selfSz.counters = selfSz.counters || {};
-        selfSz.counters.suzhiCount = (selfSz.counters.suzhiCount || 0) + 1;
+        
+        selfSz.skillUseCounts.suzhiCount = (selfSz.skillUseCounts.suzhiCount || 0) + 1;
         log(state, `${playerLabel(selfSz)}【夙智】④：结束阶段获得“反馈”直到下回合开始`, "skill");
       }
       return;

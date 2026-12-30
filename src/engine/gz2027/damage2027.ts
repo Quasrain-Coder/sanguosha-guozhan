@@ -178,7 +178,7 @@ registerGz2027Followup("g27_pre_damage_step", (state, ctx) => {
 
   if (stage === "tianxiang") {
     // 天香（小乔 same）：弃红桃手牌防止伤害并转移效果（沿用 prompts.ts 原生 tianxiang action 处理）
-    if (isShownGeneralSkill(state, t, "tianxiang") && !(t.skillUseCounts.tianxiang >= 1) && t.hand.some(c => cardSuitFor(state, c, t) === "heart") && alivePlayers(state).some(q => q.seat !== t.seat)) {
+    if (isShownGeneralSkill(state, t, "tianxiang") && !((t.skillUseCounts.tx1 || 0) >= 1 && (t.skillUseCounts.tx2 || 0) >= 1) && t.hand.some(c => cardSuitFor(state, c, t) === "heart") && alivePlayers(state).some(q => q.seat !== t.seat)) {
       state.pending = {
         tag: "confirm", playerId: t.seat, title: "天香",
         prompt: `你即将受到${ev.amount}点伤害，是否发动【天香】弃一张红桃手牌防止伤害并转移效果？`,
@@ -317,7 +317,14 @@ export function applyGz2027DamageNumbers(state: EngineState, inputEv: DamageEven
   let amount = inputEv.amount;
 
   // 裸衣加伤
-  if ((inputEv.channel === "sha" || inputEv.channel === "juedou") && src && src.flags.luoyi) amount += 1;
+  if ((inputEv.channel === "sha" || inputEv.channel === "juedou") && src && (src.flags.luoyi || src.counters?.luoyiActive)) amount += 1;
+  // 野心家司马昭【夙智】①：于你的回合内因执行杀或决斗造成伤害时，若累计次数<3则伤害+1
+  if (src && src.alive && state.currentTurn === src.seat && (inputEv.channel === "sha" || inputEv.channel === "juedou") && isShownGeneralSkill(state, src, "g27_y_suzhi") && (src.skillUseCounts.suzhiCount || 0) < 3) {
+    src.counters = src.counters || {};
+    src.skillUseCounts.suzhiCount = (src.skillUseCounts.suzhiCount || 0) + 1;
+    amount += 1;
+    log(state, `【夙智】①：${playerLabel(src)}于回合内造成【杀】/【决斗】伤害，伤害+1（当前第${src.skillUseCounts.suzhiCount}/3次）`, "skill");
+  }
   // 从谏（张绣 same）
   if (src && isShownGeneralSkill(state, src, "congjian") && state.currentTurn !== src.seat) {
     amount += 1; log(state, `${playerLabel(src)}【从谏】回合外造成伤害+1`, "skill");

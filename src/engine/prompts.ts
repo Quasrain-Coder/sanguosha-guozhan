@@ -177,7 +177,9 @@ export function answerPrompt(state: EngineState, playerId: number, cmd: PromptAn
       return { ok: false, reason: "此项为必选提示，请选择符合要求的选项" };
     }
     state.pending = null;
-    return answerV2Prompt(state, playerId, pending, cmd, isPass);
+    const resV2 = answerV2Prompt(state, playerId, pending, cmd, isPass);
+    if (!resV2.ok && !state.pending) state.pending = pending; // 校验失败且子处理器未生成新提示时恢复原弹窗供重答
+    return resV2;
   }
 
   // 统一：所有非 pass 必填校验通过后，先清空 pending，再执行分支（分支内可安全设置下一个 pending）
@@ -1062,7 +1064,7 @@ function handleGenericPrompt(
         const ev = data.ctx.ev;
         state.pending = null;
         if (!ok) {
-          applyDamageNumbers(state, ev);
+          continueAfterTianxiangCancel(state, data.ctx);
           return { ok: true };
         }
         const heartHand = me.hand.filter(c => cardSuitFor(state, c, me) === "heart").map(c => c.uid);
@@ -1073,7 +1075,7 @@ function handleGenericPrompt(
           prompt: `请选择一张红桃手牌用于【天香】：`,
           canPass: true,
           timeoutMs: 20000,
-          data: { action: "tianxiang_pay", ctx: { ev }, minCards: 1, maxCards: 1, allowedCardUids: heartHand },
+          data: { action: "tianxiang_pay", ctx: { ev, nextStage: data.ctx.nextStage }, minCards: 1, maxCards: 1, allowedCardUids: heartHand },
         });
         return { ok: true };
       }
@@ -1365,7 +1367,7 @@ function handleGenericPrompt(
         if (isPass || uids.length === 0) return { ok: true };
         const removed = takeCardsFromPlayer(state, me, uids);
         addToDiscard(state, removed);
-        me.flags.luoyi = true;
+        me.flags.luoyi = true; me.counters = me.counters || {}; me.counters.luoyiActive = 1;
         log(state, `${playerLabel(me)}弃置【${removed.map(cardFullLabel).join("、")}】发动【裸衣】，本回合【杀】/【决斗】伤害+1！`, "skill");
         return { ok: true };
       }
@@ -1502,7 +1504,7 @@ function handleGenericPrompt(
       case "tianxiang_pay": {
         const ctx = data.ctx;
         if (isPass || uids.length === 0) {
-          applyDamageNumbers(state, ctx.ev);
+          continueAfterTianxiangCancel(state, ctx);
           return { ok: true };
         }
         const payUid = uids[0];
@@ -1514,7 +1516,7 @@ function handleGenericPrompt(
           prompt: `选择一名其他角色承受【天香】转移效果：`,
           canPass: true,
           timeoutMs: 20000,
-          data: { action: "tianxiang_target", ctx: { ev: ctx.ev, payUid }, minTargets: 1, maxTargets: 1, allowedTargetSeats: seats },
+          data: { action: "tianxiang_target", ctx: { ev: ctx.ev, payUid, nextStage: ctx.nextStage }, minTargets: 1, maxTargets: 1, allowedTargetSeats: seats },
         });
         return { ok: true };
       }
@@ -1613,10 +1615,10 @@ function handleGenericPrompt(
           data: {
             action: "tianxiang_mode",
             options: [
-              { value: "1", label: "① 令其受原伤害来源1点伤害，并摸X张牌（已损失体力，至多5）" },
-              { value: "2", label: "② 令其失去1点体力，并获得你的这张红桃牌" },
+              ...((me.skillUseCounts.tx1 || 0) < 1 ? [{ value: "1", label: "① 令其受原伤害来源1点伤害，并摸X张牌（已损失体力，至多5）" }] : []),
+              ...((me.skillUseCounts.tx2 || 0) < 1 ? [{ value: "2", label: "② 令其失去1点体力，并获得你的这张红桃牌" }] : []),
             ],
-            ctx: { ev: ctx.ev, payUid: ctx.payUid, targetSeat: seats[0] },
+            ctx: { ev: ctx.ev, payUid: ctx.payUid, targetSeat: seats[0], nextStage: ctx.nextStage },
           },
         });
         return { ok: true };
@@ -1735,7 +1737,7 @@ function handleChooseCardsPass(state: EngineState, playerId: number, action: str
     return { ok: true };
   }
   if (action === "tianxiang_pay") {
-    applyDamageNumbers(state, ctx.ev);
+    continueAfterTianxiangCancel(state, ctx);
     return { ok: true };
   }
   return { ok: true };
@@ -1743,7 +1745,7 @@ function handleChooseCardsPass(state: EngineState, playerId: number, action: str
 
 function handleChooseTargetsPass(state: EngineState, playerId: number, action: string, ctx: any): { ok: boolean } {
   if (action === "tianxiang_target") {
-    applyDamageNumbers(state, ctx.ev);
+    continueAfterTianxiangCancel(state, ctx);
     return { ok: true };
   }
   if (action === "luanwu_pick_victim") {
@@ -1786,6 +1788,15 @@ function askForcedDiscard(state: EngineState, target: PlayerState, count: number
   });
 }
 
+// 天香未发动/取消时：若来自 V2 顺序防伤链（带 nextStage）则继续下一节点，否则直接结算原伤害（classic/2027）
+function continueAfterTianxiangCancel(state: EngineState, ctx: any): void {
+  if (state.ruleset === "v2" && ctx && ctx.nextStage) {
+    pushNext(state, { type: "skill_followup", action: "v2_pre_damage_chain", ctx: { ev: ctx.ev, stage: ctx.nextStage } });
+  } else {
+    applyDamageNumbers(state, ctx.ev);
+  }
+}
+
 function finishTianxiang(state: EngineState, meSeat: number, ev: any, payUid: string, targetSeat: number, mode: 1 | 2): void {
   const me = state.players[meSeat];
   const target = state.players[targetSeat];
@@ -1793,7 +1804,7 @@ function finishTianxiang(state: EngineState, meSeat: number, ev: any, payUid: st
     applyDamageNumbers(state, ev);
     return;
   }
-  me.skillUseCounts.tianxiang = (me.skillUseCounts.tianxiang ?? 0) + 1;
+  if (mode === 1) me.skillUseCounts.tx1 = (me.skillUseCounts.tx1 || 0) + 1; else me.skillUseCounts.tx2 = (me.skillUseCounts.tx2 || 0) + 1;
   const removed = takeCardsFromPlayer(state, me, [payUid]);
   const redCard = removed[0];
   log(state, `${playerLabel(me)}弃置红桃牌发动【天香】，原伤害被防止！`, "skill");

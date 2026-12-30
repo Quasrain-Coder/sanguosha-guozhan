@@ -281,6 +281,23 @@ export function botAnswer(state: EngineState, playerId: number, tune?: Partial<A
 }
 
 function botAnswerEntry(state: EngineState, playerId: number): GameCommand {
+  // 恪守：必须恰好 2 张同色牌或取消（不能发 1 张牌导致被拒）
+  if (state.pending?.data?.action === "v2_keshou_prevent") {
+    const meP = state.players[playerId];
+    const allowedSet = new Set<string>((state.pending.data.allowedCardUids || meP.hand.map(c => c.uid)) as string[]);
+    const ownPool = [...meP.hand, ...(Object.values(meP.equip).filter(Boolean) as Card[])].filter(c => allowedSet.has(c.uid));
+    const pairs: { uids: string[]; cost: number }[] = [];
+    for (let i = 0; i < ownPool.length; i++) {
+      for (let j = i + 1; j < ownPool.length; j++) {
+        if (cardColor(state, ownPool[i], meP) === cardColor(state, ownPool[j], meP)) {
+          pairs.push({ uids: [ownPool[i].uid, ownPool[j].uid], cost: cardKeepValue(ownPool[i]) + cardKeepValue(ownPool[j]) });
+        }
+      }
+    }
+    pairs.sort((a, b) => a.cost - b.cost);
+    if (pairs.length > 0) return { kind: "answer", cardUids: pairs[0].uids };
+    return { kind: "pass" };
+  }
   // 资粮：邓艾田充足（>2块）时给受伤同势力角色一张田让田牌流转使用
   if (state.pending && state.pending.data?.action === "v2_ziliang_pick") {
     const meP = state.players[playerId];

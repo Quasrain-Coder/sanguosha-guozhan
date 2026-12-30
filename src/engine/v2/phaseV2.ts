@@ -62,6 +62,7 @@ export function runV2StartTurn(state: EngineState, inputSeat: number): void {
   state.currentTurn = seat;
   state.turnNumber += 1;
   state.turnStep = "prepare";
+  if (p.counters) p.counters.luoyiActive = 0;
   resetTurnStats(p);
   for (const q of state.players) q.drewFromDeckThisTurn = 0;
 

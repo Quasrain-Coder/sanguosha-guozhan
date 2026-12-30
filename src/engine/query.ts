@@ -474,7 +474,7 @@ function validatePlayCardInner(
     }
     const canReachHandOrEq = t.hand.length > 0 || Object.keys(t.equip).length > 0 || (cardName === "guohe" && t.judge.length > 0);
     if (!canReachHandOrEq) return { ok: false, virtual: true, reason: "目标没有可获得的牌" };
-    if (cardName === "shunshou" && !isShownGeneralSkill(state, p, "qicai") && distanceBetween(state, playerId, t.seat) > 1) {
+    if (cardName === "shunshou" && !isShownGeneralSkill(state, p, "qicai") && !(state.ruleset === "gz2027" && state.currentTurn === playerId && isShownGeneralSkill(state, p, "g27_y_suzhi") && (p.skillUseCounts.suzhiCount || 0) < 3) && distanceBetween(state, playerId, t.seat) > 1) {
       return { ok: false, virtual: true, reason: "顺手牵羊只能对距离1以内的角色使用（奇才无视距离）" };
     }
   } else if (cardName === "juedou") {

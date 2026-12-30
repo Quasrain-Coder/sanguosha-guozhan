@@ -49,7 +49,7 @@ export function runDamageStep(state: EngineState, inputEv: DamageEvent): void {
   // 天香：受伤时（扣血前）可弃红桃手牌防止伤害
   if (
     isShownGeneralSkill(state, t, "tianxiang") &&
-    !(t.skillUseCounts.tianxiang >= 1) &&
+    !((t.skillUseCounts.tx1 || 0) >= 1 && (t.skillUseCounts.tx2 || 0) >= 1) &&
     t.hand.some(c => cardSuitFor(state, c, t) === "heart") &&
     state.players.some(q => q.alive && q.seat !== t.seat)
   ) {
@@ -76,7 +76,7 @@ export function applyDamageNumbers(state: EngineState, inputEv: DamageEvent): vo
   const src = inputEv.sourceSeat !== null ? state.players[inputEv.sourceSeat] : undefined;
   let amount = inputEv.amount;
 
-  if ((inputEv.channel === "sha" || inputEv.channel === "juedou") && src && src.flags.luoyi) {
+  if ((inputEv.channel === "sha" || inputEv.channel === "juedou") && src && (src.flags.luoyi || src.counters?.luoyiActive)) {
     amount += 1;
   }
   if (!inputEv.ignoreArmor) {
@@ -153,15 +153,15 @@ export function runAfterDamage(state: EngineState, ev: DamageEvent): void {
     if (isShownGeneralSkill(state, victim, "jianxiong")) {
       subs.push({ type: "skill_followup", action: "ask_jianxiong", ctx: { seat: victim.seat, ev } });
     }
+    if (isShownGeneralSkill(state, victim, "ganglie") && src && src.alive) {
+      subs.push({ type: "skill_followup", action: "ask_ganglie", ctx: { seat: victim.seat, sourceSeat: src.seat } });
+    }
+    if (isShownGeneralSkill(state, victim, "yiji") && (state.deck.length > 0 || state.discard.length > 0)) {
+      subs.push({ type: "skill_followup", action: "ask_yiji", ctx: { seat: victim.seat } });
+    }
     for (let i = 0; i < points; i++) {
       if (isShownGeneralSkill(state, victim, "fankui") && src && src.alive && (src.hand.length + Object.keys(src.equip).length) > 0) {
         subs.push({ type: "skill_followup", action: "ask_fankui", ctx: { seat: victim.seat, sourceSeat: src.seat } });
-      }
-      if (isShownGeneralSkill(state, victim, "ganglie") && src && src.alive) {
-        subs.push({ type: "skill_followup", action: "ask_ganglie", ctx: { seat: victim.seat, sourceSeat: src.seat } });
-      }
-      if (isShownGeneralSkill(state, victim, "yiji") && (state.deck.length > 0 || state.discard.length > 0)) {
-        subs.push({ type: "skill_followup", action: "ask_yiji", ctx: { seat: victim.seat } });
       }
     }
   }

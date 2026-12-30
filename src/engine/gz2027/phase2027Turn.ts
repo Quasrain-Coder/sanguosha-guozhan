@@ -119,6 +119,7 @@ export function runGz2027StartTurn(state: EngineState, inputSeat: number): void 
   state.currentTurn = seat;
   state.turnNumber += 1;
   state.turnStep = "prepare";
+  if (p.counters) p.counters.luoyiActive = 0;
   resetTurnStats(p);
   // 晋羊徽瑜才媛：若武将牌均明置，回合开始时摸两张牌
   if (p.shownMain && p.shownVice && isShownGeneralSkill(state, p, "g27_j_caiyuan")) {

@@ -26,6 +26,7 @@ export function runStartTurn(state: EngineState, seat: number): void {
   state.currentTurn = seat;
   state.turnNumber += 1;
   state.turnStep = "prepare";
+  if (p.counters) p.counters.luoyiActive = 0; // 裸衣持续到许褚下回合开始
   resetTurnStats(p);
   // 翻面跳过整个回合并翻回正面
   if (p.turnedOver) {
@@ -372,6 +373,9 @@ export function runAfterTurn(state: EngineState, seat: number): void {
     if (q.seat === seat) continue;
     for (const key of CROSS_PLAYER_TURN_END_FLAGS) delete q.flags[key];
     delete q.skillUseCounts.tianxiang; // 小乔·天香：每回合限一次
+    delete q.skillUseCounts.tx1;
+    delete q.skillUseCounts.tx2;
+    delete q.skillUseCounts.suzhiCount;
   }
   if (isV2Engine(state)) { runV2AfterTurn(state, seat); return; }
   const p = state.players[seat];

@@ -180,12 +180,13 @@ describe("规则修复回归测试", () => {
     s.players[2].shownMain = true;
     s.currentTurn = 0;
     s.players[1].flags.disableMainNonLock = true;
-    s.players[2].skillUseCounts.tianxiang = 1;
+    s.players[2].skillUseCounts.tx1 = 1; s.players[2].skillUseCounts.tx2 = 1;
     s.queue = [];
     s.pending = null;
     runAfterTurn(s, 0);
     expect(isShownGeneralSkill(s, s.players[1], "jianxiong")).toBe(true);
-    expect(s.players[2].skillUseCounts.tianxiang).toBeUndefined();
+    expect(s.players[2].skillUseCounts.tx1).toBeUndefined();
+    expect(s.players[2].skillUseCounts.tx2).toBeUndefined();
   });
 
   it("孙坚【英魂】由孙坚本人选择摸弃方案", () => {
@@ -310,7 +311,7 @@ describe("规则修复回归测试", () => {
     expect(s.players[0].hand.length).toBe(1);
   });
 
-  it("受到2点伤害时【遗计】逐点触发两次", () => {
+  it("受到2点伤害时【遗计】按2027卡面“受到伤害后”按次触发一次", () => {
     const s = makeGame([["guojia", "caocao"], ["liubei", "zhangfei"]]);
     s.players[0].shownMain = true;
     s.players[1].shownMain = true;
@@ -330,7 +331,7 @@ describe("规则修复回归测试", () => {
         if (!pend(s) && s.queue.length === 0) break;
       } else break;
     }
-    expect(yijiCount).toBe(2);
+    expect(yijiCount).toBe(1);
   });
 
   it("【雌雄双股剑】对双将全暗的目标不触发（不泄露暗将性别）", () => {
