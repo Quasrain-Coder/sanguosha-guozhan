@@ -1,4 +1,5 @@
-// 官方卡面原文（由 tools/art/sync_official_card_text.py 从 noname 公开仓库同步生成，勿手工编辑）
+// 官方卡面原文（由 tools/art/sync_official_card_text.py 生成，勿手工编辑）
+// 来源：noname 公开仓库卡牌译文；noname 未收录的 4 件 2027 不臣专武依官方实体卡面原文整理（见脚本 LOCAL_OFFICIAL）。
 // 原始版权归杭州游卡网络技术有限公司（YOKA GAMES）所有，仅作非盈利个人学习交流使用，详见 NOTICE.md。
 import type { CardName } from "../../shared/types";
 
@@ -70,4 +71,8 @@ export const CARD_OFFICIAL_TEXT: Partial<Record<CardName, string>> = {
   liulongcanjia: "锁定技。①此牌占用1个进攻坐骑和1个防御坐骑槽位，且不可被替换。②你计算与其他角色的距离-1，其他角色计算与你的距离+1。",
   jilinqianyi: "锁定技。①此武器的攻击范围为你已损失的体力值。②你使用【杀】的结算过程中，你攻击范围内的非目标角色不能使用牌。",
   xietianzi: "出牌阶段，对自己使用。你结束出牌阶段。本回合的弃牌阶段结束时，你可以弃置一张手牌，获得一个额外的回合。",
+  xuesezhixi: "摸牌阶段，你多摸两张牌。未确定势力的其他角色出牌阶段开始时，其可以视为对你使用一张【知己知彼】。",
+  siming: "锁定技，当你使用此牌时，你回复所有体力并将手牌摸至五张；当你失去装备区里的【司命】后，你失去所有体力。",
+  tianxingluji: "锁定技，你使用【杀】对唯一目标角色造成的伤害+1，此【杀】结算结束后，若此【杀】未造成伤害，唯一目标角色获得此装备牌。",
+  yanwangxuezhou: "锁定技，当你受到【杀】造成的伤害时，若你：有手牌，你弃置一张手牌，防止此伤害；没有手牌，此伤害+1。",
 };

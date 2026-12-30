@@ -33,6 +33,14 @@ POPTIP_LABEL = {
     "dinglanyemingzhu_skill": "定澜夜明珠",
 }
 
+# noname 尚未收录的《国战典藏版 2027》不臣专武：依实体卡面原文整理，并与萌娘百科对应词条交叉核对
+LOCAL_OFFICIAL = {
+    "xuesezhixi": "摸牌阶段，你多摸两张牌。未确定势力的其他角色出牌阶段开始时，其可以视为对你使用一张【知己知彼】。",
+    "siming": "锁定技，当你使用此牌时，你回复所有体力并将手牌摸至五张；当你失去装备区里的【司命】后，你失去所有体力。",
+    "tianxingluji": "锁定技，你使用【杀】对唯一目标角色造成的伤害+1，此【杀】结算结束后，若此【杀】未造成伤害，唯一目标角色获得此装备牌。",
+    "yanwangxuezhou": "锁定技，当你受到【杀】造成的伤害时，若你：有手牌，你弃置一张手牌，防止此伤害；没有手牌，此伤害+1。",
+}
+
 
 def clean(text: str) -> str:
     def repl(m: re.Match) -> str:
@@ -68,11 +76,14 @@ def main() -> None:
         src_key = name if name in info else ALIAS.get(name, "")
         if src_key and src_key in info:
             mapped[name] = info[src_key]
+        elif name in LOCAL_OFFICIAL:
+            mapped[name] = LOCAL_OFFICIAL[name]
         else:
             missing.append(name)
 
     lines = [
-        "// 官方卡面原文（由 tools/art/sync_official_card_text.py 从 noname 公开仓库同步生成，勿手工编辑）",
+        "// 官方卡面原文（由 tools/art/sync_official_card_text.py 生成，勿手工编辑）",
+        "// 来源：noname 公开仓库卡牌译文；noname 未收录的 4 件 2027 不臣专武依官方实体卡面原文整理（见脚本 LOCAL_OFFICIAL）。",
         "// 原始版权归杭州游卡网络技术有限公司（YOKA GAMES）所有，仅作非盈利个人学习交流使用，详见 NOTICE.md。",
         'import type { CardName } from "../../shared/types";',
         "",
