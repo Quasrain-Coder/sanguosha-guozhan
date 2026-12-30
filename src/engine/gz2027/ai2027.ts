@@ -4,6 +4,7 @@ import { CARD_INFO } from "../data/cards";
 import { GENERALS } from "../data/generals";
 import { alivePlayers, cardColor, distanceBetween, isShownGeneralSkill, publicFactionOf } from "../helpers";
 import { validateActiveSkill, validatePlayCard } from "../query";
+import { botTryGz2027FallbackParams } from "../aiExtendedActive";
 import { validatePair2027 } from "./choose2027";
 import { sameFaction2027, diffFactionKnown2027, isYexinjiaCamp2027, pubFaction2027 } from "./state2027";
 import { describeGz2027Buttons } from "./active2027";
@@ -173,6 +174,9 @@ export function botTryGz2027Active(state: EngineState, seat: number): GameComman
       return { kind: "activate_skill", skillId: b.skillId, cardUids, targetSeats, ...(params?.option ? { option: params.option } : {}) };
     }
   }
+  // 通用兜底：原按钮未提供可用 aiParams（或建议参数当前校验未过）时，用安全通用参数推导再试一次
+  const fb = botTryGz2027FallbackParams(state, seat, new Set());
+  if (fb) return fb;
   return null;
 }
 

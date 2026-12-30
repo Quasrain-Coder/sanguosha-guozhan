@@ -305,6 +305,11 @@ export function runDeath(state: EngineState, ev: DamageEvent): void {
     }
   }
 
+  // 蔡文姬【断肠】（锁定技，classic 专属流程）：杀死她的角色选择失去一张武将牌上的所有技能
+  if (state.ruleset === "classic" && isShownGeneralSkill(state, p, "duanchang") && ev.sourceSeat !== null && ev.sourceSeat !== p.seat && state.players[ev.sourceSeat]?.alive) {
+    pushNext(state, { type: "skill_followup", action: "v2_duanchang_offer", ctx: { victimSeat: p.seat, killerSeat: ev.sourceSeat } });
+  }
+
   bump(state);
   checkVictory(state);
 }

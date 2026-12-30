@@ -28,6 +28,7 @@ import { nextRandom } from "./prng";
 import type { EngineState, PlayerState, ShaContext } from "./types";
 
 import { botChooseGenerals2027, botAnswerGz2027, botTryGz2027Active, botTryGz2027NewTrick } from "./gz2027/ai2027";
+import { botTryExtendedV2Active } from "./aiExtendedActive";
 
 // AI 策略消融开关。
 // 经 scripts/ai-bench.ts 对拍验证后仅开启实测显著变强的项：
@@ -184,7 +185,7 @@ function myEffectiveFaction(state: EngineState, p: PlayerState): PublicFaction {
   return pub;
 }
 
-function isFriendTo(state: EngineState, me: PlayerState, other: PlayerState): boolean {
+export function isFriendTo(state: EngineState, me: PlayerState, other: PlayerState): boolean {
   if (state.ruleset === "gz2027") {
     if (me.seat === other.seat) return true;
     if (isYexinjiaCamp2027(me)) {
@@ -220,7 +221,7 @@ function isEnemyTo(state: EngineState, me: PlayerState, other: PlayerState): boo
   return false;
 }
 
-function cardKeepValue(c: Card): number {
+export function cardKeepValue(c: Card): number {
   switch (c.name) {
     case "tao": return 10;
     case "wuxie": return 9;
@@ -797,6 +798,10 @@ function botPlayStepInner(state: EngineState, seat: number): GameCommand | null 
   }
   const v2Play = botPlayV2Active(state, seat);
   if (v2Play) return v2Play;
+  if (state.ruleset === "v2") {
+    const v2Ext = botTryExtendedV2Active(state, seat);
+    if (v2Ext) return v2Ext;
+  }
   const p = state.players[seat];
   if (!p || !p.alive || state.phase !== "playing" || state.pending || state.turnStep !== "play" || state.currentTurn !== seat) return null;
 
