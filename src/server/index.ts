@@ -6,6 +6,7 @@ import { WebSocketServer, WebSocket } from "ws";
 import type { ClientMessage } from "../shared/types";
 import { Room, ServerClient, generateRoomCode, sanitizeNickname } from "./rooms";
 import { sanitizePacks } from "../shared/packs";
+import { defaultReplayDir, isValidReplayId, listReplays, loadReplayById } from "./replay";
 
 export interface ServerOptions {
   host?: string;
@@ -17,6 +18,7 @@ export interface ServerOptions {
   phaseDwellMs?: number;
   emptyRoomTtlMs?: number;
   maxAuthFailuresPerMinute?: number;
+  replayDir?: string;
 }
 
 export interface RunningGameServer {
@@ -57,6 +59,7 @@ export function startGameServer(options: ServerOptions = {}): Promise<RunningGam
   const phaseDwellMs = options.phaseDwellMs ?? Number(process.env.PHASE_DWELL_MS ?? 1000);
   const emptyRoomTtlMs = options.emptyRoomTtlMs ?? Number(process.env.EMPTY_ROOM_TTL_MS ?? 5 * 60 * 1000);
   const maxAuthFailures = options.maxAuthFailuresPerMinute ?? 12;
+  const replayDirOpt = options.replayDir ?? defaultReplayDir();
 
   const rooms = new Map<string, Room>();
   const clients = new Set<ServerClient>();
@@ -104,6 +107,7 @@ export function startGameServer(options: ServerOptions = {}): Promise<RunningGam
     );
     if (typeof msg.allowFiveFactions === "boolean") room.allowFiveFactions = msg.allowFiveFactions;
     if (Array.isArray(msg.enabledPacks)) room.enabledPacks = sanitizePacks(room.ruleset, msg.enabledPacks);
+    if (replayDirOpt) room.replayDir = replayDirOpt;
     rooms.set(code, room);
     client.roomId = code;
     room.addPlayer(client, true);
@@ -275,6 +279,48 @@ export function startGameServer(options: ServerOptions = {}): Promise<RunningGam
           "Cache-Control": "no-store",
         });
         res.end(JSON.stringify({ ok: true, service: "sanguosha-guozhan", activeRooms: rooms.size, ts: started }));
+        return;
+      }
+
+      // 录像回放接口（与游戏同口令鉴权；只对已结束落盘的录像开放）
+      if (pathname === "/api/replays" || pathname === "/api/replay") {
+        const sendJson = (status: number, obj: unknown) => {
+          res.writeHead(status, {
+            "Content-Type": "application/json; charset=utf-8",
+            "Cache-Control": "no-store",
+            "X-Content-Type-Options": "nosniff",
+          });
+          res.end(JSON.stringify(obj));
+        };
+        if (req.method !== "GET" && req.method !== "HEAD") {
+          sendJson(405, { error: "Method Not Allowed" });
+          return;
+        }
+        const reqCode = String(req.headers["x-access-code"] || "");
+        if (accessCode && reqCode !== accessCode) {
+          sendJson(401, { error: "访问口令不正确或未提供" });
+          return;
+        }
+        if (pathname === "/api/replays") {
+          const params = new URLSearchParams(qIndex >= 0 ? rawUrl.slice(qIndex + 1) : "");
+          const roomIdQ = String(params.get("roomId") || "").toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 8);
+          const items = listReplays(replayDirOpt, roomIdQ || undefined);
+          sendJson(200, { ok: true, items });
+          return;
+        }
+        // /api/replay?id=...
+        const params = new URLSearchParams(qIndex >= 0 ? rawUrl.slice(qIndex + 1) : "");
+        const rid = String(params.get("id") || "");
+        if (!isValidReplayId(rid)) {
+          sendJson(400, { error: "录像编号不合法" });
+          return;
+        }
+        const rec = loadReplayById(replayDirOpt, rid);
+        if (!rec) {
+          sendJson(404, { error: "录像不存在或已清理" });
+          return;
+        }
+        sendJson(200, rec);
         return;
       }
 

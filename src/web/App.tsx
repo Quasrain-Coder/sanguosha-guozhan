@@ -4,6 +4,7 @@ import { ConnectionStatus, GameNetClient } from "./api";
 import { AuthGate, HomeScreen } from "./components/HomeScreen";
 import { LobbyScreen } from "./components/LobbyScreen";
 import { GameScreen } from "./components/GameScreen";
+import { ReplayLibraryModal } from "./components/ReplayCenter";
 
 interface ToastItem {
   id: number;
@@ -23,6 +24,8 @@ export default function App() {
   const [authError, setAuthError] = useState("");
   const [toasts, setToasts] = useState<ToastItem[]>([]);
   const [gameError, setGameError] = useState<{ text: string; ts: number } | null>(null);
+  const [replayModalOpen, setReplayModalOpen] = useState(false);
+  const [replayTargetRoom, setReplayTargetRoom] = useState<string | null>(null);
 
   const pushToast = useCallback((text: string, error = false) => {
     const id = Date.now() + Math.floor(Math.random() * 1000);
@@ -111,6 +114,9 @@ export default function App() {
             <span className="conn-dot" />
             {status === "connected" ? "服务器已连接" : status === "reconnecting" ? "重连中…" : "连接中…"}
           </span>
+          <button className="btn btn-sm" title="观看已结束对局的录像回放，或上传本地录像文件" onClick={() => { setReplayTargetRoom(null); setReplayModalOpen(true); }}>
+            🎬 录像回放
+          </button>
           {authed ? <span className="badge badge-gold">{nick}</span> : null}
           {room ? (
             <>
@@ -168,9 +174,24 @@ export default function App() {
                 : "对局仍在进行，旋转后即可继续"}</strong>
             )}
           </div>
-          <GameScreen room={room} onGameCmd={handleGameCmd} onRoomCmd={sendMsg} onToast={t => pushToast(t)} gameError={room.game?.phase === "choose" ? gameError : null} />
+          <GameScreen
+            room={room}
+            onGameCmd={handleGameCmd}
+            onRoomCmd={sendMsg}
+            onToast={t => pushToast(t)}
+            gameError={room.game?.phase === "choose" ? gameError : null}
+            onWatchRoomReplay={() => { setReplayTargetRoom(room.roomId); setReplayModalOpen(true); }}
+          />
         </>
       )}
+
+      {replayModalOpen ? (
+        <ReplayLibraryModal
+          initialRoomId={replayTargetRoom || undefined}
+          autoOpenLatestForRoom={replayTargetRoom || undefined}
+          onClose={() => { setReplayModalOpen(false); setReplayTargetRoom(null); }}
+        />
+      ) : null}
 
       <div className="toast-stack">
         {toasts.map(t => (
