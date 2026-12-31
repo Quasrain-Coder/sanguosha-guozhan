@@ -4,9 +4,11 @@ import { describe, expect, it } from "vitest";
 import { createGame, dispatch, projectGameForPlayer } from "../../engine";
 import { TableFocus } from "../components/TableFocus";
 
-function setup() {
-  const state = createGame(["甲", "乙"].map(name => ({ name, isBot: false })), { seed: 42 });
+function setup(withThird = false) {
+  const names = withThird ? ["甲", "乙", "丙"] : ["甲", "乙"];
+  const state = createGame(names.map(name => ({ name, isBot: false })), { seed: 42 });
   state.candidates = [["caocao", "simayi"], ["liubei", "zhangfei"]];
+  if (withThird) state.candidates[2] = ["sunquan", "zhouyu"];
   Object.values(state.candidates).forEach(([mainId, viceId], seat) => {
     dispatch(state, seat, { kind: "choose_generals", mainId, viceId });
   });
@@ -20,6 +22,22 @@ function setup() {
 }
 
 describe("桌心提示", () => {
+  it("万箭齐发在两次响应之间保留同一张主牌，只切换待响应座位", () => {
+    const state = setup(true);
+    state.players[0].hand = [{ uid: "arrows", name: "wanjian", rank: 1, suit: "heart" }];
+    state.players[2].hand = [{ uid: "dodge2", name: "shan", rank: 3, suit: "heart" }];
+    const render = () => renderToStaticMarkup(createElement(TableFocus, { game: projectGameForPlayer(state, 0) }));
+    dispatch(state, 0, { kind: "play_card", cardUids: ["arrows"], cardName: "wanjian", targetSeats: [] });
+    const seq = state.lastCardPlay?.seq;
+    expect(render()).toContain("轮到 2号 · 乙 响应");
+    expect(render()).toContain("table-focus is-group");
+    dispatch(state, 1, { kind: "answer", cardUids: ["dodge"] });
+    expect(render()).toContain("轮到 3号 · 丙 响应");
+    expect(render()).toContain("cardfaces/wanjian.webp");
+    expect(state.lastCardPlay?.seq).toBe(seq);
+  });
+
+
   it("回合主人、响应者和旁观者看到相同牌面与各自的座位提示", () => {
     const state = setup();
     const render = (seat: number | null) => renderToStaticMarkup(createElement(TableFocus, {
