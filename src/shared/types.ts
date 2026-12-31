@@ -117,6 +117,7 @@ export type GameCommand =
       option?: string;
       targetSeats?: number[];
       order?: string[];
+      topCount?: number;
     };
 
 export interface CardUiHint {

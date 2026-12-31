@@ -1,7 +1,8 @@
 import { triggerZhiyuPrompt } from "../skillGapFixes";
 // 2027 伤害前防伤链、加减伤数值结算与受伤后/造成伤害后游标技能链
 import type { Card, CardName } from "../../shared/types";
-import { CARD_INFO } from "../data/cards";
+import { revealGeneral } from "../reveal";
+import { CARD_INFO, cardFullLabel } from "../data/cards";
 import { GENERALS, SKILL_DEFS } from "../data/generals";
 import { makeDamageStep, pushNext, loseHp, healPlayer } from "../flow";
 import {
@@ -461,7 +462,7 @@ function requireQueueSeats(state: EngineState, p: PlayerState): number[] { retur
 export const AFTER_DMG_TASKS_2027: string[] = [
   "g27_pre_reveal",          // 2027 卖血暗将预明置（含权计/备乱/昭心/奸志/识人/卫瓘监统/陈武奋命等）
   "jianxiong", "fankui", "ganglie", "yiji",
-  "jieming", "fangzhu", "enyuan", "wangxi", "kuanggu", "weapons", "lieren", "beige",
+  "jieming", "fangzhu", "enyuan", "wangxi", "kuanggu", "weapons", "beige",
   "hengjiang", "fudi", "qianhuan_store", "jihun_hurt", "ziliang",
   "g27_zhiyu_node",          // 荀攸智愚（V2 未在链上，这里补齐）
   "g27_beiluan_hurt",        // 司马昭备乱
@@ -479,8 +480,7 @@ export const AFTER_DMG_TASKS_2027: string[] = [
   "g27_jianzhi_lethal",      // 贾充奸志（造成致命伤害时）
   "g27_zhiwei_link_node",     // 至微联动（伤害后摸/弃）
   "g27_fenghuo_lose_node",    // 缘江烽火图：持图君主受杀或锦囊伤害后移去一张烽火
-  "g27_shilu?noop",
-].filter(s => s !== "g27_shilu?noop");
+];
 
 export function runGz2027AfterDmgTask(state: EngineState, task: string, ev: DamageEvent): void {
   const victim = state.players[ev.targetSeat];
@@ -490,7 +490,14 @@ export function runGz2027AfterDmgTask(state: EngineState, task: string, ev: Dama
   switch (task) {
     case "g27_pre_reveal": {
       if (!victim || !victim.alive) return;
-      const candIds = ["jianxiong", "fankui", "ganglie", "yiji", "g27_qiuan"];
+      const candIds = ["jianxiong", "yiji", "fangzhu", "jieming", "hengjiang", "zhiyu", "jihun",
+        "g27_y_quanji", "g27_y_zhaoxin", "g27_j_jiantong", "g27_wanggui", "g27_lvxian"];
+      if (victim.chained) candIds.push("g27_fenming");
+      if (src?.alive) {
+        candIds.push("ganglie");
+        if (ownAllCards(src).length) candIds.push("fankui");
+        if (src !== victim) candIds.push("wangxi", "fudi", "enyuan", "g27_j_beiluan");
+      }
       const opts: { value: string; label: string }[] = [];
       for (const slot of [0, 1] as const) {
         const hidden = slot === 0 ? !victim.shownMain : !victim.shownVice;
@@ -501,17 +508,11 @@ export function runGz2027AfterDmgTask(state: EngineState, task: string, ev: Dama
         if (usable.length > 0) opts.push({ value: String(slot), label: `明置${slot === 0 ? "主将" : "副将"}【${g.name}】` });
       }
       if (opts.length > 0) {
-        // 复用 V2 pre_reveal 的响应格式（走 answersV2 处理 v2_pre_reveal_damage）
+        // 后续任务已经由伤害链排队，明置后不要重复排入整条链。
         ask27(state, {
           playerId: victim.seat, tag: "choice", title: "暗将预明置",
-          prompt: "你受到了伤害，可明置暗将发动受伤技能（也可点取消保持暗置）：",
-          action: "g27_noop_reveal_skip", canPass: true, ctx: {}, choices: opts,
+          prompt: "是否明置武将发动受伤技能？", action: "g27_reveal_after_damage", choices: opts,
         });
-        // 把 action 改为 V2 支持的 v2_pre_reveal_damage 使其走 V2 处理器
-        if (state.pending) {
-          state.pending.data.action = "v2_pre_reveal_damage";
-          state.pending.data.ctx = { ev, hpBefore: victim.hp, taskIndex: 1 };
-        }
       }
       return;
     }
@@ -525,8 +526,10 @@ export function runGz2027AfterDmgTask(state: EngineState, task: string, ev: Dama
     case "g27_beiluan_hurt": {
       // 司马昭备乱：受伤后令伤害来源所有非装备手牌视为【杀】直到回合结束
       if (victim && victim.alive && src && src.alive && src.seat !== victim.seat && isShownGeneralSkill(state, victim, "g27_j_beiluan")) {
-        src.flags.allHandShaBeiluan = true;
-        log(state, `${playerLabel(victim)}发动【备乱】，${playerLabel(src)}的手牌本回合均视为【杀】`, "skill");
+        ask27(state, {
+          playerId: victim.seat, tag: "confirm", title: "备乱", action: "g27_beiluan",
+          prompt: "是否令伤害来源的非装备手牌本回合均视为【杀】？", ctx: { source: src.seat },
+        });
       }
       return;
     }
@@ -549,7 +552,7 @@ export function runGz2027AfterDmgTask(state: EngineState, task: string, ev: Dama
 
     case "g27_jiantong_hurt": {
       // 卫瓘监统：受伤后可观看一名角色手牌，可用装备区一张牌交换其中至多两张牌
-      if (victim && victim.alive && isShownGeneralSkill(state, victim, "g27_j_jiantong") && Object.keys(victim.equip).length > 0) {
+      if (victim && victim.alive && isShownGeneralSkill(state, victim, "g27_j_jiantong")) {
         const ts = alivePlayers(state).filter(q => q.seat !== victim.seat && q.hand.length > 0).map(q => q.seat);
         if (ts.length > 0) {
           ask27(state, {
@@ -587,19 +590,11 @@ export function runGz2027AfterDmgTask(state: EngineState, task: string, ev: Dama
       // 野钟会权计：每名角色的回合各限一次，受伤后或造成伤害后摸1放一张牌为“权”
       const who = task === "g27_quanji_hurt" ? victim : src;
       if (!who || !who.alive || !isShownGeneralSkill(state, who, "g27_y_quanji")) return;
-      const key = task === "g27_quanji_hurt" ? "quanjiHurtTurn" : "quanjiDealTurn";
-      if ((who.counters?.[key] || 0) === state.turnNumber && (who.counters?.[key] || 0) !== 0) return;
-      who.counters = who.counters || {};
-      who.counters[key] = state.turnNumber;
-      drawCards(state, who, 1);
-      if (who.hand.length > 0) {
-        const keepCard = who.hand.pop()!;
-        who.quanCards = who.quanCards || [];
-        who.quanCards.push(keepCard);
-        who.counts = who.counts || {};
-        who.counts.quan = (who.counts.quan || 0) + 1;
-        log(state, `${playerLabel(who)}【权计】摸1牌并将一张手牌置于武将牌上称为“权”（当前权数：${who.counts.quan}）`, "skill");
-      }
+      if (who.counters?.quanjiTurn === state.turnNumber) return;
+      ask27(state, {
+        playerId: who.seat, tag: "confirm", title: "权计", action: "g27_quanji",
+        prompt: "是否摸一张牌，再选一张手牌放在武将牌上作为“权”？",
+      });
       return;
     }
 
@@ -746,20 +741,72 @@ registerGz2027Action("g27_fenming_ask", (state, _pid, ctx, input) => {
   }
 });
 
-registerGz2027Action("g27_jiantong_target", (state, _pid, ctx, input) => {
-  if (input.pass) return;
-  const v = state.players[ctx.vSeat], t = state.players[input.targetSeats[0]];
-  if (!v || !v.alive || !t || !t.alive) return;
-  // 用装备区一张牌交换手牌至多两张：自动用 v 装备区第一张牌交换 t 最多 2 张手牌（等值交换给对方）
-  const eqList = Object.values(v.equip).filter(Boolean) as Card[];
-  if (eqList.length === 0) return;
-  const takeN = Math.min(2, t.hand.length);
-  if (takeN === 0) return;
-  const giveEq = takeCardsFromPlayer(state, v, [eqList[0].uid]);
-  const takeH = takeCardsFromPlayer(state, t, t.hand.slice(0, takeN).map(c => c.uid));
-  giveToPlayer2027(state, t, giveEq);
-  giveToPlayer2027(state, v, takeH);
-  log(state, `【监统】${playerLabel(v)}用装备区的【${CARD_INFO[giveEq[0].name].label}】交换了${playerLabel(t)}的 ${takeH.length} 张手牌`, "skill");
+registerGz2027Action("g27_reveal_after_damage", (state, seat, _ctx, input) => {
+  if (!input.pass) revealGeneral(state, seat, input.option === "0" ? 0 : 1);
+});
+
+registerGz2027Action("g27_beiluan", (state, seat, ctx, input) => {
+  if (input.pass || input.option === "no") return;
+  const source = state.players[ctx.source];
+  (source.counters ??= {}).beiluanTurn = state.turnNumber;
+  log(state, `${playerLabel(state.players[seat])}发动【备乱】，${playerLabel(source)}的非装备手牌本回合均视为【杀】`, "skill");
+});
+
+registerGz2027Action("g27_quanji", (state, seat, _ctx, input) => {
+  if (input.pass || input.option === "no") return;
+  const p = state.players[seat];
+  (p.counters ??= {}).quanjiTurn = state.turnNumber;
+  drawCards(state, p, 1);
+  if (p.hand.length) ask27(state, {
+    playerId: seat, tag: "choose_cards", title: "权计", action: "g27_quanji_store",
+    prompt: "选择一张手牌置为“权”", canPass: false, allowedCardUids: p.hand.map(c => c.uid),
+  });
+});
+
+registerGz2027Action("g27_quanji_store", (state, seat, _ctx, input) => {
+  const p = state.players[seat];
+  (p.quanCards ??= []).push(...takeCardsFromPlayer(state, p, input.cardUids));
+  (p.counts ??= {}).quan = p.quanCards.length;
+  log(state, `${playerLabel(p)}发动【权计】，现有 ${p.quanCards.length} 张“权”`, "skill");
+});
+
+// 目标手牌只通过当前答题者的私有选项展示，公共提示与日志不含牌名。
+function inspectHand(state: EngineState, seat: number, target: number, first?: string) {
+  const hand = state.players[target].hand;
+  const choices = hand.filter(c => c.uid !== first).map(c => ({ value: c.uid, label: cardFullLabel(c) }));
+  const equipped = Object.keys(state.players[seat].equip).length > 0;
+  if (first) choices.push({ value: "done", label: "只交换第一张" });
+  ask27(state, {
+    playerId: seat, tag: "choice", title: "监统", action: "g27_jiantong_pick",
+    prompt: !equipped ? "仅观看手牌，点击任意牌结束" : first ? "再选一张或只交换第一张" : "选择想交换的手牌，取消则仅观看",
+    choices, ctx: { target, first },
+  });
+}
+
+registerGz2027Action("g27_jiantong_target", (state, seat, _ctx, input) => {
+  if (!input.pass) inspectHand(state, seat, input.targetSeats[0]);
+});
+
+registerGz2027Action("g27_jiantong_pick", (state, seat, ctx, input) => {
+  const equipment = Object.values(state.players[seat].equip).filter((c): c is Card => !!c);
+  if (input.pass || !equipment.length) return;
+  if (!ctx.first && state.players[ctx.target].hand.length > 1) return inspectHand(state, seat, ctx.target, input.option);
+  const selected = [ctx.first, input.option].filter(uid => uid && uid !== "done");
+  ask27(state, {
+    playerId: seat, tag: "choice", title: "监统", action: "g27_jiantong_swap",
+    prompt: "选择用于交换的装备，取消则不交换", ctx: { target: ctx.target, selected },
+    choices: equipment.map(c => ({ value: c.uid, label: cardFullLabel(c) })),
+  });
+});
+
+registerGz2027Action("g27_jiantong_swap", (state, seat, ctx, input) => {
+  if (input.pass || !input.option) return;
+  const owner = state.players[seat], target = state.players[ctx.target];
+  const eq = takeCardsFromPlayer(state, owner, [input.option]);
+  const cards = takeCardsFromPlayer(state, target, ctx.selected);
+  giveToPlayer2027(state, target, eq, owner);
+  giveToPlayer2027(state, owner, cards, target);
+  log(state, `【监统】${playerLabel(owner)}与${playerLabel(target)}交换了 ${cards.length} 张手牌`, "skill");
 });
 
 registerGz2027Action("g27_shiren_choose", (state, _pid, ctx, input) => {
@@ -767,7 +814,7 @@ registerGz2027Action("g27_shiren_choose", (state, _pid, ctx, input) => {
   if (input.pass || !wy || !wy.alive || !v || !v.alive || input.cardUids.length < 2) return;
   wy.counters = wy.counters || {};
   wy.counters.shirenTurn = state.turnNumber;
-  giveToPlayer2027(state, v, takeCardsFromPlayer(state, wy, input.cardUids));
+  giveToPlayer2027(state, v, takeCardsFromPlayer(state, wy, input.cardUids), wy);
   drawCards(state, wy, 2);
   log(state, `【识人】${playerLabel(wy)}交给${playerLabel(v)}两张牌并摸了2张牌`, "skill");
 });

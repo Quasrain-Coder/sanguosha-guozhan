@@ -1,3 +1,4 @@
+import { handLimitOf } from "../helpers";
 // V2 skill_followup 动作分发器（非 V2 action 返回 false 交由原 followups.ts 处理）
 import type { Card } from "../../shared/types";
 import { CARD_INFO, cardFullLabel, cardLabel } from "../data/cards";
@@ -34,6 +35,10 @@ import { AFTER_DMG_TASKS_2027, runGz2027AfterDmgTask } from "../gz2027/damage202
 
 export function runV2Followup(state: EngineState, action: string, ctx: Record<string, any>): boolean {
   if (typeof action !== "string") return false;
+  if (action === "v2_damage_point") {
+    runAfterDmgTask(state, ctx.task, ctx.ev, true);
+    return true;
+  }
   if (action.startsWith("g27_")) return runGz2027Followup(state, action, ctx);
   switch (action) {
     case "ask_jili_draw": {
@@ -577,11 +582,18 @@ export function runV2AfterDamageChain(state: EngineState, ev: any, hpBefore: num
   }
 }
 
-function runAfterDmgTask(state: EngineState, task: string, ev: any): void {
+function runAfterDmgTask(state: EngineState, task: string, ev: any, singlePoint = false): void {
   if (task.startsWith("g27_")) { runGz2027AfterDmgTask(state, task, ev); return; }
   const victim = state.players[ev.targetSeat];
   const src = ev.sourceSeat !== null ? state.players[ev.sourceSeat] : undefined;
-  // 官方规则：反馈/刚烈/遗计/狂骨/节命/放逐均按“每受到（造成）1点伤害”逐点触发
+  // 逐点重新检查存活、手牌和当前上限，上一点的濒死或交牌流程先结算。
+  const edition27 = state.ruleset === "gz2027";
+  if (edition27 && !singlePoint && ev.amount > 1 && ["wangxi", "hengjiang", "enyuan"].includes(task)) {
+    pushNext(state, ...Array.from({ length: ev.amount }, (): QueueStep => ({
+      type: "skill_followup", action: "v2_damage_point", ctx: { task, ev },
+    })));
+    return;
+  }
   const dmgPoints = Math.max(1, ev?.amount ?? 1);
   const pushSub = (action: string, ctx: any, times = 1) => {
     const steps: QueueStep[] = [];
@@ -626,7 +638,7 @@ function runAfterDmgTask(state: EngineState, task: string, ev: any): void {
       if (victim && victim.alive && victim.hp > 0 && isShownGeneralSkill(state, victim, "zhiyu")) pushSub("ask_zhiyu", { seat: victim.seat, sourceSeat: src ? src.seat : null }, 1);
       return;
     case "fankui":
-      if (victim && victim.alive && victim.hp > 0 && src && src.alive && (src.hand.length + Object.keys(src.equip).length) > 0 && isShownGeneralSkill(state, victim, "fankui")) pushSub("ask_fankui", { seat: victim.seat, sourceSeat: src.seat }, dmgPoints);
+      if (victim && victim.alive && victim.hp > 0 && src && src.alive && (src.hand.length + Object.keys(src.equip).length) > 0 && isShownGeneralSkill(state, victim, "fankui")) pushSub("ask_fankui", { seat: victim.seat, sourceSeat: src.seat }, edition27 ? 1 : dmgPoints);
       return;
     case "ganglie":
       if (victim && victim.alive && victim.hp > 0 && src && src.alive && isShownGeneralSkill(state, victim, "ganglie")) pushSub("ask_ganglie", { seat: victim.seat, sourceSeat: src.seat }, 1);
@@ -638,7 +650,7 @@ function runAfterDmgTask(state: EngineState, task: string, ev: any): void {
       if (victim && victim.alive && victim.hp > 0 && isShownGeneralSkill(state, victim, "jieming")) pushSub("v2_jieming_entry", { seat: victim.seat }, dmgPoints);
       return;
     case "fangzhu":
-      if (victim && victim.alive && victim.hp > 0 && victim.hp < victim.maxHp && isShownGeneralSkill(state, victim, "fangzhu")) pushSub("v2_fangzhu_entry", { seat: victim.seat }, dmgPoints);
+      if (victim && victim.alive && victim.hp > 0 && victim.hp < victim.maxHp && isShownGeneralSkill(state, victim, "fangzhu")) pushSub("v2_fangzhu_entry", { seat: victim.seat }, edition27 ? 1 : dmgPoints);
       return;
     case "enyuan":
       if (victim && victim.alive && src && src.alive && src.seat !== victim.seat && isShownGeneralSkill(state, victim, "enyuan")) {
@@ -681,11 +693,13 @@ function runAfterDmgTask(state: EngineState, task: string, ev: any): void {
         if (beis.length) pushNext(state, ...beis.map(b => ({ type: "skill_followup", action: "ask_beige", ctx: { beiSeat: b.seat, victimSeat: victim.seat, sourceSeat: ev.sourceSeat } } as QueueStep)));
       }
       return;
-    case "hengjiang":
-      if (victim && victim.alive && victim.hp > 0 && src && src.alive && src.seat !== victim.seat && isShownGeneralSkill(state, victim, "hengjiang")) {
-        confirmTask(victim.seat, "横江", `是否发动【横江】令当前回合角色 ${src.name} 本回合手牌上限减少（其装备数，至少1）？`, "v2_hengjiang_ask", { seat: victim.seat, curSeat: src.seat });
+    case "hengjiang": {
+      const current = edition27 ? state.players[state.currentTurn] : src;
+      if (victim?.alive && victim.hp > 0 && current?.alive && (edition27 ? handLimitOf(state, current.seat) > 0 : current.seat !== victim.seat) && isShownGeneralSkill(state, victim, "hengjiang")) {
+        confirmTask(victim.seat, "横江", `是否发动【横江】令当前回合角色 ${current.name} 本回合手牌上限减少（其装备数，至少1）？`, "v2_hengjiang_ask", { seat: victim.seat, curSeat: current.seat });
       }
       return;
+    }
     case "fudi":
       if (victim && victim.alive && victim.hp > 0 && src && src.alive && src.seat !== victim.seat && victim.hand.length > 0 && isShownGeneralSkill(state, victim, "fudi")) {
         confirmTask(victim.seat, "附敌", `你受到伤害后，是否交给伤害来源 ${src.name} 一张手牌，并对其同势力高血量角色造成1点伤害？`, "v2_fudi_ask", { seat: victim.seat, srcSeat: src.seat });

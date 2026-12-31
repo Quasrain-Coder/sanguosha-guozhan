@@ -371,7 +371,7 @@ registerGz2027Action("g27_kangkai_give", (state, _pid, ctx, input) => {
       t.equip[slot] = c;
       log(state, `【慷忾】${playerLabel(t)}获得了装备牌【${cardLabel(c)}】并直接使用装备`, "skill");
     } else {
-      giveToPlayer2027(state, t, rem);
+      giveToPlayer2027(state, t, rem, m);
     }
   }
   pushNextShaRestHooks(state, ctx.shaCtx);
@@ -913,7 +913,7 @@ registerGz2027Action("g27_chengshang_give", (state, _pid, ctx, input) => {
   if (!src || !src.alive || !t || !t.alive) return;
   const rem = takeCardsFromPlayer(state, t, input.cardUids);
   const got = rem[0];
-  giveToPlayer2027(state, src, rem);
+  giveToPlayer2027(state, src, rem, t);
   if (got) {
     log(state, `【承赏】${playerLabel(t)}交给${playerLabel(src)}【${cardLabel(got)}】`, "skill");
     if (got.suit === ctx.usedSuit && got.rank === ctx.usedRank) {

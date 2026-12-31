@@ -2,9 +2,9 @@
 import type { Card, CardName, EquipSlot } from "../../shared/types";
 import { offerPreshowForSkill, performZaiqi27End } from "../skillGapFixes";
 import { nextRandom } from "../prng";
-import { CARD_INFO, cardLabel } from "../data/cards";
+import { CARD_INFO, cardLabel, cardFullLabel } from "../data/cards";
 import { GENERALS, SKILL_DEFS } from "../data/generals";
-import { makeDamageStep, pushNext, loseHp, healPlayer } from "../flow";
+import { makeDamageStep, pushNext, setPending, loseHp, healPlayer } from "../flow";
 import {
   addToDiscard, alivePlayers, aliveSeatsFrom, bump, cardColor, cardSuitFor, drawCards,
   handLimitOf, isShownGeneralSkill, log, nextAliveSeat, playerLabel, publicFactionOf,
@@ -29,7 +29,8 @@ import { triggerXuanlveAtDiscardEnd } from "./lostHooks2027";
 // 阶段任务表（复用 V2 通用任务，替换 2027 改动技能，插入 2027 专属任务）
 export const PHASE_TASKS_2027: Record<string, string[]> = {
   prepare: [
-    "hunshang",               // 孙策魂殇（same）
+    "g27_hunshang",
+    "g27_yinghun",
     "g27_lord_flags_prep",    // 君主张角弘法（黄巾天兵符准备放天兵）
     "g27_wuziliang_prep",     // 五子良将纛准备阶段效果
     "g27_fenghuo_prep",       // 缘江烽火图准备选技能
@@ -37,7 +38,8 @@ export const PHASE_TASKS_2027: Record<string, string[]> = {
     "g27_xishe_others_prep", // 黄祖袭射（其他角色准备阶段）
     "g27_congcha_prep_task",  // 潘濬聪察①
     "g27_lixia_prep",
-    "qianxi_self",            // 马岱潜袭（same）
+    "g27_qianxi",
+    "jieyue_self",
     "g27_shenzhi_ask",        // 2027 甘夫人神智
     "g27_xunu_prep",          // 张任蓄弩
     "g27_j_chengxi_prep",     // 卫瓘乘隙
@@ -49,8 +51,8 @@ export const PHASE_TASKS_2027: Record<string, string[]> = {
     "jihun_swap",             // 左慈汲魂换魂（same）
     "guanxing",               // 观星（same）
     "luoshen",                // 洛神（same）
-    "g27_yinghun_hongfa_x"    // 腾位 noop 不需要 -> 下面直接 to_next_judge
-  ].filter(x => x !== "g27_yinghun_hongfa_x").concat(["to_next_judge"]),
+    "to_next_judge",
+  ],
   judge: [
     "g27_qiaobian_judge",
     "g27_shensu_judge",
@@ -80,10 +82,9 @@ export const PHASE_TASKS_2027: Record<string, string[]> = {
     "g27_wenji_play",         // 刘琦问计（出牌阶段开始）
     "g27_zhidao_play",        // 严白虎雉盗（出牌阶段开始锁定）
     "g27_baolie_play",        // 夏侯霸豹烈（出牌阶段开始锁定）
-    "g27_xixue_prompt",       // 张虎乐綝袭爵（摸牌突袭已过了，这里不加）
     "shensu_play",            // 神速②（same）
     "play_free_entry",        // 进入出牌自由操作
-  ].filter(x => x !== "g27_xixue_prompt"),
+  ],
   discard: [
     "g27_qiaobian_discard",
     "shensu_discard",         // 神速③（same）
@@ -92,6 +93,8 @@ export const PHASE_TASKS_2027: Record<string, string[]> = {
     "g27_discard_body",       // 2027 弃牌阶段主体（记录弃牌数，后续进固政与决绝结算）
   ],
   end: [
+    "g27_xiaoguo_end",
+    "g27_fenji_end",
     "g27_jushou_end",         // 群狼曹仁据守（X亮明势力种数，X>3翻面，摸X弃1装备装上）
     "shengxi_end",            // 蒋琬生息（same）
     "g27_zaiqi_end",          // 群狼孟获再起
@@ -105,9 +108,8 @@ export const PHASE_TASKS_2027: Record<string, string[]> = {
     "g27_jubao_end",          // 君孙权聚宝（结束阶段定澜夜明珠相关）
     "benghuai_end",           // 董卓崩坏（same）
     "hengjiang_end_check",    // 臧霸横江结算（same）
-    "g27_lvxian_prep_switch", // 履险记录本回合失去牌数用于下回合
     "end_to_after_turn",
-  ].filter(x => x !== "g27_lvxian_prep_switch").concat([]),
+  ],
 };
 
 // ---------------- 工具 ----------------
@@ -152,6 +154,28 @@ export function runGz2027PhaseTask(state: EngineState, task: string, phase: stri
   if (!p) return;
 
   switch (task) {
+    case "g27_hunshang":
+      if (p.hp <= 1 && isShownGeneralSkill(state, p, "hunshang")) ask27(state, {
+        playerId: seat, tag: "confirm", title: "魂殇", action: "g27_hunshang_activate",
+        prompt: "是否本回合攻击范围 +1，并获得英姿和英魂？",
+      });
+      return;
+    case "g27_yinghun": {
+      const targets = alivePlayers(state).filter(q => q !== p).map(q => q.seat);
+      if (targets.length && p.hp < p.maxHp && isShownGeneralSkill(state, p, "yinghun")) setPending(state, {
+        playerId: seat, tag: "choose_targets", title: "英魂", prompt: "选择一名其他角色执行摸弃效果",
+        canPass: true, timeoutMs: 25000, data: { action: "yinghun_target", ctx: { seat, lostHp: p.maxHp - p.hp },
+          allowedTargetSeats: targets, minTargets: 1, maxTargets: 1 },
+      });
+      return;
+    }
+    case "g27_qianxi":
+      if (isShownGeneralSkill(state, p, "qianxi")) ask27(state, {
+        playerId: seat, tag: "confirm", title: "潜袭", action: "g27_qianxi_judge",
+        prompt: "是否进行判定，限制一名距离为 1 的角色使用或打出同色手牌？",
+      });
+      return;
+
     // 移交与基础阶段复用任务包装
     case "to_next_judge": pushNext(state, { type: "phase_judge", seat }); return;
     case "to_next_draw": pushNext(state, { type: "phase_draw", seat }); return;
@@ -159,12 +183,12 @@ export function runGz2027PhaseTask(state: EngineState, task: string, phase: stri
     case "play_free_entry": enterPlayStep(state, seat); return;
     case "end_to_after_turn": pushNext(state, { type: "after_turn", seat }); return;
 
-    case "qiaobian_judge": offerQiaobianLocal(state, p, "judge"); return;
-    case "qiaobian_draw": offerQiaobianLocal(state, p, "draw"); return;
-    case "qiaobian_play": offerQiaobianLocal(state, p, "play"); return;
-    case "qiaobian_discard": offerQiaobianLocal(state, p, "discard"); return;
+    case "g27_qiaobian_judge": offerQiaobianLocal(state, p, "judge"); return;
+    case "g27_qiaobian_draw": offerQiaobianLocal(state, p, "draw"); return;
+    case "g27_qiaobian_play": offerQiaobianLocal(state, p, "play"); return;
+    case "g27_qiaobian_discard": offerQiaobianLocal(state, p, "discard"); return;
 
-    case "shensu_judge": {
+    case "g27_shensu_judge": {
       // 神速①跳过判定和摸牌出一张无距离杀（若未跳过判定）
       if (!p.flags.skipJudgePhase && isShownGeneralSkill(state, p, "shensu")) {
         ask27(state, {
@@ -492,7 +516,7 @@ export function runGz2027PhaseTask(state: EngineState, task: string, phase: stri
           state.pending = {
             tag: "guanxing", playerId: seat, title: "悟心",
             prompt: `【君张角·悟心】观看牌堆顶 ${top.length} 张牌，以任意顺序置于牌堆顶：`,
-            canPass: true, timeoutMs: 30000, data: { cards: top },
+            canPass: true, timeoutMs: 30000, data: { cards: top, arrangement: "wuxin" },
           };
         }
       }
@@ -524,7 +548,7 @@ export function runGz2027PhaseTask(state: EngineState, task: string, phase: stri
       const baseDraw = normalBaseDraw2027(state, p);
       const opts: { value: string; label: string }[] = [{ value: "normal", label: `正常摸牌（摸 ${baseDraw} 张）` }];
       if (isShownGeneralSkill(state, p, "tuxi") && alivePlayers(state).some(q => q.seat !== seat && q.hand.length > 0)) {
-        opts.push({ value: "tuxi", label: "突袭（少摸牌改为拿1~2人各1手牌）" });
+        opts.push({ value: "tuxi", label: "突袭（少摸等量牌，获得所选角色各一张手牌）" });
       }
       if (isShownGeneralSkill(state, p, "haoshi")) opts.push({ value: "haoshi", label: `好施（摸${baseDraw + 2}，手牌>5交出一半）` });
       if (isShownGeneralSkill(state, p, "hengzheng") && (p.hp === 1 || p.hand.length === 0)) opts.push({ value: "hengzheng", label: "横征（放弃摸牌拿每名其他角色各1牌）" });
@@ -668,23 +692,11 @@ export function runGz2027PhaseTask(state: EngineState, task: string, phase: stri
     }
 
     case "g27_guowu_play": {
-      if (isShownGeneralSkill(state, p, "g27_guowu")) {
-        // 展示全部手牌，按类别数给效果：>=1 从弃牌堆获得1杀；>=2 此阶段无距离；>=3 杀多指定2目标
-        const cats = new Set(p.hand.map(c => CARD_INFO[c.name].category === "equip" ? "equip" : (["sha", "shan", "tao", "jiu"].includes(c.name) ? "basic" : "trick")));
-        log(state, `${playerLabel(p)}发动【帼武】展示全部手牌（含 ${cats.size} 种类别）`, "skill");
-        if (cats.size >= 1) {
-          const idx = state.discard.findIndex(c => c.name === "sha");
-          if (idx >= 0) {
-            const [c] = state.discard.splice(idx, 1);
-            giveToPlayer2027(state, p, [c]);
-            log(state, `【帼武】从弃牌堆获得一张【杀】`, "skill");
-          } else {
-            drawCards(state, p, 1); // 弃牌堆没杀时兜底摸1保证流畅
-            log(state, `【帼武】弃牌堆无杀，改为摸一张牌`, "skill");
-          }
-        }
-        if (cats.size >= 2) p.flags.guowuNoDist = true;
-        if (cats.size >= 3) p.flags.guowuMultiSha = true;
+      if (p.hand.length && isShownGeneralSkill(state, p, "g27_guowu")) {
+        ask27(state, {
+          playerId: seat, tag: "confirm", title: "帼武", action: "g27_guowu_show",
+          prompt: "是否展示全部手牌，根据类别数发动帼武？",
+        });
       }
       return;
     }
@@ -788,28 +800,37 @@ export function runGz2027PhaseTask(state: EngineState, task: string, phase: stri
     }
 
     // ================= 结束阶段 2027 =================
+    case "g27_xiaoguo_end": {
+      const offers: QueueStep[] = [];
+      for (const other of aliveSeatsFrom(state, seat)) {
+        const holder = state.players[other];
+        if (other === seat) continue;
+        if (holder.hand.length && isShownGeneralSkill(state, holder, "g27_xiaoguo")) {
+          offers.push({ type: "skill_followup", action: "g27_xiaoguo_offer", ctx: { xSeat: other, tSeat: seat } });
+        } else if (isShownGeneralSkill(state, holder, "g27_xijue") && ownAllCards(holder).length) {
+          offers.push({ type: "skill_followup", action: "g27_xijue_xg_offer", ctx: { xSeat: other, tSeat: seat } });
+        }
+      }
+      if (offers.length) pushNext(state, ...offers);
+      return;
+    }
+    case "g27_fenji_end": {
+      if (!isShownGeneralSkill(state, p, "fenji")) return;
+      const targets = alivePlayers(state).filter(q => q !== p && !q.hand.length);
+      if (targets.length) ask27(state, {
+        playerId: seat, tag: "choose_targets", title: "奋激", action: "g27_fenji_use",
+        prompt: "是否失去1点体力，令一名没有手牌的其他角色摸两张牌？",
+        allowedTargetSeats: targets.map(q => q.seat), aiHint: p.hp === 1 ? { pass: true } : undefined,
+      });
+      return;
+    }
     case "g27_jushou_end": {
-      // 群狼据守：摸X张（X为亮明势力种数），X>3叠置（翻面），然后弃置一张手牌（装备牌改为使用之）—— 摸牌自动执行，弃牌询问选一张（若X为0也摸0不弃？若摸0按卡面仍执行弃1）
-      if (isShownGeneralSkill(state, p, "g27_jushou") && p.hand.length >= 0) {
+      if (isShownGeneralSkill(state, p, "g27_jushou")) {
         const x = countKnownFactionKinds(state);
-        if (x > 0) drawCards(state, p, x);
-        log(state, `${playerLabel(p)}发动【据守】摸了 ${x} 张牌（亮明势力种数 X=${x}）`, "skill");
-        if (x > 3) {
-          p.turnedOver = !p.turnedOver ? true : p.turnedOver;
-          // 叠置：武将牌翻面（处于叠置状态则平置）—— noname turnOver 翻转 boolean
-          p.turnedOver = true;
-          log(state, `${playerLabel(p)}因 X(${x})>3 将武将牌叠置（翻面，下回合跳过）`, "skill");
-        }
-        if (p.hand.length > 0) {
-          ask27(state, {
-            playerId: seat, tag: "choose_cards", title: "据守·弃牌或装备",
-            prompt: "【据守】请弃置一张手牌（若选的是装备牌，则改为直接装备到装备区）：",
-            action: "g27_jushou_discard",
-            canPass: false, ctx: { seat },
-            allowedCardUids: p.hand.map(c => c.uid), minCards: 1, maxCards: 1,
-            aiHint: { cardUids: [p.hand.filter(c => CARD_INFO[c.name].category === "equip")[0]?.uid || p.hand[p.hand.length - 1].uid] },
-          });
-        }
+        ask27(state, {
+          playerId: seat, tag: "confirm", title: "据守", action: "g27_jushou_draw", ctx: { x },
+          prompt: `是否摸 ${x} 张牌，再弃置或使用一张手牌？${x > 3 ? "然后叠置武将牌。" : ""}`,
+        });
       }
       return;
     }
@@ -927,6 +948,23 @@ function requireHelpersLocal() { return { distanceBetween: _dist, attackRangeOf:
 
 // ---------------- 各提示 handler 实现 ----------------
 
+registerGz2027Action("g27_hunshang_activate", (state, seat, _ctx, input) => {
+  if (input.pass || input.option === "no") return;
+  const p = state.players[seat];
+  p.flags.hunshangRange = true;
+  for (const skill of ["g27_yingzi", "yinghun"]) if (!p.tempSkills.includes(skill)) p.tempSkills.push(skill);
+  log(state, `${playerLabel(p)}发动【魂殇】，本回合攻击范围 +1，获得英姿和英魂`, "skill");
+});
+
+registerGz2027Action("g27_qianxi_judge", (state, seat, _ctx, input) => {
+  if (!input.pass && input.option !== "no") pushNext(state, { type: "judge_effect", purpose: "g27_qianxi", seat });
+});
+registerGz2027Action("g27_qianxi_target", (state, seat, ctx, input) => {
+  const target = state.players[input.targetSeats[0]];
+  (target.strLists ??= {})[`qianxi_${seat}`] = [ctx.color];
+  log(state, `【潜袭】${playerLabel(target)}直到${playerLabel(state.players[seat])}下回合开始不能使用或打出${ctx.color === "red" ? "红" : "黑"}色手牌`, "skill");
+});
+
 registerGz2027Action("g27_shensu1_ask", (state, _pid, ctx, input) => {
   if (input.pass) return;
   const p = state.players[ctx.seat];
@@ -945,12 +983,7 @@ registerGz2027Action("g27_shensu1_ask", (state, _pid, ctx, input) => {
 });
 registerGz2027Action("g27_shensu1_target", (state, _pid, ctx, input) => {
   pushNext(state, { type: "virtual_sha", sourceSeat: ctx.seat, targetSeat: input.targetSeats[0], nature: "normal", shensu: true });
-  pushNext(state, { type: "skill_followup", action: "g27_skip_to_play_after_shensu", ctx: { seat: ctx.seat } });
-});
-registerGz2027Followup("g27_skip_to_play_after_shensu", (state, ctx) => {
-  // 神速①已跳过判定和摸牌：跳过 queue 中本回合的 judge/draw 阶段步骤直接进 phase_play
-  state.queue = state.queue.filter(st => !((st.type === "phase_judge" || st.type === "phase_draw" || st.type === "judge_one") && (st as any).seat === ctx.seat));
-  pushNext(state, { type: "phase_play", seat: ctx.seat });
+  // 当前阶段链根据跳过标记自然推进，不能再次排入出牌阶段。
 });
 
 registerGz2027Action("g27_wuzi_ask", (state, playerId, ctx, input) => {
@@ -1407,6 +1440,23 @@ registerGz2027Action("g27_xiongnve_pick", (state, _pid, ctx, input) => {
   log(state, `【凶虐】${playerLabel(p)}将副将牌变更为“戮”【${GENERALS[gid].name}】，摸两张牌且本回合对该势力的角色造成的伤害+1！`, "skill");
 });
 
+registerGz2027Action("g27_guowu_show", (state, seat, _ctx, input) => {
+  if (input.pass || input.option === "no") return;
+  const p = state.players[seat];
+  const types = new Set(p.hand.map(c => {
+    const category = CARD_INFO[c.name].category;
+    return category === "delay" ? "trick" : category;
+  }));
+  log(state, `${playerLabel(p)}发动【帼武】，展示${p.hand.map(c => cardFullLabel(c)).join("、")}`, "skill");
+  const idx = state.discard.findIndex(c => c.name === "sha");
+  if (idx >= 0) {
+    giveToPlayer2027(state, p, state.discard.splice(idx, 1));
+    log(state, "【帼武】从弃牌堆获得一张【杀】", "skill");
+  }
+  p.flags.guowuNoDist = types.size >= 2;
+  p.flags.guowuMultiSha = types.size >= 3;
+});
+
 // 摸牌菜单
 registerGz2027Action("g27_draw_menu_pick", (state, playerId, ctx, input) => {
   const p = state.players[playerId];
@@ -1434,10 +1484,10 @@ registerGz2027Action("g27_draw_menu_pick", (state, playerId, ctx, input) => {
     if (ts.length === 0) { drawCards(state, p, ctx.baseDraw); return; }
     ask27(state, {
       playerId: p.seat, tag: "choose_targets", title: "突袭",
-      prompt: "【突袭】选择1至2名有手牌的其他角色，获得其各一张手牌（也可点取消改为正常摸牌）：",
+      prompt: "【突袭】选择不超过摸牌数的其他角色，获得其各一张手牌（也可点取消改为正常摸牌）：",
       action: "g27_tuxi_targets",
       canPass: true, ctx: { seat: p.seat, baseDraw: ctx.baseDraw },
-      allowedTargetSeats: ts, minTargets: 1, maxTargets: Math.min(2, ts.length),
+      allowedTargetSeats: ts, minTargets: 1, maxTargets: Math.min(ctx.baseDraw, ts.length),
       aiHint: { targetSeats: ts.slice(0, 1) },
     });
     return;
@@ -1478,15 +1528,14 @@ registerGz2027Action("g27_draw_menu_pick", (state, playerId, ctx, input) => {
   }
   if (val === "xunxun") {
     const top = takeTopDeck2027(state, 4);
-    // 拿前2张，其余放牌堆底（或让玩家选：简洁默认拿前2放后2，并提示）
-    if (top.length >= 2) {
-      const keep = top.slice(0, 2);
-      const bottom = top.slice(2);
-      p.hand.push(...keep);
-      state.deck.push(...bottom);
-      log(state, `${playerLabel(p)}发动【恂恂】获得其中两张牌，其余两张置于牌堆底（代替正常摸牌）`, "skill");
-    } else {
-      p.hand.push(...top);
+    if (top.length <= 2) p.hand.push(...top);
+    else {
+      state.pending = {
+        tag: "guanxing", playerId, title: "恂恂", canPass: false, timeoutMs: 30000,
+        prompt: "调整顺序，获得前两张牌，其余按顺序置于牌堆底。",
+        data: { cards: top, arrangement: "xunxun" },
+      };
+      bump(state);
     }
     return;
   }
@@ -1533,10 +1582,11 @@ registerGz2027Action("g27_xijue_tuxi_drop", (state, _pid, ctx, input) => {
 registerGz2027Action("g27_tuxi_targets", (state, _pid, ctx, input) => {
   const p = state.players[ctx.seat];
   if (input.pass || !p || !p.alive) { drawCards(state, p, ctx.baseDraw || 2); return; }
+  if (ctx.baseDraw > input.targetSeats.length) drawCards(state, p, ctx.baseDraw - input.targetSeats.length);
   for (const s of input.targetSeats) {
     const t = state.players[s];
     if (t && t.alive && t.hand.length > 0) {
-      const r = takeCardsFromPlayer(state, t, [t.hand[0].uid]);
+      const r = takeCardsFromPlayer(state, t, [t.hand[Math.floor(nextRandom(state) * t.hand.length)].uid]);
       giveToPlayer2027(state, p, r);
       log(state, `${playerLabel(p)}【突袭】获得${playerLabel(t)}一张手牌`, "skill");
     }
@@ -1546,9 +1596,16 @@ registerGz2027Action("g27_haoshi_give", (state, _pid, ctx, input) => {
   const p = state.players[_pid];
   const t = state.players[input.targetSeats[0]];
   if (!p || !t) return;
-  const cards = p.hand.slice(0, ctx.half);
-  const rem = takeCardsFromPlayer(state, p, cards.map(c => c.uid));
-  giveToPlayer2027(state, t, rem);
+  ask27(state, {
+    playerId: p.seat, tag: "choose_cards", title: "好施", action: "g27_haoshi_cards",
+    prompt: `选择交给${playerLabel(t)}的 ${ctx.half} 张手牌`, canPass: false,
+    allowedCardUids: p.hand.map(c => c.uid), minCards: ctx.half, maxCards: ctx.half, ctx: { target: t.seat },
+  });
+});
+registerGz2027Action("g27_haoshi_cards", (state, seat, ctx, input) => {
+  const p = state.players[seat], t = state.players[ctx.target];
+  const rem = takeCardsFromPlayer(state, p, input.cardUids);
+  giveToPlayer2027(state, t, rem, p);
   log(state, `【好施】${playerLabel(p)}将一半手牌（${rem.length}张）交给${playerLabel(t)}`, "skill");
 });
 
@@ -1682,7 +1739,7 @@ registerGz2027Action("g27_xuanhuo27_give", (state, _pid, ctx, input) => {
   const p = state.players[ctx.seat], fz = state.players[ctx.fzSeat];
   if (!p || !p.alive || !fz || !fz.alive) return;
   const giveU = input.cardUids[0];
-  giveToPlayer2027(state, fz, takeCardsFromPlayer(state, p, [giveU]));
+  giveToPlayer2027(state, fz, takeCardsFromPlayer(state, p, [giveU]), p);
   // 再弃置一张牌（若还有手牌或装备）
   const restOwn = ownAllCards(p);
   if (restOwn.length > 0) discardFromPlayer2027(state, p, [restOwn[restOwn.length - 1].uid]);
@@ -1765,7 +1822,7 @@ registerGz2027Action("g27_zhengpi27_swap_target", (state, _pid, ctx, input) => {
 registerGz2027Action("g27_zhengpi27_give_basic", (state, _pid, ctx, input) => {
   const p = state.players[ctx.seat], t = state.players[ctx.targetSeat];
   if (!p || !t) return;
-  giveToPlayer2027(state, t, takeCardsFromPlayer(state, p, input.cardUids));
+  giveToPlayer2027(state, t, takeCardsFromPlayer(state, p, input.cardUids), p);
   // 令 t 交给你一张非基本牌或两张基本牌：弹 choose_cards 选 1 张非基本 或 2 张基本
   const nonBasic = t.hand.filter(c => CARD_INFO[c.name].category !== "basic");
   const basicH = t.hand.filter(c => CARD_INFO[c.name].category === "basic");
@@ -1804,7 +1861,7 @@ registerGz2027Action("g27_zhengpi27_back_mode", (state, _pid, ctx, input) => {
 });
 registerGz2027Action("g27_zhengpi27_back_exec", (state, _pid, ctx, input) => {
   const t = state.players[ctx.tSeat], p = state.players[ctx.srcSeat];
-  if (t && p) giveToPlayer2027(state, p, takeCardsFromPlayer(state, t, input.cardUids));
+  if (t && p) giveToPlayer2027(state, p, takeCardsFromPlayer(state, t, input.cardUids), t);
 });
 
 // 玉玺/庸肆知己知彼
@@ -1848,8 +1905,8 @@ registerGz2027Action("g27_wenji_pick_target", (state, _pid, ctx, input) => {
 registerGz2027Action("g27_wenji_give_card", (state, _pid, ctx, input) => {
   const p = state.players[ctx.ownerSeat], t = state.players[ctx.targetSeat];
   if (!p || !p.alive || !t || !t.alive) return;
-  const rem = takeCardsFromPlayer(state, p === t ? t : t, input.cardUids);
-  giveToPlayer2027(state, p, rem);
+  const rem = takeCardsFromPlayer(state, t, input.cardUids);
+  giveToPlayer2027(state, p, rem, t);
   const card = rem[0];
   if (card) {
     p.strLists = p.strLists || {};
@@ -1959,28 +2016,41 @@ registerGz2027Action("g27_juejue_ask", (state, _pid, ctx, input) => {
 });
 
 // 据守弃牌或装备
-registerGz2027Action("g27_jushou_discard", (state, _pid, ctx, input) => {
-  const p = state.players[ctx.seat];
-  if (!p || !p.alive || input.cardUids.length === 0) return;
+registerGz2027Action("g27_fenji_use", (state, seat, _ctx, input) => {
+  if (input.pass) return;
+  const p = state.players[seat], target = state.players[input.targetSeats[0]];
+  loseHp(state, p, 1, "【奋激】");
+  drawCards(state, target, 2);
+  if (p.hp <= 0) pushNext(state, { type: "dying", ev: {
+    sourceSeat: null, targetSeat: seat, amount: 0, nature: "normal", channel: "other", cardUids: [], cardNames: [], chainDepth: 0,
+  } });
+});
+
+registerGz2027Action("g27_jushou_draw", (state, seat, ctx, input) => {
+  if (input.pass || input.option === "no") return;
+  const p = state.players[seat];
+  drawCards(state, p, ctx.x);
+  log(state, `${playerLabel(p)}发动【据守】摸了 ${ctx.x} 张牌`, "skill");
+  if (ctx.x > 3) pushNext(state, { type: "skill_followup", action: "g27_jushou_turn", ctx: { seat } });
+  if (p.hand.length) ask27(state, {
+    playerId: seat, tag: "choose_cards", title: "据守·弃牌或装备",
+    prompt: "请选择一张手牌弃置，若为装备牌则改为使用之。",
+    action: "g27_jushou_discard", canPass: false, allowedCardUids: p.hand.map(c => c.uid),
+    aiHint: { cardUids: [(p.hand.find(c => CARD_INFO[c.name].category === "equip") ?? p.hand[0]).uid] },
+  });
+});
+registerGz2027Action("g27_jushou_discard", (state, seat, _ctx, input) => {
+  const p = state.players[seat];
   const c = p.hand.find(x => x.uid === input.cardUids[0]);
   if (!c) return;
-  if (CARD_INFO[c.name].category === "equip") {
-    // 装备牌改为使用之：直接从手牌移出装到装备槽（替换旧装备）
-    const rem = takeCardsFromPlayer(state, p, [c.uid]);
-    const eq = rem[0];
-    const slot = CARD_INFO[eq.name].slot as EquipSlot;
-    if (slot) {
-      const old = p.equip[slot];
-      if (old) { delete p.equip[slot]; addToDiscard(state, [old]); }
-      // 六龙骖驾等特殊双坐骑不额外处理
-      p.equip[slot] = eq;
-      log(state, `${playerLabel(p)}【据守】将装备牌【${cardLabel(eq)}】直接装备`, "play");
-    } else {
-      addToDiscard(state, [eq]);
-    }
-  } else {
-    discardFromPlayer2027(state, p, [c.uid]);
-    log(state, `${playerLabel(p)}【据守】弃置了一张手牌`, "skill");
+  if (CARD_INFO[c.name].category === "equip") _startCardUse(state, seat, c.name, [c.uid], []);
+  else discardFromPlayer2027(state, p, [c.uid]);
+});
+registerGz2027Followup("g27_jushou_turn", (state, ctx) => {
+  const p = state.players[ctx.seat];
+  if (p.alive) {
+    p.turnedOver = true;
+    log(state, `${playerLabel(p)}因【据守】叠置武将牌`, "skill");
   }
 });
 
@@ -2047,7 +2117,7 @@ function tscLocal(state: EngineState, t: PlayerState, p: PlayerState | null, val
 // 本地巧变提示器（沿用 V2 answersV2 已实现的 v2_qiaobian_ask 处理）
 function offerQiaobianLocal(state: EngineState, p: PlayerState, phaseName: string): void {
   if (!isShownGeneralSkill(state, p, "qiaobian") || p.hand.length === 0) return;
-  if (p.flags.skipJudgePhase || p.flags.skipDrawPhase || p.flags.skipPlayPhase || p.flags.skipDiscardPhase) return;
+  if (p.flags[`skip${phaseName[0].toUpperCase()}${phaseName.slice(1)}Phase`]) return;
   const labelMap: Record<string, string> = { judge: "判定阶段", draw: "摸牌阶段", play: "出牌阶段", discard: "弃牌阶段" };
   state.pending = {
     tag: "confirm", playerId: p.seat, title: "巧变",

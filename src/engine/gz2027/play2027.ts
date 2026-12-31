@@ -33,6 +33,11 @@ function pubFacQun(p: PlayerState, state: EngineState): boolean {
 }
 
 // 2027 转化检测：返回非 null 表示已由 2027 专属规则处理（可为 ok:false）
+export function isBeiluanSha(state: EngineState, p: PlayerState, c: Card): boolean {
+  return state.ruleset === "gz2027" && p.counters?.beiluanTurn === state.turnNumber &&
+    CARD_INFO[c.name].category !== "equip" && p.hand.some(h => h.uid === c.uid);
+}
+
 export function canRepresentCard2027(
   state: EngineState,
   p: PlayerState,
@@ -92,14 +97,6 @@ export function canRepresentCard2027(
     const f = findCardInPlayer(p, uids[0]);
     if (f && f.zone === "hand" && cardColor(state, f.card, p) !== p.shuangxiongColor) {
       return { ok: true, skillId: "g27_shuangxiong", virtual: true, cards: [f.card] };
-    }
-  }
-
-  // 备乱：司马昭受伤后来源手牌全视为杀（只限出杀）
-  if (cardName === "sha" && p.flags.allHandShaBeiluan) {
-    const cards = uids.map(u => findCardInPlayer(p, u)?.card).filter(Boolean) as Card[];
-    if (cards.length >= 1 && cards.length === uids.length && cards.every(c => findCardInPlayer(p, c.uid)?.zone === "hand")) {
-      return { ok: true, skillId: "g27_beiluan_card", virtual: true, cards };
     }
   }
 

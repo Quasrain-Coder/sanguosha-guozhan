@@ -778,7 +778,7 @@ input:focus, select:focus { border-color: var(--gold); box-shadow: 0 0 0 2px rgb
   .choose-dock-actions { margin-left: auto; width: auto; gap: 6px; }
   .choose-dock-actions .btn { min-height: 32px; padding: 4px 10px; }
   .choose-heroes-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
-  .hero-cand-card { position:relative; height:clamp(94px, calc((100dvh - 138px - env(safe-area-inset-bottom)) / 2), 195px); }
+  .hero-cand-card { position:relative; height:clamp(70px, calc((100dvh - 166px - env(safe-area-inset-top) - env(safe-area-inset-bottom)) / 2), 185px); }
   .hero-cand-card:hover, .hero-cand-card.is-selected { transform:none; }
   .hero-cand-card.is-selected { box-shadow:0 0 0 1px var(--gold); }
   .hero-cand-art { height:100%; aspect-ratio:auto; border:0; }

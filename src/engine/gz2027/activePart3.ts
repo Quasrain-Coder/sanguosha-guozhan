@@ -44,7 +44,7 @@ registerBtn27({
   run: (state, p, cardUids, targetSeats) => {
     const t = state.players[targetSeats[0]];
     const rem = takeCardsFromPlayer(state, p, cardUids);
-    giveToPlayer2027(state, t, rem);
+    giveToPlayer2027(state, t, rem, p);
     const tKnown = isFactionKnown2027(state, t);
     if (tKnown && !sameFaction2027(state, p, t)) {
       drawCards(state, p, rem.length);

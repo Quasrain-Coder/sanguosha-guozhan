@@ -158,7 +158,7 @@ registerBtn27({
     const card = p.hand.find(c => c.uid === cardUids[0])!;
     log(state, `${playerLabel(p)}发动【反间】，展示【${card.name === "sha" ? "杀" : CARD_INFO[card.name].label}】并交给${playerLabel(t)}`, "skill");
     const rem = takeCardsFromPlayer(state, p, cardUids);
-    giveToPlayer2027(state, t, rem);
+    giveToPlayer2027(state, t, rem, p);
     ask27(state, {
       playerId: t.seat,
       tag: "choice",
@@ -658,7 +658,7 @@ registerBtn27({
   run: (state, p, cardUids, targetSeats) => {
     const t = state.players[targetSeats[0]];
     const rem = takeCardsFromPlayer(state, p, cardUids);
-    giveToPlayer2027(state, t, rem);
+    giveToPlayer2027(state, t, rem, p);
     log(state, `${playerLabel(p)}发动【劝进】交给${playerLabel(t)}一张手牌并发起军令`, "skill");
     startSingleJunling2027(state, { sourceSeat: p.seat, executorSeat: t.seat, onDoneAction: "g27_quanjin_done", onDoneCtx: { srcSeat: p.seat, targetSeat: t.seat } });
   },

@@ -205,7 +205,7 @@ registerGz2027Action("g27_wanwei_give", (state, _pid, ctx, input) => {
   const b = state.players[ctx.bSeat], dy = state.players[ctx.dyingSeat];
   if (b && b.alive && dy && dy.alive && !input.pass && input.cardUids.length > 0) {
     const rem = takeCardsFromPlayer(state, b, input.cardUids);
-    giveToPlayer2027(state, dy, rem);
+    giveToPlayer2027(state, dy, rem, b);
     dy.counters = dy.counters || {};
     // 记录挽危欠条：如果本次能脱离濒死，卞夫人将从牌堆摸等量牌
     dy.flags.wanweiPendingReturn = true;
@@ -291,10 +291,6 @@ registerGz2027Action("g27_dying_save_answer", (state, playerId, ctx, input) => {
   addToDiscard(state, rem);
   dyingP.hp += 1;
   log(state, `${playerLabel(me)}打出【${isTaoWine ? "桃→当酒" : isWine ? "酒" : "桃"}】救援，${playerLabel(dyingP)}体力恢复至 ${dyingP.hp}`, "skill");
-  if (!isWine && me.seat !== dyingP.seat && isShownGeneralSkill(state, dyingP, "enyuan") && me.alive) {
-    drawCards(state, me, 1);
-    log(state, `【恩怨】对你使用桃救援的角色摸了1张牌`, "skill");
-  }
   // 继续从头询问（万一人多血量差大还需再求桃），保证不死循环由 hp>=1 终止
   advanceDyingAsk2027(state, ctx.dyingSeat, ctx.sourceSeat, [], ctx.ev);
 });

@@ -177,7 +177,7 @@ export function isShown2027Skill(state: EngineState | undefined, p: PlayerState,
 }
 
 function isLockSkill2027(skillId: string): boolean {
-  return SKILL_DEFS[skillId]?.kind === "lock";
+  return skillId === "ganglie" || skillId === "tianfu" || SKILL_DEFS[skillId]?.kind === "lock";
 }
 
 function slotHasSkill2027(p: PlayerState, slot: 0 | 1, skillId: string, ignorePosition: boolean): boolean {
@@ -524,6 +524,7 @@ export function attackRange2027(state: EngineState, seat: number): number {
   // 烈弓·大旗光环：拥有武圣/烈弓的蜀将受五虎将大旗烈弓+1（持有烈弓技能的蜀势力角色）
   if (isShown2027Skill(state, p, "liegong") && hasWuHuFlag2027(state) && !isYexinjiaCamp2027(p) && mainBaseFaction2027(p) === "shu") r += 1;
   // 怀远：同势力角色获得攻击范围+1
+  if (p.flags.hunshangRange) r++;
   r += (p.counters?.rangeBonus || 0);
   return Math.max(1, r);
 }

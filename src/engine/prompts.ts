@@ -489,7 +489,7 @@ export function answerPrompt(state: EngineState, playerId: number, cmd: PromptAn
         else me.marks.yexinjia -= 1;
         dyingP.hp += 1;
         log(state, `${playerLabel(me)}移去一枚【珠联璧合】标记视为【桃】，${playerLabel(dyingP)}回复1点体力（当前${dyingP.hp}）`, "skill");
-        if (isV2Engine(state)) { if (me.seat !== dyingSeat && isShownGeneralSkill(state, dyingP, "enyuan") && me.alive) drawCards(state, me, 1); advanceV2DyingAsk(state, dyingSeat, sourceSeat, [], ev); } else advanceDyingAsk(state, dyingSeat, sourceSeat, [], ev);
+        if (isV2Engine(state)) { if (state.ruleset !== "gz2027" && me.seat !== dyingSeat && isShownGeneralSkill(state, dyingP, "enyuan") && me.alive) drawCards(state, me, 1); advanceV2DyingAsk(state, dyingSeat, sourceSeat, [], ev); } else advanceDyingAsk(state, dyingSeat, sourceSeat, [], ev);
         return { ok: true };
       }
       const uids = answerCmd?.cardUids ?? [];
@@ -509,7 +509,7 @@ export function answerPrompt(state: EngineState, playerId: number, cmd: PromptAn
       const labelText = isJiuSelf ? "【酒】" : "【桃】";
       log(state, `${playerLabel(me)}打出${labelText}救援，${playerLabel(dyingP)}体力回复至 ${dyingP.hp}`, "skill");
       if (isV2Engine(state)) {
-        if (!isJiuSelf && me.seat !== dyingSeat && isShownGeneralSkill(state, dyingP, "enyuan") && me.alive) {
+        if (!isJiuSelf && state.ruleset !== "gz2027" && me.seat !== dyingSeat && isShownGeneralSkill(state, dyingP, "enyuan") && me.alive) {
           drawCards(state, me, 1);
           log(state, `【恩怨】对你使用桃救援的角色摸了1张牌`, "skill");
         }
@@ -553,26 +553,31 @@ export function answerPrompt(state: EngineState, playerId: number, cmd: PromptAn
 
     case "guanxing": {
       const cards: Card[] = pending.data.cards;
-      const uids = cards.map(c => c.uid).sort();
+      const mode = pending.data.arrangement;
+      const original = cards.map(c => c.uid);
+      const order = answerCmd?.order ?? original;
+      const byUid = new Map(cards.map(c => [c.uid, c]));
+      if (!Array.isArray(order) || order.length !== cards.length || new Set(order).size !== cards.length || order.some(uid => !byUid.has(uid))) {
+        return { ok: false, reason: "请为每张牌指定一次位置" };
+      }
+      if (isPass && !pending.canPass) return { ok: false, reason: "请确认选牌顺序" };
+      const ordered = order.map(uid => byUid.get(uid)!);
+      const topCount = answerCmd?.option === "bottom" ? 0 : answerCmd?.topCount ?? cards.length;
+      if (!Number.isInteger(topCount) || topCount < 0 || topCount > cards.length ||
+          (mode === "wuxin" && topCount !== cards.length) ||
+          (!mode && topCount !== 0 && topCount !== cards.length)) {
+        return { ok: false, reason: "置顶张数不合法" };
+      }
       state.pending = null;
-      if (isPass || !answerCmd) {
-        state.deck.unshift(...cards);
-        log(state, `诸葛亮【观星】保持牌堆顶顺序不变`, "skill");
-        return { ok: true };
+      if (mode === "xunxun") {
+        me.hand.push(...ordered.slice(0, 2));
+        state.deck.push(...ordered.slice(2));
+        log(state, `${playerLabel(me)}发动【恂恂】，获得两张牌，其余置于牌堆底`, "skill");
+      } else {
+        state.deck.unshift(...ordered.slice(0, topCount));
+        state.deck.push(...ordered.slice(topCount));
+        if (!isPass) log(state, `【${pending.title}】${topCount} 张置顶，${cards.length - topCount} 张置底`, "skill");
       }
-      if (answerCmd.option === "bottom") {
-        state.deck.push(...cards);
-        log(state, `诸葛亮【观星】将${cards.length}张牌全部置于牌堆底`, "skill");
-        return { ok: true };
-      }
-      const order = answerCmd.order ?? [];
-      if (order.slice().sort().join(",") !== uids.join(",")) {
-        state.deck.unshift(...cards);
-        return { ok: true };
-      }
-      const ordered = order.map(id => cards.find(c => c.uid === id)!).filter(Boolean);
-      state.deck.unshift(...ordered);
-      log(state, `诸葛亮【观星】重新排列了牌堆顶${cards.length}张牌`, "skill");
       return { ok: true };
     }
 
@@ -804,11 +809,33 @@ function handleGenericPrompt(
   if (tag === "confirm") {
     const ok = isConfirmed(cmd);
     switch (data.action) {
+      case "tiandu_take":
+        state.pending = null;
+        if (ok) {
+          me.hand.push(data.ctx.judgeCard);
+          log(state, `${playerLabel(me)}发动【天妒】获得判定牌`, "skill");
+        } else addToDiscard(state, [data.ctx.judgeCard]);
+        return { ok: true };
+      case "jizhi_discard":
+        state.pending = null;
+        if (ok && me.hand.some(c => c.uid === data.ctx.uid)) {
+          addToDiscard(state, takeCardsFromPlayer(state, me, [data.ctx.uid]));
+          me.handLimitDelta = (me.handLimitDelta || 0) + 1;
+          log(state, `${playerLabel(me)}发动【集智】，本回合手牌上限 +1`, "skill");
+        }
+        return { ok: true };
       case "jizhi_confirm":
         state.pending = null;
         if (ok) {
-          drawCards(state, me, 1);
-          log(state, `${playerLabel(me)}发动【集智】摸了1张牌`, "skill");
+          const [card] = drawCards(state, me, 1);
+          if (card) log(state, `${playerLabel(me)}发动【集智】摸了1张牌`, "skill");
+          if (card && state.ruleset === "gz2027" && CARD_INFO[card.name].category === "basic") {
+            setPending(state, {
+              tag: "confirm", title: "集智", playerId, canPass: true, timeoutMs: 15000,
+              prompt: `是否弃置刚摸到的${cardFullLabel(card)}，本回合手牌上限 +1？`,
+              data: { action: "jizhi_discard", ctx: { uid: card.uid } },
+            });
+          }
         }
         return { ok: true };
       case "luoshen_more":
@@ -850,6 +877,7 @@ function handleGenericPrompt(
         }
         if (stage === "play") {
           const eqUids = (Object.values(me.equip).filter(Boolean) as Card[]).map(c => c.uid);
+          if (state.ruleset === "gz2027") eqUids.push(...me.hand.filter(c => CARD_INFO[c.name].category === "equip").map(c => c.uid));
           setPending(state, {
             tag: "choose_cards",
             playerId,

@@ -1,3 +1,6 @@
+import { distanceBetween } from "./helpers";
+import { alivePlayers } from "./helpers";
+import { ask27 } from "./gz2027/bridge2027";
 import type { Card } from "../shared/types";
 import { CARD_INFO, cardFullLabel, cardLabel } from "./data/cards";
 import { makeDamageStep, pushNext, setPending, healPlayer } from "./flow";
@@ -102,6 +105,16 @@ export function runJudgeApply(
   log(state, `判定牌为【${cardFullLabel(judgeCard)}】（花色视为${suit === "heart" ? "红桃" : suit === "diamond" ? "方块" : suit === "spade" ? "黑桃" : "梅花"}）`, "system");
 
   switch (purpose) {
+    case "g27_qianxi": {
+      finishJudgeCard(state, judgeCard, seat, true);
+      const targets = alivePlayers(state).filter(q => q !== owner && distanceBetween(state, seat, q.seat) === 1);
+      if (targets.length) ask27(state, {
+        playerId: seat, tag: "choose_targets", title: "潜袭", action: "g27_qianxi_target", canPass: false,
+        prompt: "选择距离为 1 的角色，禁止其使用或打出与判定牌同色的手牌",
+        allowedTargetSeats: targets.map(q => q.seat), ctx: { color },
+      });
+      return;
+    }
     case "luoshen": {
       if (owner && owner.alive && color === "black") {
         owner.hand.push(judgeCard);
@@ -357,6 +370,10 @@ export function finishJudgeCard(state: EngineState, judgeCard: Card, ownerSeat: 
     return;
   }
   if (allowTiandu && owner && owner.alive && isShownGeneralSkill(state, owner, "tiandu")) {
+    if (state.ruleset === "gz2027") {
+      pushNext(state, { type: "skill_followup", action: "ask_tiandu", ctx: { seat: ownerSeat, judgeCard } });
+      return;
+    }
     owner.hand.push(judgeCard);
     log(state, `${playerLabel(owner)}发动【天妒】，获得了判定牌【${cardFullLabel(judgeCard)}】`, "skill");
   } else {

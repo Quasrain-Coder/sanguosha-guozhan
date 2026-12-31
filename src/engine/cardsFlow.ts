@@ -112,6 +112,7 @@ export function startCardUse(
   state.responseCard = null;
   if (isV2Engine(state)) recordV2CardUsed(state, p);
   if (state.ruleset === "gz2027") {
+    if (cardName === "sha" && targetSeats.length > 1 && p.flags.guowuMultiSha) p.flags.guowuMultiSha = false;
     if (skillId === "g27_yinsha") p.skillUseCounts.__lastYinshaTurn = state.turnNumber;
     if (isShownGeneralSkill(state, p, "paoxiao") && hasWuHuFlag2027(state) && mainBaseFaction2027(p) === "shu") p.flags.wuhuPaoXiaoArmorBreak = true;
     if (skillId === "longdan" && hasWuHuFlag2027(state) && mainBaseFaction2027(p) === "shu") {
@@ -223,9 +224,9 @@ export function startCardUse(
     const tSeat = cardName === "shandian" ? p.seat : targetSeats[0];
     const t = state.players[tSeat];
     if (!t || !t.alive) return;
-    // 断粮：对距离大于2的角色发动后，本回合不能再发动断粮
-    if (cardName === "bingliang" && skillId === "duanliang" && distanceBetween(state, p.seat, tSeat) > 2) {
-      p.flags.duanliangFarUsed = true;
+    if (cardName === "bingliang" && skillId === "duanliang") {
+      if (state.ruleset === "gz2027") p.skillUseCounts.duanliang = (p.skillUseCounts.duanliang || 0) + 1;
+      else if (distanceBetween(state, p.seat, tSeat) > 2) p.flags.duanliangFarUsed = true;
     }
     // 从弃牌堆取出刚打出的延时锦囊实体，放入判定区
     const placed: Card[] = [];
@@ -250,6 +251,9 @@ export function startCardUse(
       inst.name = cardName;
     }
     t.judge.push(inst);
+    if (state.ruleset === "gz2027" && isShownGeneralSkill(state, p, "jizhi")) {
+      pushNext(state, { type: "skill_followup", action: "ask_jizhi", ctx: { seat: sourceSeat, cardName } });
+    }
     log(state, `【${CARD_INFO[cardName].label}】进入了${playerLabel(t)}的判定区`, "play");
     if (state.ruleset === "gz2027") runGz2027CardUsedSyncHooks(state, p, cardName, [tSeat], cardUids, false, skillId, nextGzUseInstanceId(state));
     bump(state);
@@ -303,7 +307,7 @@ export function startCardUse(
         if (targetSeats.length === 1 && isShownGeneralSkill(state, p, "duanbing")) ctx.needShan += 1;
         const zfOwners = state.players.filter(q => q.alive && isShownGeneralSkill(state, q, "niaoxiang"));
         for (const zf of zfOwners) {
-          if (isSiegeAttackerOf(state, zf, t) && isSiegeAttackerOf(state, p, t)) ctx.needShan = Math.max(ctx.needShan, 2);
+          if ((!is27 || zf === p) && isSiegeAttackerOf(state, zf, t) && isSiegeAttackerOf(state, p, t)) ctx.needShan = Math.max(ctx.needShan, 2);
         }
       }
       shaSteps.push({ type: "sha_effect", ctx });
@@ -324,7 +328,12 @@ export function startCardUse(
 
   if (state.ruleset === "gz2027" && prepareGroupTrick2027(state, {
     cardName, sourceSeat, cardUids, virtual, skillId, nature, usedCardObjs,
-  })) return;
+  })) {
+    if (isShownGeneralSkill(state, p, "jizhi")) {
+      pushNext(state, { type: "skill_followup", action: "ask_jizhi", ctx: { seat: sourceSeat, cardName } });
+    }
+    return;
+  }
 
   // 普通锦囊目标展开
   let targets: number[] = [];
@@ -410,7 +419,7 @@ export function queueTrickTargets(state: EngineState, use: TrickUse, targets: nu
   }));
 
   // 集智询问放在所有锦囊目标结算之前（先问集智再执行锦囊）
-  if (!virtual && info.normalTrick && isShownGeneralSkill(state, p, "jizhi")) {
+  if ((!virtual || state.ruleset === "gz2027") && info.normalTrick && isShownGeneralSkill(state, p, "jizhi")) {
     steps.unshift({ type: "skill_followup", action: "ask_jizhi", ctx: { seat: p.seat, cardName } });
   }
   // 野心家司马昭【夙智】②：于你的回合内使用非转化锦囊牌时摸一张牌（累计每回合限3次）
@@ -977,6 +986,14 @@ export function beginShaTarget(state: EngineState, ctx: ShaContext): void {
     if (state.ruleset === "gz2027") {
       // 2027 专属杀目标钩子（青龙刀/铁骑/疑城/护援/慷忾/目标被动/问计等），完成后自动衔接 V2 通用杀钩子
       pushNext(state, { type: "skill_followup", action: "g27_sha_target_hooks", ctx: { shaCtx: ctx } });
+      const user = state.players[ctx.sourceSeat], target = state.players[ctx.targetSeat];
+      if (user?.alive && target?.alive && user.hand.length && target.hand.length && isShownGeneralSkill(state, user, "lieren")) {
+        setPending(state, {
+          tag: "confirm", playerId: user.seat, title: "烈刃", canPass: true, timeoutMs: 20000,
+          prompt: `是否与${playerLabel(target)}拼点，若赢则获得其一张牌？`,
+          data: { action: "v2_lieren_ask", ctx: { srcSeat: user.seat, targetSeat: target.seat } },
+        });
+      }
       return;
     }
     pushNext(state, { type: "skill_followup", action: "v2_sha_target_hooks", ctx: { shaCtx: ctx } });

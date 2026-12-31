@@ -45,6 +45,17 @@ export function runSkillFollowup(state: EngineState, action: string, ctx: Record
       }
       return;
     }
+    case "ask_tiandu": {
+      if (!state.players[ctx.seat]?.alive) {
+        addToDiscard(state, [ctx.judgeCard]);
+        return;
+      }
+      setPending(state, {
+        tag: "confirm", title: "天妒", playerId: ctx.seat, canPass: true, timeoutMs: 15000,
+        prompt: "是否获得本次判定牌？", data: { action: "tiandu_take", ctx },
+      });
+      return;
+    }
     case "ask_jizhi": {
       const p = state.players[ctx.seat];
       if (!p || !p.alive || !isShownGeneralSkill(state, p, "jizhi")) return;
@@ -52,7 +63,7 @@ export function runSkillFollowup(state: EngineState, action: string, ctx: Record
         tag: "confirm",
         playerId: ctx.seat,
         title: "集智",
-        prompt: `你使用了非转化普通锦囊牌，是否发动【集智】摸一张牌？`,
+        prompt: `你使用了锦囊牌，是否发动【集智】摸一张牌？`,
         canPass: true,
         timeoutMs: 15000,
         data: { action: "jizhi_confirm", ctx: { seat: ctx.seat } },
@@ -150,8 +161,9 @@ export function runSkillFollowup(state: EngineState, action: string, ctx: Record
       if (!p || !p.alive) return;
       const ev = ctx.ev;
       const availableUids: string[] = (ev.cardUids || []).filter((uid: string) => state.discard.some(c => c.uid === uid));
-      if (availableUids.length > 0) {
-        const opts = [{ value: "take", label: `获得造成伤害的牌（${availableUids.length}张）` }, { value: "draw", label: "改为摸1张牌" }];
+      if (availableUids.length > 0 || state.ruleset === "gz2027") {
+        const opts = [{ value: "draw", label: "摸一张牌" }];
+        if (availableUids.length) opts.unshift({ value: "take", label: `获得造成伤害的牌（${availableUids.length}张）` });
         setPending(state, {
           tag: "choice",
           playerId: ctx.seat,
@@ -187,6 +199,10 @@ export function runSkillFollowup(state: EngineState, action: string, ctx: Record
       const p = state.players[ctx.seat];
       const src = state.players[ctx.sourceSeat];
       if (!p || !p.alive || !src || !src.alive) return;
+      if (state.ruleset === "gz2027") {
+        pushNext(state, { type: "judge_effect", purpose: "ganglie", seat: p.seat, sourceSeat: src.seat });
+        return;
+      }
       setPending(state, {
         tag: "confirm",
         playerId: ctx.seat,
