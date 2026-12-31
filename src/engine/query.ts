@@ -1,8 +1,10 @@
+import { isBeiluanSha } from "./gz2027/play2027";
 import type { Card, CardName, EquipSlot } from "../shared/types";
 import { CARD_INFO, cardLabel } from "./data/cards";
 import { SKILL_DEFS } from "./data/generals";
 import type { EngineState, PlayerState } from "./types";
 import {
+  alivePlayers,
   attackRangeOf,
   cardColor,
   cardSuitFor,
@@ -81,6 +83,13 @@ export function canRepresentCard(
   opts: { context: "play" | "response"; skillId?: string; option?: string }
 ): { ok: boolean; skillId?: string; virtual: boolean; cards: Card[]; reason?: string } {
   if (state.ruleset === "gz2027") {
+    if (uids.length === 1) {
+      const c = p.hand.find(h => h.uid === uids[0]);
+      if (c && isBeiluanSha(state, p, c)) {
+        if (cardName !== "sha" || isHandCardBanned(state, p, c)) return { ok: false, virtual: true, cards: [], reason: "备乱期间该手牌视为杀" };
+        return { ok: true, skillId: "g27_beiluan_card", virtual: true, cards: [c] };
+      }
+    }
     const r27 = canRepresentCard2027(state, p, uids, cardName, opts);
     if (r27) return r27;
     if (cardName === "wuxie" && opts.context === "response") {
@@ -206,7 +215,10 @@ export function canRepresentCard(
         id: "duanliang",
         allow: () => {
           if (!one || !isShownGeneralSkill(state, p, "duanliang")) return false;
-          if (p.flags.duanliangFarUsed) return false; // 本回合已对距离>2的角色发动过断粮
+          if (state.ruleset === "gz2027") {
+            const factions = new Set(alivePlayers(state).map(q => publicFactionOf(state, q)).filter(x => x !== "unknown"));
+            if ((p.skillUseCounts.duanliang || 0) >= Math.max(1, factions.size)) return false;
+          } else if (p.flags.duanliangFarUsed) return false;
           const cat = CARD_INFO[one.name].category;
           return cardColor(state, one, p) === "black" && (cat === "basic" || cat === "equip");
         },
@@ -253,7 +265,7 @@ export function isKongchengProtected(p: PlayerState): boolean {
 
 export function shaTargetDistanceOk(state: EngineState, p: PlayerState, target: PlayerState, cards: Card[], skillId?: string): boolean {
   // 武圣：你使用的方片【杀】无距离限制（仅限明置武圣持有者）
-  if (isShownGeneralSkill(state, p, "wusheng") && cards.length === 1 && effectiveSuit(cards[0], p) === "diamond") return true;
+  if (state.ruleset !== "gz2027" && isShownGeneralSkill(state, p, "wusheng") && cards.length === 1 && effectiveSuit(cards[0], p) === "diamond") return true;
   // 烈弓①：对手牌数不大于你的角色使用杀不受距离限制
   if (isShownGeneralSkill(state, p, "liegong") && target.hand.length <= p.hand.length) return true;
   return distanceBetween(state, p.seat, target.seat) <= attackRangeOf(state, p.seat);
@@ -416,7 +428,7 @@ function validatePlayCardInner(
     if (uniqueTargets.length !== 1 && !(multiOk && uniqueTargets.length === 2)) {
       return { ok: false, virtual: true, reason: multiOk ? "杀需指定1至2名目标（短兵额外目标须距离≤1）" : "杀需要且只能指定1名目标" };
     }
-    const wushengDiamond = suit === "diamond" && isShownGeneralSkill(state, p, "wusheng");
+    const wushengDiamond = state.ruleset !== "gz2027" && suit === "diamond" && isShownGeneralSkill(state, p, "wusheng");
     for (let ti = 0; ti < uniqueTargets.length; ti++) {
       const tSeat = uniqueTargets[ti];
       const t = state.players[tSeat];
@@ -456,7 +468,7 @@ function validatePlayCardInner(
       return { ok: false, virtual: true, reason: "目标谦逊，不能成为乐不思蜀的目标" };
     }
     // 距离：断粮无距离；奇才有锦囊无距离；兵粮寸断其余情况距离1
-    const ignoreRange = effectiveSkill === "duanliang" || isShownGeneralSkill(state, p, "qicai");
+    const ignoreRange = (state.ruleset === "gz2027" ? !!p.flags.guowuNoDist : effectiveSkill === "duanliang") || isShownGeneralSkill(state, p, "qicai");
     const maxRange = cardName === "bingliang" ? 1 : 99;
     if (!ignoreRange && cardName === "bingliang" && distanceBetween(state, playerId, t.seat) > maxRange) {
       return { ok: false, virtual: true, reason: "兵粮寸断只能对距离1以内的角色使用（断粮可无视距离）" };
@@ -474,7 +486,7 @@ function validatePlayCardInner(
     }
     const canReachHandOrEq = t.hand.length > 0 || Object.keys(t.equip).length > 0 || (cardName === "guohe" && t.judge.length > 0);
     if (!canReachHandOrEq) return { ok: false, virtual: true, reason: "目标没有可获得的牌" };
-    if (cardName === "shunshou" && !isShownGeneralSkill(state, p, "qicai") && !(state.ruleset === "gz2027" && state.currentTurn === playerId && isShownGeneralSkill(state, p, "g27_y_suzhi") && (p.skillUseCounts.suzhiCount || 0) < 3) && distanceBetween(state, playerId, t.seat) > 1) {
+    if (cardName === "shunshou" && !p.flags.guowuNoDist && !isShownGeneralSkill(state, p, "qicai") && !(state.ruleset === "gz2027" && state.currentTurn === playerId && isShownGeneralSkill(state, p, "g27_y_suzhi") && (p.skillUseCounts.suzhiCount || 0) < 3) && distanceBetween(state, playerId, t.seat) > 1) {
       return { ok: false, virtual: true, reason: "顺手牵羊只能对距离1以内的角色使用（奇才无视距离）" };
     }
   } else if (cardName === "juedou") {
@@ -706,6 +718,7 @@ export function getResponseAllowedUids(
   const stored = state.ruleset === "gz2027" && ["shan", "sha", "duel_sha", "wuxie", "tao"].includes(mode) ? p.muniuCards ?? [] : [];
   for (const c of [...(p.flags.noHandUntilTurnEnd ? [] : p.hand), ...stored]) {
     if (isV2Engine(state) && isHandCardBanned(state, p, c)) continue;
+    if (isBeiluanSha(state, p, c) && (mode === "wuxie" || mode === "tao")) continue;
     let ok = false;
     switch (mode) {
       case "shan":

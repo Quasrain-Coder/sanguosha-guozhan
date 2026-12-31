@@ -1,10 +1,11 @@
+import { skillForDisplay } from "../../engine/data/generals";
 import React, { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import type { Card, Sex } from "../../shared/types";
 import {
   FACTION_LABEL,
   GENERALS,
-  SKILL_DEFS,
+
   cardBackUrl,
   cardFaceUrl,
   cardLabel,
@@ -88,7 +89,7 @@ export function GeneralSlotCard(props: {
     );
   }
 
-  const skillsText = general.skills.map(s => SKILL_DEFS[s]?.name || s).join("·");
+  const skillsText = general.skills.map(s => skillForDisplay(s, general.id.startsWith("g27_"))?.name || s).join("·");
   const fullG = GENERALS[general.id];
   const isJin = general.faction === "jin" || fullG?.faction === "jin";
   return (
@@ -175,7 +176,7 @@ export function GeneralCandidateCard(props: {
         {props.pairHint ? <div className="hero-pair-hint">★ {props.pairHint}</div> : null}
         <div className="hero-cand-skills">
           {g.skills.map(sid => {
-            const s = SKILL_DEFS[sid];
+            const s = skillForDisplay(sid, g.id.startsWith("g27_"));
             if (!s) return null;
             return (
               <div key={sid} className="hero-skill-row">
@@ -331,7 +332,7 @@ export function GeneralDetailModal({ id, onClose }: { id: string | null; onClose
               <button className="btn btn-sm" onClick={onClose}>关闭</button>
             </div>
             {g.skills.map(sid => {
-              const s = SKILL_DEFS[sid];
+              const s = skillForDisplay(sid, g.id.startsWith("g27_"));
               if (!s) return null;
               return (
                 <div key={sid} className="hero-detail-skill">

@@ -162,6 +162,14 @@ export function runV2PhaseChain(state: EngineState, phase: string, seat: number,
   const tasks = (state.ruleset === "gz2027" && PHASE_TASKS_2027[phase]) ? PHASE_TASKS_2027[phase] : PHASE_TASKS[phase];
   if (!tasks) return;
 
+  if (state.ruleset === "gz2027" && p?.alive && p.flags[`skip${phase[0].toUpperCase()}${phase.slice(1)}Phase`]) {
+    if (phase === "discard") {
+      state.phaseDiscardedUids = [];
+      state.phaseDiscardOwner = seat;
+    }
+    pushNext(state, { type: nextPhaseStepType(phase), seat });
+    return;
+  }
   let idx = taskIndex;
   while (idx < tasks.length) {
     // 若当前回合角色在阶段中途阵亡（非 after_turn 阶段），直接跳到移交下一阶段避免死人继续弹窗
@@ -288,8 +296,8 @@ function runPhaseTask(state: EngineState, task: string, phase: string, seat: num
         if (cards.length > 0) {
           setPending(state, {
             tag: "guanxing", playerId: seat, title: "观星",
-            prompt: `观看牌堆顶 ${cards.length} 张牌${yizhiBoost ? "（遗志强化观星至5张）" : ""}：可调整顺序置顶，或全部置于牌堆底`,
-            canPass: true, timeoutMs: 30000, data: { cards },
+            prompt: `观看牌堆顶 ${cards.length} 张牌${yizhiBoost ? "（遗志强化观星至5张）" : ""}：可调整顺序并选择置顶或置底`,
+            canPass: true, timeoutMs: 30000, data: { cards, arrangement: state.ruleset === "gz2027" ? "guanxing" : undefined },
           });
         }
       }
@@ -456,7 +464,7 @@ function runPhaseTask(state: EngineState, task: string, phase: string, seat: num
       return;
     }
     case "shensu_play": {
-      if (isShownGeneralSkill(state, p, "shensu") && Object.keys(p.equip).length > 0) {
+      if (isShownGeneralSkill(state, p, "shensu") && (Object.keys(p.equip).length > 0 || (state.ruleset === "gz2027" && p.hand.some(c => CARD_INFO[c.name].category === "equip")))) {
         setPending(state, { tag: "confirm", playerId: seat, title: "神速②", prompt: `是否发动【神速】②：跳过出牌阶段并弃置一张装备牌，视为使用一张无距离限制的【杀】？`, canPass: true, timeoutMs: 20000, data: { action: "shensu_ask", ctx: { seat, stage: "play" } } });
       }
       return;

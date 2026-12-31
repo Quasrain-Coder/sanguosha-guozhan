@@ -1,10 +1,11 @@
+import { skillForDisplay } from "../../engine/data/generals";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import type { ActiveSkillOption, Card, GameCommand, GameView, PlayableCardOption, PlayerView, RoomView } from "../../shared/types";
 import { isPerfectPair } from "../../engine/data/generals";
 import { validatePair2027 } from "../../engine/gz2027/choose2027";
 import { GENERALS as GENERALS_MAP } from "../util";
 import {
-  SKILL_DEFS,
+
   CARD_INFO,
   cardLabel,
   FACTION_LABEL,
@@ -588,10 +589,10 @@ export function GameScreen(props: {
                       {myPlayer.qianhuanCount > 0 ? <span className="mini-zi-line" title={myPlayer.ownQianhuanCards?.map(c => cardLabel(c)).join("、")}>幻：{myPlayer.ownQianhuanCards?.map(c => cardLabel(c)).join("、") || `×${myPlayer.qianhuanCount}`}</span> : null}
                       {myPlayer.soulsInfo.length > 0 ? <span className="mini-zi-line" title={myPlayer.soulsInfo.map(s => `${s.name}(${s.faction})`).join("、")}>魂×{myPlayer.soulsInfo.length}（悬停看明细）</span> : null}
                       {myPlayer.grantedSkills.map(sid => (
-                        <span key={sid} className="badge badge-gold" style={{ fontSize: 10 }} title={SKILL_DEFS[sid]?.desc}>技·{SKILL_DEFS[sid]?.name || sid}</span>
+                        <span key={sid} className="badge badge-gold" style={{ fontSize: 10 }} title={skillForDisplay(sid, game.ruleset === "gz2027")?.desc}>技·{skillForDisplay(sid, game.ruleset === "gz2027")?.name || sid}</span>
                       ))}
                       {myPlayer.tempSkills.map(sid => (
-                        <span key={sid} className="badge badge-green" style={{ fontSize: 10 }} title={SKILL_DEFS[sid]?.desc}>临时·{SKILL_DEFS[sid]?.name || sid}</span>
+                        <span key={sid} className="badge badge-green" style={{ fontSize: 10 }} title={skillForDisplay(sid, game.ruleset === "gz2027")?.desc}>临时·{skillForDisplay(sid, game.ruleset === "gz2027")?.name || sid}</span>
                       ))}
                     </div>
                   ) : null}

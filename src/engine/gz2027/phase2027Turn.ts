@@ -25,12 +25,9 @@ export const AFTER_TURN_TASKS_2027: string[] = [
   "g27_jinxian_turnend",      // 彭羕近陷（你明置此牌的回合结束时）
   "g27_luanchang_turnend",    // 晋司马伦乱常（限定：同势力受伤回合结束令当前回合角色手牌全当万箭）
   "g27_mingfa_turnend",       // 魏羊祜明伐（目标下个回合结束时结算）
-  "g27_xiaoguo_end_turn",     // 乐进骁果（每名其他角色结束阶段！说明书写在“每名其他角色的结束阶段”：在 after_turn 对场上明置骁果的持有者逐个触发）
-  "g27_xijue_xiaoguo_turn",   // 张虎乐綝袭爵②骁果（于对应时机弃1牌发动骁果）
   "fangquan_end",             // 放权（same）
   "xietianzi_end",            // 挟天子（same）
   "qiluan_end",               // 戚乱（same）
-  "fenji_end",                // 奋激（same）
   "g27_zhuihuan_turnend",     // 杨婉追还（回合结束选至多2人）
   "g27_ev_bujinzetui_turnend", // 鏖战事件：不进则退（回合结束未造成伤害失1体力）
   "g27_zongheng_expire_turn",  // 纵横临时技到期清理（直到其下回合结束）
@@ -118,6 +115,7 @@ export function runGz2027StartTurn(state: EngineState, inputSeat: number): void 
   (state as any).prevTurnSeat = state.turnNumber > 0 ? state.currentTurn : -1;
   state.currentTurn = seat;
   state.turnNumber += 1;
+  for (const q of state.players) if (q.strLists) delete q.strLists[`qianxi_${seat}`];
   state.turnStep = "prepare";
   if (p.counters) p.counters.luoyiActive = 0;
   resetTurnStats(p);
@@ -372,7 +370,7 @@ function runAfterTurnTask2027(state: EngineState, task: string, seat: number): v
           damageOther(state, yh.seat, p.seat, 1, { channel: "skill", cardNames: ["明伐"] });
           if (p.hand.length > 0) {
             const r = takeCardsFromPlayer(state, p, [p.hand[0].uid]);
-            giveToPlayer2027(state, yh, r);
+            giveToPlayer2027(state, yh, r, p);
           }
           log(state, `【明伐】结算：${playerLabel(p)}手牌数小于${playerLabel(yh)}，${playerLabel(yh)}对其造成1点伤害并获得其一张手牌！`, "skill");
         }
@@ -380,31 +378,9 @@ function runAfterTurnTask2027(state: EngineState, task: string, seat: number): v
       return;
     }
 
-    case "g27_xiaoguo_end_turn": {
-      // 2027 群狼乐进骁果：每名其他角色的结束阶段，你可以弃置一张手牌对其造成1点伤害，然后其可以弃置一张装备区内的牌回复1点体力
-      if (!p || !p.alive) return;
-      const holders = alivePlayers(state).filter(q => q.seat !== seat && isShownGeneralSkill(state, q, "g27_xiaoguo") && q.hand.length > 0);
-      for (const h of holders) {
-        // 反序压入队列保证按座位顺序询问
-        state.queue.push({ type: "skill_followup", action: "g27_xiaoguo_offer", ctx: { xSeat: h.seat, tSeat: seat } });
-      }
-      return;
-    }
-
-    case "g27_xijue_xiaoguo_turn": {
-      // 张虎乐綝袭爵②：在对应时机（结束阶段）可以弃置一张牌以发动“骁果”
-      if (!p || !p.alive || isShownGeneralSkill(state, p, "g27_xiaoguo")) return; // 已有群狼骁果者不重复
-      const xl = alivePlayers(state).find(q => q.seat !== seat && isShownGeneralSkill(state, q, "g27_xijue") && ownAllCards(q).length > 0);
-      if (xl) {
-        state.queue.push({ type: "skill_followup", action: "g27_xijue_xg_offer", ctx: { xSeat: xl.seat, tSeat: seat } });
-      }
-      return;
-    }
-
     case "fangquan_end":
     case "xietianzi_end":
     case "qiluan_end":
-    case "fenji_end":
       // 复用 V2 对应 after_turn 任务逻辑（调用 V2 内部不可达，故在此派发 V2 阶段的 followup 包装）
       runLegacyV2AfterTurnTaskProxy(state, task, seat);
       return;
@@ -531,12 +507,7 @@ function runLegacyV2AfterTurnTaskProxy(state: EngineState, task: string, seat: n
         });
       }
     }
-  } else if (task === "fenji_end") {
-    const fj = alivePlayers(state).filter(q => isShownGeneralSkill(state, q, "fenji") && q.alive);
-    const targets = fj.length > 0 ? alivePlayers(state).filter(q => q.hand.length === 0) : [];
-    if (fj.length > 0 && targets.length > 0) {
-      pushNext(state, ...targets.map(t => ({ type: "skill_followup", action: "v2_fenji_offer", ctx: { fjSeat: fj[0].seat, targetSeat: t.seat } } as QueueStep)));
-    }
+
   }
 }
 
@@ -611,9 +582,10 @@ registerGz2027Action("g27_xiaoguo_exec", (state, _pid, ctx, input) => {
   if (input.pass || !h || !h.alive || !t || !t.alive || input.cardUids.length === 0) return;
   discardFromDiscard(state, h, input.cardUids);
   log(state, `${playerLabel(h)}发动【骁果】弃一张手牌，对${playerLabel(t)}造成1点伤害`, "skill");
-  damageOther(state, h.seat, t.seat, 1, { channel: "skill", cardNames: ["骁果"] });
-  // 询问目标是否弃装备回1血（若装备区有牌且伤害后仍存活）
-  state.queue.push({ type: "skill_followup", action: "g27_xiaoguo_defend", ctx: { tSeat: t.seat } });
+  pushNext(state,
+    makeDamageStep({ sourceSeat: h.seat, targetSeat: t.seat, amount: 1, nature: "normal", cardUids: [], channel: "skill", cardNames: ["骁果"] }),
+    { type: "skill_followup", action: "g27_xiaoguo_defend", ctx: { tSeat: t.seat } },
+  );
 });
 registerGz2027Followup("g27_xiaoguo_defend", (state, ctx) => {
   const t = state.players[ctx.tSeat];
@@ -654,9 +626,11 @@ registerGz2027Action("g27_xijue_xg_exec", (state, _pid, ctx, input) => {
   const x = state.players[ctx.xSeat], t = state.players[ctx.tSeat];
   if (input.pass || !x || !x.alive || !t || !t.alive || input.cardUids.length === 0) return;
   discardFromDiscard(state, x, input.cardUids);
-  damageOther(state, x.seat, t.seat, 1, { channel: "skill", cardNames: ["骁果"] });
+  pushNext(state,
+    makeDamageStep({ sourceSeat: x.seat, targetSeat: t.seat, amount: 1, nature: "normal", cardUids: [], channel: "skill", cardNames: ["骁果"] }),
+    { type: "skill_followup", action: "g27_xiaoguo_defend", ctx: { tSeat: t.seat } },
+  );
   log(state, `${playerLabel(x)}通过【袭爵】弃牌发动“骁果”对${playerLabel(t)}造成1点伤害`, "skill");
-  state.queue.push({ type: "skill_followup", action: "g27_xiaoguo_defend", ctx: { tSeat: t.seat } });
 });
 
 function discardFromDiscard(state: EngineState, p: PlayerState, uids: string[]): void {

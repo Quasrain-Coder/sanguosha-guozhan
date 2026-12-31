@@ -205,7 +205,7 @@ registerGz2027Action("g27_daoshu_return", (state, playerId, ctx, input) => {
   const c = by.hand.find(x => x.uid === input.option);
   if (c && t && t.alive) {
     const rem = takeCardsFromPlayer(state, by, [c.uid]);
-    giveToPlayer2027(state, t, rem);
+    giveToPlayer2027(state, t, rem, by);
     log(state, `${playerLabel(by)}展示并交给${playerLabel(t)}一张手牌`, "skill");
   }
 });
@@ -267,7 +267,7 @@ registerBtn27({
       taken.push(...rem);
     }
     void sortedByIdx;
-    giveToPlayer2027(state, p, taken);
+    giveToPlayer2027(state, p, taken, t);
     log(state, `${playerLabel(p)}发动【危盟】，获得${playerLabel(t)}${taken.length}张手牌，随后须交给其等量牌`, "skill");
     // 交给其等量牌：弹 choose_cards 选等量手牌
     const giveCount = taken.length;
@@ -291,7 +291,7 @@ registerGz2027Action("g27_weimeng_give_back", (state, playerId, ctx, input) => {
   if (!p || !t) return;
   if (input.cardUids.length > 0) {
     const rem = takeCardsFromPlayer(state, p, input.cardUids);
-    giveToPlayer2027(state, t, rem);
+    giveToPlayer2027(state, t, rem, p);
   }
   // 纵横询问：结算完成后可以让对方获得纵横“危盟”直到其下回合结束
   if (p.alive && t.alive) {
@@ -416,7 +416,7 @@ registerGz2027Followup("g27_fenglve_result", (state, ctx) => {
     // 输（含平局若其赢否）：原文“若其赢，你交给其一张牌”—— 明确 bWin 才交 1 张
     if (ctx.bWin && a.hand.length > 0) {
       const rem = takeCardsFromPlayer(state, a, [a.hand[0].uid]);
-      giveToPlayer2027(state, b, rem);
+      giveToPlayer2027(state, b, rem, a);
       log(state, `【锋略】拼点未赢，${playerLabel(a)}交给${playerLabel(b)}一张牌`, "skill");
     }
   }
@@ -465,7 +465,7 @@ registerGz2027Action("g27_wmzh_give", (state, playerId, ctx, input) => {
   const p = state.players[playerId], t = state.players[ctx.toSeat];
   if (!p || !p.alive || !t || !t.alive) return;
   const uid = input.option && p.hand.some(c => c.uid === input.option) ? input.option : p.hand[p.hand.length - 1]?.uid;
-  if (uid) giveToPlayer2027(state, t, takeCardsFromPlayer(state, p, [uid]));
+  if (uid) giveToPlayer2027(state, t, takeCardsFromPlayer(state, p, [uid]), p);
 });
 
 registerBtn27({
@@ -510,7 +510,7 @@ registerGz2027Followup("g27_flzh_result", (state, ctx) => {
     // 若你输（bWin）你交给其两张牌（平局算未赢？按非名杀原文“若你输，你交给其两张牌”平局不输不交；严格按“若你输”即 bWin）
     if (ctx.bWin && a.hand.length > 0) {
       const n = Math.min(2, a.hand.length);
-      giveToPlayer2027(state, b, takeCardsFromPlayer(state, a, a.hand.slice(0, n).map(c => c.uid)));
+      giveToPlayer2027(state, b, takeCardsFromPlayer(state, a, a.hand.slice(0, n).map(c => c.uid)), a);
       log(state, `【锋略·纵横】拼点输，交给对方 ${n} 张牌`, "skill");
     }
   }
@@ -879,10 +879,10 @@ registerGz2027Followup("g27_weidi_done", (state, ctx) => {
   if (!p || !p.alive || ctx.executed || !t || !t.alive) return;
   const origCount = t.hand.length;
   const rem = takeCardsFromPlayer(state, t, t.hand.map(c => c.uid));
-  giveToPlayer2027(state, p, rem);
+  giveToPlayer2027(state, p, rem, t);
   const backN = Math.floor(origCount / 2);
   const backCards = p.hand.splice(Math.max(0, p.hand.length - backN), backN);
-  giveToPlayer2027(state, t, backCards);
+  giveToPlayer2027(state, t, backCards, p);
   log(state, `【伪帝】${playerLabel(t)}不执行军令，${playerLabel(p)}获得其全部${origCount}张手牌后交给其一半（${backCards.length}张）`, "skill");
 });
 
@@ -938,7 +938,7 @@ registerBtn27({
     // 交给对方（若为装备区牌则先取下手牌）
     const rem = takeCardsFromPlayer(state, p, cardUids);
     const t = state.players[targetSeats[0]];
-    giveToPlayer2027(state, t, rem);
+    giveToPlayer2027(state, t, rem, p);
     drawCards(state, p, 2);
     log(state, `${playerLabel(p)}发动【恃才】展示并交给${playerLabel(t)}一张牌，自己摸了两张牌`, "skill");
   },

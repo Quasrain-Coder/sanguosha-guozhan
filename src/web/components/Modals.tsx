@@ -42,6 +42,7 @@ export function PendingModal(props: {
   const extra = pending.extra || {};
   const [selectedUids, setSelectedUids] = useState<string[]>([]);
   const [selectedTargets, setSelectedTargets] = useState<number[]>([]);
+  const [topCount, setTopCount] = useState((hints.assignCards || []).length);
   const [guanxingOrder, setGuanxingOrder] = useState<string[]>((hints.assignCards || []).map(c => c.uid));
   const now = useNowTick(true);
 
@@ -185,14 +186,16 @@ export function PendingModal(props: {
           return next;
         });
       };
+      const split = extra.arrangement === "guanxing";
+      const takeTwo = extra.arrangement === "xunxun";
       const orderedCards = guanxingOrder.map(id => cards.find(c => c.uid === id)!).filter(Boolean);
       body = (
         <div>
-          <div className="muted mb8">下面从左到右是牌堆顶先后顺序（你会先摸到最左边的牌）：</div>
+          <div className="muted mb8">{takeTwo ? "左侧两张获得，其余置底" : "从左至右排列，左侧为先"}</div>
           <div className="selectable-cards">
             {orderedCards.map((c, idx) => (
               <div key={c.uid} className="choice-card-btn" style={{ width: 110, textAlign: "center" }}>
-                <div style={{ fontWeight: 700 }}>第{idx + 1}张</div>
+                <div style={{ fontWeight: 700 }}>{takeTwo ? (idx < 2 ? "获得" : "置底") : split ? (idx < topCount ? "置顶" : "置底") : "第"}{idx + 1}张</div>
                 <div style={{ margin: "6px 0", fontWeight: 700, color: suitColor(c.suit) === "red" ? "#ff8a80" : "#fff" }}>
                   {SUIT_LABEL[c.suit]}{rankLabel(c.rank)} {cardLabel(c)}
                 </div>
@@ -204,8 +207,15 @@ export function PendingModal(props: {
             ))}
           </div>
           <div className="modal-actions" style={{ justifyContent: "flex-start" }}>
-            <button className="btn btn-primary" onClick={() => send({ kind: "answer", order: guanxingOrder })}>按此顺序放牌堆顶</button>
-            <button className="btn" onClick={() => send({ kind: "answer", option: "bottom" })}>全部放到牌堆底</button>
+            {split && <label>置顶
+              <select value={topCount} onChange={e => setTopCount(Number(e.target.value))}>
+                {Array.from({ length: cards.length + 1 }, (_, n) => <option key={n} value={n}>{n} 张</option>)}
+              </select>，其余置底
+            </label>}
+            <button className="btn btn-primary" onClick={() => send({ kind: "answer", order: guanxingOrder, topCount: split ? topCount : undefined })}>
+              {takeTwo ? "获得前两张，其余置底" : split ? "确认排列" : "按此顺序放牌堆顶"}
+            </button>
+            {!extra.arrangement && <button className="btn" onClick={() => send({ kind: "answer", option: "bottom" })}>全部放到牌堆底</button>}
           </div>
         </div>
       );

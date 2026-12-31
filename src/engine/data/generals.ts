@@ -228,6 +228,15 @@ export const ZHULIAN_PAIRS: [string, string][] = [
 import { G27_GENERALS, G27_SKILL_DEFS } from "../gz2027/data2027";
 Object.assign(GENERALS, G27_GENERALS);
 Object.assign(SKILL_DEFS, G27_SKILL_DEFS);
+import { skillText2027 } from "../gz2027/skillText2027";
+
+export function skillForDisplay(id: string, is2027: boolean): SkillDef {
+  const skill = SKILL_DEFS[id];
+  const desc = is2027 && skillText2027[id];
+  if (!desc) return skill;
+  return { ...skill, desc, name: id === "xunxun" ? "恂恂" : skill.name };
+}
+
 import { G27_ZHULIAN_PAIRS } from "../gz2027/zhulian2027";
 for (const pair of G27_ZHULIAN_PAIRS) ZHULIAN_PAIRS.push(pair);
 

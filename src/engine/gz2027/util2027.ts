@@ -53,16 +53,20 @@ export function takeSelectedCardNow(state: EngineState, target: PlayerState, rec
 }
 
 // 2027 交给牌（尊重空城 overflow 规则）
-export function giveToPlayer2027(state: EngineState, target: PlayerState, cards: Card[]): void {
+export function giveToPlayer2027(state: EngineState, target: PlayerState, cards: Card[], from?: PlayerState): void {
   if (cards.length === 0 || !target.alive) {
     addToDiscard(state, cards);
     return;
   }
-  if (isShownGeneralSkill(state, target, "kongcheng") && state.currentTurn !== target.seat && state.turnStep !== "draw") {
+  if (from && from !== target && !target.hand.length && isShownGeneralSkill(state, target, "kongcheng") && state.currentTurn !== target.seat) {
     target.overflow.push(...cards);
     log(state, `${playerLabel(target)}【空城】：将${cards.length}张牌置于武将牌上`, "skill");
   } else {
     target.hand.push(...cards);
+    if (from?.alive && from !== target && cards.length >= 2 && isShownGeneralSkill(state, target, "enyuan")) {
+      drawCards(state, from, 1);
+      log(state, `【恩怨】${playerLabel(from)}摸一张牌`, "skill");
+    }
   }
   bump(state);
 }

@@ -1,3 +1,4 @@
+import { giveToPlayer2027 } from "./gz2027/util2027";
 import type { Card, CardName } from "../shared/types";
 import { CARD_INFO, cardFullLabel, cardLabel } from "./data/cards";
 import { makeDamageStep, pushNext, setPending, healPlayer, loseHp } from "./flow";
@@ -153,7 +154,9 @@ export function executeActiveSkill(
       p.rendeGivenTo.push(target.seat);
       p.rendeGivenTotal += removed.length;
       // 交给目标（可能触发对方空城扣置）
-      if (isShownGeneralSkill(state, target, "kongcheng") && state.currentTurn !== target.seat) {
+      if (state.ruleset === "gz2027") {
+        giveToPlayer2027(state, target, removed, p);
+      } else if (isShownGeneralSkill(state, target, "kongcheng") && state.currentTurn !== target.seat) {
         target.overflow.push(...removed);
         log(state, `${playerLabel(target)}【空城】：将${removed.length}张牌置于武将牌上`, "skill");
       } else {

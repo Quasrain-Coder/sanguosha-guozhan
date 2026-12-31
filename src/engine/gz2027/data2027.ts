@@ -2197,7 +2197,7 @@ export const G27_SKILL_DEFS: Record<string, SkillDef> = {
   "g27_duanbing": {
     "id": "g27_duanbing",
     "name": "短兵",
-    "kind": "lock",
+    "kind": "trigger",
     "desc": "你使用【杀】时，可以额外指定一个距离为1的目标。"
   },
   "g27_jushou": {
@@ -2592,7 +2592,7 @@ export const G27_SKILL_DEFS: Record<string, SkillDef> = {
   "g27_qiuan": {
     "id": "g27_qiuan",
     "name": "求安",
-    "desc": "当你受到伤害时，若你没有“函”，你可以将造成伤害的一张实体牌置于你的武将牌上，称为“函”，然后防止此伤害。",
+    "desc": "当你受到伤害时，你可以将造成伤害的牌置于你的武将牌上，称为“函”（至多一张），然后防止此伤害。",
     "kind": "trigger"
   },
   "g27_liangfan": {
@@ -3056,7 +3056,7 @@ export const G27_SKILL_DEFS: Record<string, SkillDef> = {
   "g27_lvxian": {
     "id": "g27_lvxian",
     "name": "履险",
-    "desc": "主将技，当你每回合首次受到伤害后，你可以摸上回合（不能为你的回合）你失去的牌数的牌（上回合失去的牌数记录全局变量lastTurnLostCardCount，若上回合为你自己回合则按规则不摸）。",
+    "desc": "主将技，当你每回合首次受到伤害后，你可以摸上回合（不能为你的回合）你失去的牌数的牌。",
     "kind": "trigger"
   },
   "g27_yingwei": {
@@ -3086,7 +3086,7 @@ export const G27_SKILL_DEFS: Record<string, SkillDef> = {
   "g27_shouyue_liu": {
     "id": "g27_shouyue_liu",
     "name": "授钺",
-    "desc": "君主技，你拥有“五虎将大旗”。（五虎将大旗效果见 rules-cards-events.json）",
+    "desc": "君主技，你拥有“五虎将大旗”。",
     "kind": "lock"
   },
   "g27_zhangwu_liu": {

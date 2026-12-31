@@ -341,10 +341,10 @@ export function performGuanxingNow(state: EngineState, seat: number): void {
       tag: "guanxing",
       playerId: seat,
       title: "观星",
-      prompt: `观看牌堆顶 ${cards.length} 张牌${yizhiBoost ? "（遗志强化观星至5张）" : ""}：可调整顺序置顶，或全部置于牌堆底`,
+      prompt: `观看牌堆顶 ${cards.length} 张牌${yizhiBoost ? "（遗志强化观星至5张）" : ""}：可调整顺序并选择置顶或置底`,
       canPass: true,
       timeoutMs: 30000,
-      data: { cards },
+      data: { cards, arrangement: state.ruleset === "gz2027" ? "guanxing" : undefined },
     });
   }
 }

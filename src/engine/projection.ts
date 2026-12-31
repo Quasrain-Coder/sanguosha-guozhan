@@ -11,7 +11,7 @@ import type {
   PublicFaction,
 } from "../shared/types";
 import { CARD_INFO, cardLabel } from "./data/cards";
-import { FACTION_LABEL, GENERALS, SKILL_DEFS } from "./data/generals";
+import { FACTION_LABEL, GENERALS, SKILL_DEFS, skillForDisplay } from "./data/generals";
 import { isV2ActiveButton, V2_ACTIVE_BUTTONS, describeV2ActiveButton } from "./v2/activeSkillsV2";
 import { getAllQueues, getSiegeRelations } from "./v2/relations";
 import { canShaMultipleTargets } from "./v2/hooksV2";
@@ -297,6 +297,7 @@ function buildPendingView(
         extra.count = d.count;
         break;
       case "guanxing":
+        extra.arrangement = d.arrangement;
         hints.assignCards = (d.cards as Card[]).map(c => ({ ...c }));
         break;
       case "tuxi":
@@ -405,7 +406,7 @@ function buildSelfControls(state: EngineState, seat: number, actionSeat: number 
 }
 
 function describeActiveSkill(state: EngineState, p: PlayerState, sid: string): ActiveSkillOption {
-  const def = SKILL_DEFS[sid];
+  const def = skillForDisplay(sid, state.ruleset === "gz2027");
   const base: ActiveSkillOption = {
     skillId: sid,
     name: def.name,
@@ -525,7 +526,7 @@ function buildPlayableOptions(state: EngineState, p: PlayerState, out: PlayableC
   }
   const directPool = [...p.hand, ...(p.muniuCards ?? [])];
   for (const name of singleDirectNames) {
-    const directCards = directPool.filter(c => c.name === name);
+    const directCards = directPool.filter(c => isBeiluanSha(state, p, c) ? name === "sha" : c.name === name);
     for (const c of directCards) {
       // 检查通用校验（不带目标先验基础条件？validatePlayCard 会验目标，这里先枚举目标算合法目标集）
       const targets = computeValidTargets(state, p.seat, [c.uid], name);
@@ -537,7 +538,7 @@ function buildPlayableOptions(state: EngineState, p: PlayerState, out: PlayableC
       }
       pushPlayOption(state, p, out, {
         cardName: name,
-        label: cardLabel(c),
+        label: isBeiluanSha(state, p, c) ? "备乱·杀" : cardLabel(c),
         cardUids: [c.uid],
         allCompatibleUids: [c.uid],
         targetSeats: targets,
@@ -692,7 +693,7 @@ import { validatePlayCard, validateRecast } from "./query";
 import { isV2Engine } from "./v2/meta";
 import { describeGz2027Buttons } from "./gz2027/active2027";
 import { isNewTrick2027 } from "./gz2027/tricks2027";
-import { getExtraPlayableOptions2027, maxShaTargets2027 } from "./gz2027/play2027";
+import { isBeiluanSha, getExtraPlayableOptions2027, maxShaTargets2027 } from "./gz2027/play2027";
 import { AOZHAN_EVENT_INFO_2027 } from "./gz2027/choose2027";
 import { pubFaction2027, isYexinjiaCamp2027, isSmallFactionPlayer2027 } from "./gz2027/state2027";
 

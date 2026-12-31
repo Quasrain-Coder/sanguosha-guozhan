@@ -30,6 +30,8 @@ function attackRangeOfSafe(state: EngineState, seat: number): number {
 export function isHandCardBanned(state: EngineState, p: PlayerState, card: Card): boolean {
   if (p.flags.noHandUntilTurnEnd) return true;
   const col = cardColor(state, card, p);
+  if (state.ruleset === "gz2027" && p.strLists && state.players.some(q =>
+    q.alive && p.strLists?.[`qianxi_${q.seat}`]?.[0] === col)) return true;
   if (col === "red" && p.flags.forbidRedHand) return true;
   if (col === "black" && p.flags.forbidBlackHand) return true;
   if (state.ruleset === "gz2027" && p.flags.banBlackCardsUntilTurnEnd && col === "black") return true;
@@ -47,7 +49,7 @@ export function canShaMultipleTargets(state: EngineState, p: PlayerState): boole
 // 检查单个杀目标的距离合法性（支持短兵额外 1 距离目标和天义无距离）
 export function shaTargetDistanceOkV2(state: EngineState, p: PlayerState, t: PlayerState, cards: Card[], skillId?: string, isExtraTarget = false): boolean {
   if (p.flags.tianyiBuff) return true; // 天义胜利无距离限制
-  if (cards.length === 1 && cardSuitFor(state, cards[0], p) === "diamond" && isShownGeneralSkill(state, p, "wusheng")) return true;
+  if (state.ruleset !== "gz2027" && cards.length === 1 && cardSuitFor(state, cards[0], p) === "diamond" && isShownGeneralSkill(state, p, "wusheng")) return true;
   if (isShownGeneralSkill(state, p, "liegong") && t.hand.length <= p.hand.length) return true;
   const d = distanceBetween(state, p.seat, t.seat);
   const wname = p.equip.weapon?.name as CardName | undefined;
