@@ -1,3 +1,4 @@
+import { submitWindow } from "./responseWindow";
 import type { GameCommand } from "../shared/types";
 import "./gz2027/active2027";
 import "./gz2027/phase2027Tasks";
@@ -28,6 +29,16 @@ export type { EngineState } from "./types";
 
 // 超时或托管自动作答：优先 botAnswer；若意外不合法，使用投影 hints 做确定性兜底，绝不卡死
 export function autoAnswerForSeat(state: EngineState, seat: number, opts?: DispatchOptions, tune?: Partial<AiTune>): { ok: boolean; usedFallback: boolean; reason?: string } {
+  const w = state.pending?.window;
+  if (w) {
+    if (!w.seats.includes(seat) || w.replies[seat]) return { ok: false, usedFallback: false };
+    const cmd = botAnswer(state, seat, tune);
+    const first = (cmd.kind === "answer" || cmd.kind === "pass")
+      && submitWindow(state, seat, { ...cmd, windowId: w.id }, true).ok;
+    const ok = first || submitWindow(state, seat, { kind: "pass", windowId: w.id }, true).ok;
+    if (ok && opts?.autoAdvance !== false) advance(state);
+    return { ok, usedFallback: !first };
+  }
   if (!state.pending || state.pending.playerId !== seat) return { ok: false, usedFallback: false };
   const primary = botAnswer(state, seat, tune);
   const r1 = dispatch(state, seat, primary, opts);
@@ -108,7 +119,7 @@ export function autoStepForSeat(state: EngineState, seat: number, opts?: Dispatc
   }
 
   if (state.pending) {
-    if (state.pending.playerId !== seat) return { acted: false };
+    if (!state.pending.window && state.pending.playerId !== seat) return { acted: false };
     const res = autoAnswerForSeat(state, seat, opts, tune);
     return { acted: res.ok, usedFallback: res.usedFallback, reason: res.reason };
   }
@@ -139,6 +150,8 @@ export function findAutoSeat(state: EngineState): number | null {
     return null;
   }
   if (state.pending) {
+    const w = state.pending.window;
+    if (w) return w.seats.find(s => !w.replies[s] && (state.players[s].isBot || state.players[s].autoPlay)) ?? null;
     const s = state.pending.playerId;
     const p = state.players[s];
     if (p && (p.isBot || p.autoPlay)) return s;

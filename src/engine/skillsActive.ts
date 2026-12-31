@@ -14,7 +14,6 @@ import {
   takeCardsFromPlayer,
 } from "./helpers";
 import { buildShaContext, openWugu } from "./cardsFlow";
-import { canPlayerHelpDying } from "./damageFlow";
 import type { EngineState, QueueStep } from "./types";
 import { validateActiveSkill } from "./query";
 import { isV2ActiveButton, executeV2ActiveButton } from "./v2/activeSkillsV2";

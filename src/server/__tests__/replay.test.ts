@@ -1,3 +1,4 @@
+import { settleWindow } from "../../engine/responseWindow";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import fs from "node:fs";
 import os from "node:os";
@@ -86,7 +87,14 @@ describe("Replay 录像录制与回放接口", () => {
       advance(g);
       room.broadcastViews();
       if ((g.phase as string) === "over") break;
-      if (g.pending) {
+      if (g.pending?.window) {
+        const w = g.pending.window;
+        settleWindow(g);
+        for (const seat of w.seats) {
+          if (g.pending?.window !== w) break;
+          if (!w.replies[seat]) expect(autoAnswerForSeat(g, seat).ok).toBe(true);
+        }
+      } else if (g.pending) {
         const r = dispatch(g, g.pending.playerId, botAnswer(g, g.pending.playerId) as any, { autoAdvance: true });
         if (!r.ok) autoAnswerForSeat(g, g.pending.playerId, { autoAdvance: true });
       } else if (g.turnStep === "play" && g.queue.length === 0 && g.players[g.currentTurn]?.alive) {

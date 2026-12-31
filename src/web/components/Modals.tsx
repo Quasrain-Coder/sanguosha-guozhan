@@ -348,6 +348,7 @@ export function PendingModal(props: {
           </div>
           <div className="modal-actions" style={{ justifyContent: "flex-start" }}>
             {extra.canMarkZhulian ? <button className="btn btn-primary" onClick={() => send({ kind: "answer", option: "mark_zhulian" })}>移去珠联璧合标记当【桃】</button> : null}
+            {extra.canMarkYexinjia ? <button className="btn btn-primary" onClick={() => send({ kind: "answer", option: "mark_yexinjia" })}>野心家标记当桃</button> : null}
             {extra.canNiepan ? <button className="btn btn-primary" style={{ background: "linear-gradient(180deg,#8b5cf6,#6d28d9)", color: "#fff" }} onClick={() => send({ kind: "answer", option: "niepan" })}>发动限定技【涅槃】（回3摸3）</button> : null}
             <button className="btn btn-danger" onClick={() => send({ kind: "pass" })}>不救援 / 放弃</button>
           </div>

@@ -1,3 +1,7 @@
+import { canXiaoceAsWuxie2027, triggerXiaoceAfterWuxie2027 } from "./gz2027/specialSkills2027";
+import { canUseKanpo } from "./v2/relations";
+import { rescueOptions } from "./rescue";
+import { advanceDyingAsk2027 } from "./gz2027/dying2027";
 import type { Card, CardName, EquipSlot, GameCommand } from "../shared/types";
 import { CARD_INFO, cardFullLabel, cardLabel } from "./data/cards";
 import { GENERALS } from "./data/generals";
@@ -13,7 +17,6 @@ import {
   distanceBetween,
   drawCards,
   isShownGeneralSkill,
-  isWanshaRestricted,
   log,
   nextAliveSeat,
   playerLabel,
@@ -197,20 +200,25 @@ export function answerPrompt(state: EngineState, playerId: number, cmd: PromptAn
       if (uids.length !== 1) return { ok: false, reason: "请选择一张无懈可击" };
       const allowed = getResponseAllowedUids(state, playerId, "wuxie");
       if (!allowed.includes(uids[0])) return { ok: false, reason: "所选牌不是有效的无懈可击" };
-      const c = [...me.hand, ...(me.muniuCards || [])].find(x => x.uid === uids[0]);
+      const c = [...me.hand, ...(me.muniuCards || []), ...Object.values(me.equip)].find(x => x?.uid === uids[0]);
       if (!c) return { ok: false, reason: "找不到该牌" };
       state.pending = null;
+      const xiaoce = state.ruleset === "gz2027" && c.name !== "wuxie" &&
+        !(me.hand.includes(c) && canUseKanpo(state, me) && cardColor(state, c, me) === "black") &&
+        canXiaoceAsWuxie2027(state, me, uids);
       takePlayedCards(state, me, [c.uid]);
       addToDiscard(state, [c]);
       showResponse(state, me, "wuxie", [c]);
       ctx.negations += 1;
+      (ctx.chain ??= []).push(playerId);
       ctx.passesInRow = 0;
-      const useFaction = !!c.guo && ctx.multiTarget && answerCmd?.option === "faction";
+      const useFaction = !!c.guo && ctx.multiTarget && ctx.negations === 1 && answerCmd?.option === "faction";
       ctx.wuxieFactionChoice = useFaction;
-      if (useFaction) ctx.sawGuoFaction = true;
+      if (ctx.negations === 1) ctx.sawGuoFaction = useFaction;
       log(state, `${playerLabel(me)}打出【${c.guo ? "无懈可击·国" : "无懈可击"}】${useFaction ? "（对势力使用！）" : ""}`, "play");
       ctx.cursorSeat = nextAliveSeat(state, me.seat);
       pushNext(state, { type: "wuxie_loop", ctx });
+      if (xiaoce) triggerXiaoceAfterWuxie2027(state, me.seat, uids);
       return { ok: true };
     }
 
@@ -444,77 +452,50 @@ export function answerPrompt(state: EngineState, playerId: number, cmd: PromptAn
     case "dying_save": {
       const { dyingSeat, sourceSeat, askedSeats, ev } = pending.data;
       const dyingP = state.players[dyingSeat];
+      const resume = state.ruleset === "gz2027" ? advanceDyingAsk2027 : isV2Engine(state) ? advanceV2DyingAsk : advanceDyingAsk;
       if (isPass) {
         state.pending = null;
-        if (isV2Engine(state)) advanceV2DyingAsk(state, dyingSeat, sourceSeat, askedSeats, ev);
-        else advanceDyingAsk(state, dyingSeat, sourceSeat, askedSeats, ev);
+        resume(state, dyingSeat, sourceSeat, askedSeats, ev);
         return { ok: true };
       }
-      // 涅槃
-      if (answerCmd?.option === "niepan") {
-        if (me.seat !== dyingSeat || !isShownGeneralSkill(state, me, "niepan") || me.limitedUsed.includes("niepan")) {
-          return { ok: false, reason: "当前不能发动涅槃" };
-        }
+      const choices = rescueOptions(state, playerId, dyingSeat);
+      const option = answerCmd?.option;
+      if (option === "niepan") {
+        if (!choices.canNiepan) return { ok: false, reason: "当前不能发动涅槃" };
         state.pending = null;
         me.limitedUsed.push("niepan");
-        const allCards: Card[] = [
-          ...me.hand.splice(0),
-          ...(Object.values(me.equip).filter(Boolean) as Card[]),
-          ...me.judge.splice(0).map(restoreJudgeCard),
-          ...me.overflow.splice(0),
-        ];
+        const cards = [...me.hand.splice(0), ...(Object.values(me.equip).filter(Boolean) as Card[]),
+          ...me.judge.splice(0).map(restoreJudgeCard), ...me.overflow.splice(0), ...(me.muniuCards?.splice(0) ?? [])];
         me.equip = {};
-        // 复原武将牌：解除连环并翻回正面
         me.chained = false;
         me.turnedOver = false;
-        addToDiscard(state, allCards);
+        addToDiscard(state, cards);
         me.hp = Math.min(me.maxHp, 3);
         drawCards(state, me, 3);
         log(state, `【涅槃】${playerLabel(me)}弃置所有牌复原武将，体力回复至${me.hp}并摸三张牌！`, "skill");
-        advanceDyingAsk(state, dyingSeat, sourceSeat, [], ev);
-        return { ok: true };
-      }
-      // 珠联璧合标记当桃（官方规则：仅自己濒死时可用）
-      if (answerCmd?.option === "mark_zhulian") {
-        if (me.seat !== dyingSeat) {
-          return { ok: false, reason: "珠联璧合标记只能在自己濒死时当【桃】使用" };
-        }
-        if (isWanshaRestricted(state, playerId, dyingSeat)) {
-          return { ok: false, reason: "完杀生效中，除贾诩与濒死者本人外不能使用【桃】（含标记视为桃）" };
-        }
-        if (state.aozhan) return { ok: false, reason: "鏖战模式下【桃】不能用来回复体力（标记当桃不可用）" };
-        if (me.marks.zhulian <= 0 && me.marks.yexinjia <= 0) return { ok: false, reason: "没有可用的珠联璧合标记" };
+      } else if (option === "mark_zhulian" || option === "mark_yexinjia") {
+        const wild = option === "mark_yexinjia";
+        if (!(wild ? choices.canMarkYexinjia : choices.canMarkZhulian)) return { ok: false, reason: "该标记当前无法用于自救" };
         state.pending = null;
-        if (me.marks.zhulian > 0) me.marks.zhulian -= 1;
-        else me.marks.yexinjia -= 1;
-        dyingP.hp += 1;
-        log(state, `${playerLabel(me)}移去一枚【珠联璧合】标记视为【桃】，${playerLabel(dyingP)}回复1点体力（当前${dyingP.hp}）`, "skill");
-        if (isV2Engine(state)) { if (state.ruleset !== "gz2027" && me.seat !== dyingSeat && isShownGeneralSkill(state, dyingP, "enyuan") && me.alive) drawCards(state, me, 1); advanceV2DyingAsk(state, dyingSeat, sourceSeat, [], ev); } else advanceDyingAsk(state, dyingSeat, sourceSeat, [], ev);
-        return { ok: true };
-      }
-      const uids = answerCmd?.cardUids ?? [];
-      if (uids.length !== 1) return { ok: false, reason: "请选择一张【桃】打出救援" };
-      const found = me.hand.find(c => c.uid === uids[0]);
-      const isJiuSelf = me.seat === dyingSeat && found && found.name === "jiu";
-      if (!isJiuSelf && isWanshaRestricted(state, playerId, dyingSeat)) {
-        return { ok: false, reason: "完杀生效中，只有贾诩本人或濒死者本人能使用【桃】（酒自救不受限）" };
-      }
-      const allowedTao = getResponseAllowedUids(state, playerId, "tao", { dyingSeat });
-      if (!isJiuSelf && !allowedTao.includes(uids[0])) return { ok: false, reason: "该牌不能用于救援（需桃，或急救红牌/珠联标记）" };
-      state.pending = null;
-      const removed = takeCardsFromPlayer(state, me, uids);
-      addToDiscard(state, removed);
-      dyingP.hp += 1;
-      showResponse(state, me, isJiuSelf ? "jiu" : "tao", removed);
-      const labelText = isJiuSelf ? "【酒】" : "【桃】";
-      log(state, `${playerLabel(me)}打出${labelText}救援，${playerLabel(dyingP)}体力回复至 ${dyingP.hp}`, "skill");
-      if (isV2Engine(state)) {
-        if (!isJiuSelf && state.ruleset !== "gz2027" && me.seat !== dyingSeat && isShownGeneralSkill(state, dyingP, "enyuan") && me.alive) {
+        me.marks[wild ? "yexinjia" : "zhulian"]--;
+        dyingP.hp++;
+        log(state, `${playerLabel(me)}移去一枚【${wild ? "野心家" : "珠联璧合"}】标记视为【桃】，回复至${dyingP.hp}点体力`, "skill");
+      } else {
+        const uids = answerCmd?.cardUids ?? [];
+        if (uids.length !== 1 || !choices.allowed.includes(uids[0])) return { ok: false, reason: "该牌不能用于救援" };
+        state.pending = null;
+        const removed = takePlayedCards(state, me, uids);
+        const wine = playerId === dyingSeat && (removed[0].name === "jiu" || (state.aozhan && removed[0].name === "tao"));
+        addToDiscard(state, removed);
+        dyingP.hp++;
+        showResponse(state, me, wine ? "jiu" : "tao", removed);
+        log(state, `${playerLabel(me)}打出【${wine ? "酒" : "桃"}】救援，${playerLabel(dyingP)}体力回复至 ${dyingP.hp}`, "skill");
+        if (state.ruleset === "v2" && me.seat !== dyingSeat && isShownGeneralSkill(state, dyingP, "enyuan") && me.alive) {
           drawCards(state, me, 1);
-          log(state, `【恩怨】对你使用桃救援的角色摸了1张牌`, "skill");
+          log(state, "【恩怨】对你使用桃救援的角色摸了1张牌", "skill");
         }
-        advanceV2DyingAsk(state, dyingSeat, sourceSeat, [], ev);
-      } else advanceDyingAsk(state, dyingSeat, sourceSeat, [], ev);
+      }
+      resume(state, dyingSeat, sourceSeat, [], ev);
       return { ok: true };
     }
 

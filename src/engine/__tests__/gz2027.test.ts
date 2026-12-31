@@ -313,7 +313,7 @@ describe("2027 国战典藏版：鏖战桃只能当酒与 5 张鏖战事件", ()
     const tao2 = c("tao", "heart", 9);
     p.hand.push(tao2); // 自救用桃：鏖战下桃只能当酒由濒死本人使用
     stateSetDyingWithWine(s, 0);
-    // 求桃会先从头按顺序询问（座位0本人第一个有救援能力 -> 弹给本人 choose_cards）
+    // 求桃会先从头按顺序询问（座位0本人第一个有救援能力 -> 弹给本人 dying_save）
     expect(s.pending).toBeTruthy();
     expect(s.pending?.playerId).toBe(0);
     const uidsAllowed = s.pending!.data.allowedCardUids as string[];

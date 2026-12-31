@@ -1,3 +1,4 @@
+import { askForRescue } from "./rescue";
 import type { Card } from "../shared/types";
 import { makeDamageStep, pushNext, setPending } from "./flow";
 import {
@@ -10,7 +11,6 @@ import {
   distanceBetween,
   drawCards,
   factionText,
-  isWanshaRestricted,
   isShownGeneralSkill,
   log,
   nextAliveSeat,
@@ -20,20 +20,8 @@ import {
   takeCardsFromPlayer,
   trueFactionOf,
 } from "./helpers";
-import { getResponseAllowedUids } from "./query";
 import { runV2DamageStep, applyV2DamageNumbers, runV2Dying, runV2Death } from "./v2/damageV2";
 import type { DamageEvent, EngineState, PlayerState, QueueStep } from "./types";
-
-// 判断某玩家是否能为 dyingSeat 提供救援（桃/酒自救/急救/珠联标记自救/涅槃）
-export function canPlayerHelpDying(state: EngineState, helper: PlayerState, dyingSeat: number): boolean {
-  if (!helper.alive) return false;
-  if (!isWanshaRestricted(state, helper.seat, dyingSeat) && getResponseAllowedUids(state, helper.seat, "tao", { dyingSeat }).length > 0) return true;
-  if (helper.seat === dyingSeat && helper.hand.some(c => c.name === "jiu")) return true;
-  // 珠联璧合标记：官方规则仅在自己处于濒死状态时可当【桃】使用（鏖战模式下不可用）
-  if (helper.seat === dyingSeat && !state.aozhan && !isWanshaRestricted(state, helper.seat, dyingSeat) && (helper.marks.zhulian > 0 || helper.marks.yexinjia > 0)) return true;
-  if (helper.seat === dyingSeat && isShownGeneralSkill(state, helper, "niepan") && !helper.limitedUsed.includes("niepan")) return true;
-  return false;
-}
 
 import { runGz2027DamageStep, applyGz2027DamageNumbers } from "./gz2027/damage2027";
 import { runDying2027 } from "./gz2027/dying2027";
@@ -225,35 +213,7 @@ export function advanceDyingAsk(
     bump(state);
     return;
   }
-
-  // 官方规则：首轮从当前回合角色开始按行动顺序依次询问；救援后重新从当前回合角色开始
-  let startSearch = state.currentTurn;
-  if (askedSeats.length > 0) {
-    startSearch = nextAliveSeat(state, askedSeats[askedSeats.length - 1]);
-  } else {
-    startSearch = state.currentTurn;
-  }
-  const order = aliveSeatsFrom(state, startSearch);
-  for (const seat of order) {
-    const helper = state.players[seat];
-    if (askedSeats.includes(seat)) continue;
-    if (canPlayerHelpDying(state, helper, dyingSeat)) {
-      const nextAsked = [...askedSeats, seat];
-      setPending(state, {
-        tag: "dying_save",
-        playerId: seat,
-        title: "濒死救援",
-        prompt: `${playerLabel(dyingP)}濒死（体力 ${dyingP.hp}）！${seat === dyingSeat ? "你可以对自己使用【桃】或【酒】" : "你可以打出【桃】救援"}${seat === dyingSeat && (helper.marks.zhulian > 0 || helper.marks.yexinjia > 0) ? "（也可用珠联璧合标记当桃）" : ""}${seat === dyingSeat && isShownGeneralSkill(state, helper, "niepan") && !helper.limitedUsed.includes("niepan") ? "（或发动限定技【涅槃】）" : ""}`,
-        canPass: true,
-        timeoutMs: 20000,
-        data: { dyingSeat, sourceSeat, askedSeats: nextAsked, ev },
-      });
-      return;
-    }
-  }
-
-  // 无人可救或所有人都已放弃 → 死亡
-  pushNext(state, { type: "death", ev });
+  askForRescue(state, dyingSeat, sourceSeat, askedSeats, ev);
 }
 
 export function runDeath(state: EngineState, ev: DamageEvent): void {

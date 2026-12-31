@@ -42,7 +42,8 @@ export function HandResponseBar(props: {
   const showGuoChoice = pending.tag === "wuxie" && !!selCard?.guo && !!extra.multiTarget;
 
   const passLabel =
-    pending.tag === "sha_response" ? "不出闪（承受此杀）"
+    pending.tag === "wuxie" ? "不出无懈"
+      : pending.tag === "sha_response" ? "不出闪（承受此杀）"
       : pending.tag === "dying_save" ? "不救援 / 放弃"
         : pending.title === "借刀杀人" ? "不出杀（交出武器）"
           : pending.tag === "aoe_response" || pending.tag === "duel_response" ? "不打出"
@@ -51,7 +52,7 @@ export function HandResponseBar(props: {
   const preOpts: { slot: number; label: string }[] = extra.preOpts || [];
 
   return (
-    <div className="hand-resp-bar">
+    <div className={pending.window ? "hand-resp-bar shared-response" : "hand-resp-bar"}>
       <div className="hand-resp-head">
         <span className="hand-resp-title">⚔ {pending.title}</span>
         {secs !== null ? <span className="badge badge-gold">{secs}s</span> : null}
@@ -59,7 +60,9 @@ export function HandResponseBar(props: {
       </div>
       <div className="hand-resp-actions">
         <span className="hand-resp-hint">
-          {allowed.length > 0
+          {pending.window?.kind === "rescue" ? (allowed.length ? "点牌预选，按座次结算" : "可用自救技能")
+            : pending.window?.kind === "wuxie" ? "首张有效"
+            : allowed.length > 0
             ? (isMulti ? `在下方手牌区点选 ${minC === maxC ? minC : `${minC}~${maxC}`} 张（已选 ${selectedUids.length}）` : "直接点下方发光的手牌即可打出")
             : "没有可用的牌"}
         </span>
@@ -73,6 +76,9 @@ export function HandResponseBar(props: {
         ) : null}
         {extra.canMarkZhulian ? (
           <button className="btn btn-sm btn-primary" onClick={() => onSend({ kind: "answer", option: "mark_zhulian" })}>珠联标记当桃</button>
+        ) : null}
+        {extra.canMarkYexinjia ? (
+          <button className="btn btn-sm btn-primary" onClick={() => onSend({ kind: "answer", option: "mark_yexinjia" })}>野心家标记当桃</button>
         ) : null}
         {extra.canNiepan ? (
           <button className="btn btn-sm btn-primary" onClick={() => onSend({ kind: "answer", option: "niepan" })}>发动【涅槃】</button>

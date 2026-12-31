@@ -41,9 +41,15 @@ export function GameScreen(props: {
   gameError?: { text: string; ts: number } | null;
   onWatchRoomReplay?: () => void;
 }) {
-  const { room, onGameCmd, onRoomCmd } = props;
+  const { room, onRoomCmd } = props;
   const game = room.game!;
   const mySeat = room.mySeat;
+  const windowId = game.pending?.window?.id;
+  function onGameCmd(cmd: GameCommand) {
+    if (windowId !== undefined && (cmd.kind === "answer" || cmd.kind === "pass")) {
+      props.onGameCmd({ ...cmd, windowId });
+    } else props.onGameCmd(cmd);
+  }
   const myPlayer = mySeat !== null ? game.players[mySeat] : undefined;
   const isHost = room.hostSeat !== null && room.hostSeat === mySeat;
 
@@ -86,6 +92,7 @@ export function GameScreen(props: {
   const myPending = game.pending && game.pending.playerId === mySeat ? game.pending : null;
   const ownedUidSet = useMemo(() => new Set<string>([
     ...(myPlayer?.hand ?? []).map(c => c.uid),
+    ...(myPlayer?.ownMuniuCards ?? []).map(c => c.uid),
     ...((Object.values(myPlayer?.equip ?? {}).filter(Boolean) as Card[]).map(c => c.uid)),
   ]), [myPlayer]);
   // 仅当所有候选牌都在手牌/装备区时才走内联选牌，否则回退弹窗，避免出现点不到牌的死锁
@@ -100,7 +107,7 @@ export function GameScreen(props: {
     [handPickPending]
   );
   const [respUids, setRespUids] = useState<string[]>([]);
-  const pendingKey = myPending ? `${myPending.tag}_${myPending.playerId}_${myPending.deadline}_${game.turnNumber}` : "";
+  const pendingKey = myPending ? `${myPending.tag}_${windowId}_${myPending.playerId}_${myPending.deadline}_${game.turnNumber}` : "";
   useEffect(() => { setRespUids([]); }, [pendingKey]);
 
   const handleHandPickClick = (uid: string) => {
@@ -113,7 +120,7 @@ export function GameScreen(props: {
 
     // 无懈可击：普通无懈单击即出；多目标锦囊上的【无懈可击·国】先选中再选「对单体/对势力」
     if (pd.tag === "wuxie") {
-      const card = myPlayer?.hand.find(c => c.uid === uid);
+      const card = myPlayer?.hand.find(c => c.uid === uid) ?? myPlayer?.ownMuniuCards?.find(c => c.uid === uid);
       if (card?.guo && pd.extra?.multiTarget) {
         setRespUids(prev => (prev.includes(uid) ? [] : [uid]));
         return;
@@ -551,8 +558,8 @@ export function GameScreen(props: {
                       {myPlayer.luCount ? <span className="badge badge-gray" style={{ fontSize: 11 }}>戮×{myPlayer.luCount}</span> : null}
                       {myPlayer.zhongCount ? <span className="badge badge-gray" style={{ fontSize: 11 }}>权×{myPlayer.zhongCount}</span> : null}
                       {myPlayer.ownMuniuCards?.map(c => (
-                        <button key={c.uid} className={`chip equip-chip ${selectedUids.includes(c.uid) ? "selected-chip" : ""}`}
-                          title={CARD_INFO[c.name].desc} onClick={() => toggleCardUid(c.uid)}>木牛·{cardLabel(c)}</button>
+                        <button key={c.uid} className={`chip equip-chip ${handPickAllowed.has(c.uid) ? "is-pickable" : ""} ${(handPickPending ? respUids : selectedUids).includes(c.uid) ? "selected-chip" : ""}`}
+                          title={CARD_INFO[c.name].desc} onClick={() => handPickPending ? handleHandPickClick(c.uid) : toggleCardUid(c.uid)}>木牛·{cardLabel(c)}</button>
                       ))}
                       {(myPlayer.ownZiCards && myPlayer.zhaoshuCardsCount) ? null : null}
                       {(myPlayer as any).ownZhaoshuCards?.length || myPlayer.zhaoshuCardsCount ? (
@@ -662,7 +669,7 @@ export function GameScreen(props: {
               {handPickPending && myPlayer ? (
                 <HandResponseBar
                   pending={handPickPending}
-                  myHand={myPlayer.hand}
+                  myHand={[...myPlayer.hand, ...(myPlayer.ownMuniuCards ?? [])]}
                   selectedUids={respUids}
                   onClearSelection={() => setRespUids([])}
                   onAutoPick={uids => setRespUids(uids)}

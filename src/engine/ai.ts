@@ -1,3 +1,4 @@
+import { rescueOptions } from "./rescue";
 import { campIdOf2027, isYexinjiaCamp2027, pubFaction2027 } from "./gz2027/state2027";
 import type { Card, CardName, GameCommand, PublicFaction } from "../shared/types";
 import { botAnswerV2, botPlayV2Active } from "./v2/aiV2";
@@ -364,7 +365,7 @@ function botAnswerInner(state: EngineState, playerId: number): GameCommand {
       if (want) {
         const card = me.hand.find(c => c.uid === uids[0]);
         let option: string | undefined;
-        if (card?.guo && ctx.multiTarget && targetIsMeOrFriend) option = "faction";
+        if (card?.guo && !ctx.negations && ctx.multiTarget && targetIsMeOrFriend) option = "faction";
         return option ? { kind: "answer", cardUids: [uids[0]], option } : { kind: "answer", cardUids: [uids[0]] };
       }
       return { kind: "pass" };
@@ -428,19 +429,13 @@ function botAnswerInner(state: EngineState, playerId: number): GameCommand {
       const myTaoCount = me.hand.filter(c => c.name === "tao").length;
       const saveUnknownOk = unknownDying && (!activeTune.noSaveUnknown || myTaoCount >= 2);
       if (isMeOrFriend || saveUnknownOk) {
-        if (dyingSeat === playerId && isShownGeneralSkill(state, me, "niepan") && !me.limitedUsed.includes("niepan")) {
-          return { kind: "answer", option: "niepan" };
-        }
-        const taoUids = getResponseAllowedUids(state, playerId, "tao", { dyingSeat });
-        // 优先用普通桃而非急救红牌
-        const pureTao = taoUids.find(u => me.hand.find(c => c.uid === u)?.name === "tao");
+        const o = rescueOptions(state, playerId, dyingSeat);
+        if (o.canNiepan) return { kind: "answer", option: "niepan" };
+        const pureTao = o.allowed.find(u => me.hand.some(c => c.uid === u && c.name === "tao"));
         if (pureTao) return { kind: "answer", cardUids: [pureTao] };
-        if (me.seat === dyingSeat) {
-          const jiu = me.hand.find(c => c.name === "jiu");
-          if (jiu) return { kind: "answer", cardUids: [jiu.uid] };
-        }
-        if (taoUids.length > 0 && (isMeOrFriend || nextRandom(state) < 0.6)) return { kind: "answer", cardUids: [taoUids[0]] };
-        if (dyingSeat === playerId && (me.marks.zhulian > 0 || me.marks.yexinjia > 0)) return { kind: "answer", option: "mark_zhulian" };
+        if (o.allowed.length && (isMeOrFriend || nextRandom(state) < 0.6)) return { kind: "answer", cardUids: [o.allowed[0]] };
+        if (o.canMarkZhulian) return { kind: "answer", option: "mark_zhulian" };
+        if (o.canMarkYexinjia) return { kind: "answer", option: "mark_yexinjia" };
       }
       return { kind: "pass" };
     }

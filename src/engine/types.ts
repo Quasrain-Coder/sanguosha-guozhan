@@ -1,4 +1,4 @@
-import type { Card, EquipSlot, Faction, LogEntry, Marks, Nature, PeekNote, Suit, TableCard, CardName } from "../shared/types";
+import type { GameCommand, Card, EquipSlot, Faction, LogEntry, Marks, Nature, PeekNote, Suit, TableCard, CardName } from "../shared/types";
 
 export interface PlayerState {
   seat: number;
@@ -147,6 +147,7 @@ export interface WuxieContext {
   isDelayJudge: boolean;
   multiTarget: boolean;
   negations: number;
+  chain?: number[];
   passesInRow: number;
   cursorSeat: number;
   wuxieFactionChoice: boolean;
@@ -169,7 +170,15 @@ export interface DamageEvent {
   shaTargetCount?: number; // 来源杀的目标总数
 }
 
+export type WindowReply = Extract<GameCommand, { kind: "answer" | "pass" }>;
+export interface ResponseWindow {
+  id: number;
+  seats: number[];
+  replies: Record<number, { cmd: WindowReply; auto: boolean }>;
+}
+
 export interface PendingPrompt {
+  window?: ResponseWindow;
   tag:
     | "wuxie"
     | "sha_response"
@@ -235,6 +244,8 @@ export interface WinnerInfo {
 }
 
 export interface EngineState {
+  // 联机房间设置窗口序号，离线模拟仍可逐座驱动。
+  responseSeq?: number;
   rngState: number;
   config: GameConfig;
   phase: "choose" | "playing" | "over";

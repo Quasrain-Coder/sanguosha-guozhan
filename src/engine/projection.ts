@@ -1,3 +1,4 @@
+import { rescueOptions } from "./rescue";
 import type {
   ActiveSkillOption,
   Card,
@@ -143,7 +144,8 @@ export function projectGameForPlayer(
 
   const phaseLabel = computePhaseLabel(state);
 
-  const actionSeat = state.phase !== "playing" ? null : state.pending?.playerId ??
+  const pending = state.pending ? buildPendingView(state, state.pending, viewerSeat, runtime.deadlineMs ?? null) : null;
+  const actionSeat = state.phase !== "playing" || pending?.playerId === -1 ? null : pending?.playerId ??
     (state.turnStep === "play" && state.queue.length === 0 && state.players[state.currentTurn]?.alive
       ? state.currentTurn : null);
   const gameView: GameView = {
@@ -167,7 +169,7 @@ export function projectGameForPlayer(
     myFaction: viewerSeat !== null ? publicFactionOf(state, state.players[viewerSeat]) : "unknown",
     myKnownGenerals,
     myPeeks,
-    pending: state.pending ? buildPendingView(state, state.pending, viewerSeat, runtime.deadlineMs ?? null) : null,
+    pending,
     winner: state.winner ? { faction: state.winner.faction as any, seats: state.winner.seats.slice() } : null,
     logs: state.logs.slice(-120),
     lastCardPlay: state.lastCardPlay ? { ...state.lastCardPlay, targetSeats: state.lastCardPlay.targetSeats.slice() } : null,
@@ -213,11 +215,13 @@ function buildPendingView(
   viewerSeat: number | null,
   deadlineMs: number | null
 ): PendingView {
+  const w = pending.window;
+  const mine = viewerSeat !== null && w?.replies[viewerSeat];
+  const isForMe = viewerSeat !== null && (w ? w.seats.includes(viewerSeat) && !mine : pending.playerId === viewerSeat);
   const p = state.players[pending.playerId];
-  const isForMe = viewerSeat !== null && pending.playerId === viewerSeat;
   const view: PendingView = {
     tag: pending.tag,
-    playerId: pending.playerId,
+    playerId: isForMe ? viewerSeat! : pending.playerId,
     title: pending.title,
     prompt: isForMe ? pending.prompt : `${p ? p.name : "玩家"} 正在处理【${pending.title}】`,
     canPass: pending.canPass,
@@ -226,6 +230,16 @@ function buildPendingView(
     publicSummary: `等待 ${p ? p.name : ""}（${pending.title}）`,
   };
 
+  if (w) {
+    const d = pending.data;
+    const submitted = mine ? (mine.cmd.kind === "pass" ? "pass" : "reserved") : undefined;
+    view.window = pending.tag === "wuxie"
+      ? { id: w.id, kind: "wuxie", targetSeat: d.ctx.targetSeat, trick: d.ctx.trickName, chain: [...(d.ctx.chain ?? [])], submitted }
+      : { id: w.id, kind: "rescue", targetSeat: d.dyingSeat, needed: 1 - state.players[d.dyingSeat].hp, submitted };
+    view.publicSummary = pending.title;
+    view.prompt = pending.prompt;
+    view.canPass = isForMe;
+  }
   if (isForMe) {
     const me = state.players[viewerSeat!];
     const d = pending.data;
@@ -235,7 +249,7 @@ function buildPendingView(
     switch (pending.tag) {
       case "wuxie":
         hints.allowedCardUids = getResponseAllowedUids(state, me.seat, "wuxie");
-        extra.multiTarget = !!d.ctx?.multiTarget;
+        extra.multiTarget = !!d.ctx?.multiTarget && !d.ctx.negations;
         break;
       case "sha_response":
         hints.allowedCardUids = d.allowedUids ?? getResponseAllowedUids(state, me.seat, "shan");
@@ -276,17 +290,10 @@ function buildPendingView(
         break;
       case "dying_save": {
         const dyingSeat = d.dyingSeat as number;
-        const wanshaBlocked = isWanshaRestricted(state, me.seat, dyingSeat);
-        const allowed = getResponseAllowedUids(state, me.seat, "tao", { dyingSeat });
-        if (me.seat === dyingSeat) {
-          for (const c of me.hand) if (c.name === "jiu" && !allowed.includes(c.uid)) allowed.push(c.uid);
-        }
+        const { allowed, ...skills } = rescueOptions(state, me.seat, dyingSeat);
         hints.allowedCardUids = allowed;
-        extra.dyingSeat = dyingSeat;
-        extra.wansha = wanshaBlocked;
+        Object.assign(extra, skills, { dyingSeat, wansha: isWanshaRestricted(state, me.seat, dyingSeat) });
         extra.canJiuSelf = me.seat === dyingSeat && me.hand.some(c => c.name === "jiu");
-        extra.canMarkZhulian = me.seat === dyingSeat && (me.marks.zhulian > 0 || me.marks.yexinjia > 0) && !wanshaBlocked && !state.aozhan;
-        extra.canNiepan = me.seat === dyingSeat && isShownGeneralSkill(state, me, "niepan") && !me.limitedUsed.includes("niepan");
         break;
       }
       case "discard_phase":
