@@ -194,3 +194,26 @@
   .app-shell:has(.round-table) .board-topbar { margin-left: 49%; }
   .app-shell:has(.round-table) .board-topbar .row:first-child { display: none; }
 }
+
+.round-seat.effect-target::after {
+  content: ""; position: absolute; inset: -3px; border: 2px dashed #ffa173;
+  border-radius: 13px; pointer-events: none; filter: drop-shadow(0 0 3px #d83e18);
+}
+.round-table .stage-action .counter-chain { color: #ffdc9a; }
+@container table (max-height: 370px) or (max-width: 950px) {
+  .round-table:has(.effect-target) .stage-action strong { font-size: clamp(11px, 1.7cqw, 15px); }
+  .round-table .table-focus:has(.counter-chain) .stage-cards figcaption { display: none; }
+  .round-table .stage-action .counter-chain { display: block; font-size: 10px; }
+  .round-table .stage-action:has(.counter-chain) { gap: 0; }
+}
+
+/* 多个自救选项并存时，优先让所有按钮和倒计时在一行内可见。 */
+@media (max-width: 1079px), (max-height: 540px) {
+  .self-dais .shared-response .hand-resp-actions { flex: none; }
+  .shared-response .hand-resp-hint:has(~ button:nth-of-type(2)) { display: none; }
+  .shared-response .hand-resp-head { flex: 1; }
+  .shared-response .hand-resp-actions button { padding-inline: 5px; font-size: 11px; }
+}
+@media (max-width: 690px) {
+  .shared-response:has(button:nth-of-type(3)) .hand-resp-prompt { display: none; }
+}

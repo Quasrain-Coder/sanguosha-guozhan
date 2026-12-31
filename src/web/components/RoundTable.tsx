@@ -109,7 +109,7 @@ export function RoundTable({ game, renderOpponent }: {
     <div className={`arena-ring round-table${watching ? " watching" : ""}`}>
       <div className="felt" aria-hidden="true" />
       {seatPositions(game.players.length, game.viewerSeat).map(({ seat, position, column }) => (
-        <div key={seat} data-table-seat={seat} className={"round-seat " + position}
+        <div key={seat} data-table-seat={seat} className={"round-seat " + position + (game.pending?.window?.targetSeat === seat ? " effect-target" : "")}
           style={{ "--column": column, "--drop": Math.abs(column) } as React.CSSProperties}>
           {position === "self" ? <span>{seat + 1}号 · 你</span> : renderOpponent(game.players[seat])}
         </div>
@@ -119,7 +119,7 @@ export function RoundTable({ game, renderOpponent }: {
       )}
       <div className="center-stage">
         <TableFocus game={game} />
-        {log && <div className="table-news" title={log.text}>{log.text}</div>}
+        {log && !game.pending?.window && <div className="table-news" title={log.text}>{log.text}</div>}
       </div>
     </div>
   );

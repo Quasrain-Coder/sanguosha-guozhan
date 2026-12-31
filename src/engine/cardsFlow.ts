@@ -507,6 +507,15 @@ export function runWuxieLoop(state: EngineState, ctx: WuxieContext): void {
     finishWuxie(state, ctx);
     return;
   }
+  if (state.responseSeq !== undefined) {
+    const seats = aliveSeatsFrom(state, ctx.cursorSeat).filter(seat => getResponseAllowedUids(state, seat, "wuxie").length);
+    setPending(state, {
+      tag: "wuxie", playerId: -1, title: ctx.negations ? "反无懈" : "无懈可击",
+      prompt: wuxiePrompt(state, ctx), canPass: true, timeoutMs: 20000,
+      window: { id: ++state.responseSeq, seats, replies: {} }, data: { ctx },
+    });
+    return;
+  }
   const cursorPlayer = state.players[ctx.cursorSeat];
   if (!cursorPlayer || !cursorPlayer.alive) {
     ctx.cursorSeat = nextAliveSeat(state, ctx.cursorSeat);
@@ -524,19 +533,21 @@ export function runWuxieLoop(state: EngineState, ctx: WuxieContext): void {
     return;
   }
 
-  const targetP = state.players[ctx.targetSeat];
-  const promptText = ctx.trickName === "wuxie"
-    ? `是否打出【无懈可击】反抵消上一张无懈（影响对${targetP ? playerLabel(targetP) : "目标"}的锦囊结算）？`
-    : `【${CARD_INFO[ctx.trickName].label}】即将对${targetP ? playerLabel(targetP) : "目标"}生效，是否打出【无懈可击】抵消？`;
   setPending(state, {
     tag: "wuxie",
     playerId: ctx.cursorSeat,
     title: "无懈可击",
-    prompt: promptText,
+    prompt: wuxiePrompt(state, ctx),
     canPass: true,
     timeoutMs: 20000,
     data: { ctx },
   });
+}
+
+function wuxiePrompt(state: EngineState, ctx: WuxieContext) {
+  const original = `【${CARD_INFO[ctx.trickName].label}】对${playerLabel(state.players[ctx.targetSeat])}`;
+  if (!ctx.negations) return `是否抵消${original}的效果？`;
+  return `反制上一张无懈，使${original}${ctx.negations % 2 ? "恢复生效" : "再次失效"}？`;
 }
 
 function finishWuxie(state: EngineState, ctx: WuxieContext): void {

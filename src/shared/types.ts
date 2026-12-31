@@ -110,9 +110,10 @@ export type GameCommand =
       generalSlot?: 0 | 1;
     }
   | { kind: "end_play" }
-  | { kind: "pass" }
+  | { kind: "pass"; windowId?: number }
   | {
       kind: "answer";
+      windowId?: number;
       cardUids?: string[];
       option?: string;
       targetSeats?: number[];
@@ -127,7 +128,17 @@ export interface CardUiHint {
   hidden?: boolean;
 }
 
+export type ResponseWindowView = {
+  id: number;
+  targetSeat: number;
+  submitted?: "pass" | "reserved";
+} & (
+  | { kind: "wuxie"; trick: CardName; chain: number[] }
+  | { kind: "rescue"; needed: number }
+);
+
 export interface PendingView {
+  window?: ResponseWindowView;
   tag: string;
   playerId: number;
   title: string;

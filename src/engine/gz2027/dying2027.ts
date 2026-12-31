@@ -4,10 +4,10 @@ import type { Card, CardName } from "../../shared/types";
 import { GENERALS } from "../data/generals";
 import { CARD_INFO } from "../data/cards";
 import { pushNext, healPlayer, loseHp } from "../flow";
-import { cardColor,
-  addToDiscard, alivePlayers, aliveSeatsFrom, bump, cardSuitFor, checkVictory, drawCards,
-  isShownGeneralSkill, isWanshaRestricted, log, nextAliveSeat, playerLabel, publicFactionOf,
-  takePlayedCards, takeCardsFromPlayer, restoreJudgeCard, giveCardsToPlayer,
+import {
+  addToDiscard, alivePlayers, bump, checkVictory, drawCards,
+  isShownGeneralSkill, log, playerLabel, publicFactionOf,
+  takeCardsFromPlayer, restoreJudgeCard, giveCardsToPlayer,
 } from "../helpers";
 import type { DamageEvent, EngineState, PlayerState } from "../types";
 import { ask27, registerGz2027Action, registerGz2027Followup } from "./bridge2027";
@@ -20,67 +20,8 @@ import { giveToPlayer2027, damageOther } from "./util2027";
 import { nextRandom } from "../prng";
 import { onV2LeftDying, onV2EnterDying } from "../v2/damageV2";
 
-// 当前是否处于晋司马师夷灭状态（当前回合角色明置夷灭）
-export function isYimieActive2027(state: EngineState): boolean {
-  const cur = state.players[state.currentTurn];
-  return !!(cur && cur.alive && isShownGeneralSkill(state, cur, "g27_j_yimie"));
-}
-
-// 计算某 helper 在当前状态下能为濒死者 dy 打出哪些手牌救援（返回 uid 列表；标记/涅槃单独判断）
-export function getDyingHelpUids2027(state: EngineState, helper: PlayerState, dyingSeat: number): string[] {
-  if (!helper.alive) return [];
-  const dyingP = state.players[dyingSeat];
-  if (!dyingP) return [];
-  const isSelf = helper.seat === dyingSeat;
-  const usable = [...helper.hand, ...(helper.muniuCards || [])];
-  const wansha = isWanshaRestricted(state, helper.seat, dyingSeat);
-  const yimie = isYimieActive2027(state);
-  const out: string[] = [];
-
-  // 1. 酒自救：仅限濒死者本人（不受完杀外限制，因酒不能对他人使用；完杀也禁止别人用酒救，酒自救官方允许）
-  if (isSelf) {
-    for (const c of usable) {
-      if ((c.name === "jiu" || (state.aozhan && c.name === "tao")) && !out.includes(c.uid)) out.push(c.uid);
-    }
-  }
-
-  // 2. 桃类救援（非酒实体桃或急救转化；鏖战下桃不能当桃回血只能当酒，故非自救不可用）
-  if (!wansha && !(state.aozhan && !isSelf)) {
-    for (const c of usable) {
-      if (out.includes(c.uid)) continue;
-      const isTaoEntity = c.name === "tao";
-      const isJiJiu = isShownGeneralSkill(state, helper, "jijiu") && state.currentTurn !== helper.seat && cardColor(state, c, helper) === "red";
-      const suitEffective = cardSuitFor(state, c, helper);
-      let canAsTao = false;
-      if (yimie) {
-        // 夷灭：与濒死角色势力相同的角色不能使用桃；势力不同的角色能将一张红桃手牌当桃使用
-        const sameF = sameFaction2027(state, helper, dyingP);
-        if (!sameF && suitEffective === "heart" && (isTaoEntity || isJiJiu || true)) {
-          // 红桃手牌均可当桃（严格红桃手牌）
-          canAsTao = true;
-        }
-      } else {
-        // 正常模式：实体桃（非鏖战）或急救红桃（急救红牌按标准急救红即可，保留原 canRepresent jijiu 通过 suit 红即可）
-        canAsTao = (!state.aozhan && isTaoEntity) || isJiJiu;
-      }
-      if (canAsTao) out.push(c.uid);
-    }
-  }
-  return out;
-}
-
-export function canHelpDying2027(state: EngineState, helper: PlayerState, dyingSeat: number): boolean {
-  if (!helper.alive) return false;
-  if (getDyingHelpUids2027(state, helper, dyingSeat).length > 0) return true;
-  if (helper.seat === dyingSeat) {
-    if (helper.marks.zhulian > 0 || helper.marks.yexinjia > 0) {
-      // 珠联标记当桃在鏖战不可用，夷灭同势力也不能当桃
-      if (!state.aozhan && (!isYimieActive2027(state) || !sameFaction2027(state, helper, state.players[dyingSeat]))) return true;
-    }
-    if (isShownGeneralSkill(state, helper, "niepan") && !helper.limitedUsed.includes("niepan")) return true;
-  }
-  return false;
-}
+export { getDyingHelpUids2027, isYimieActive2027 } from "../rescue";
+import { askForRescue } from "../rescue";
 
 // 2027 濒死主入口（由 runner.ts 的 dying 步骤在 2027 下调用）
 export function runDying2027(state: EngineState, ev: DamageEvent): void {
@@ -243,57 +184,8 @@ export function advanceDyingAsk2027(state: EngineState, dyingSeat: number, sourc
     finishLeftDying2027(state, dyingSeat, sourceSeat, ev);
     return;
   }
-  // 官方规则：首轮从当前回合角色开始按行动顺序依次询问；有人出手救援后重新从当前回合角色开始
-  const startSearch = askedSeats.length > 0 ? nextAliveSeat(state, askedSeats[askedSeats.length - 1]) : state.currentTurn;
-  const order = aliveSeatsFrom(state, startSearch);
-  for (const seat of order) {
-    if (askedSeats.includes(seat)) continue;
-    const helper = state.players[seat];
-    if (canHelpDying2027(state, helper, dyingSeat)) {
-      const nextAsked = [...askedSeats, seat];
-      const uids = getDyingHelpUids2027(state, helper, dyingSeat);
-      // 直接发我们自己的 g27 濒死提示（标准 choose_cards tag 配 aiHint，UI 提示清楚可用哪些牌）
-      ask27(state, {
-        playerId: seat,
-        tag: "choose_cards",
-        title: "濒死救援",
-        prompt: `${playerLabel(dyingP)}濒死（体力 ${dyingP.hp}）！${seat === dyingSeat ? (state.aozhan ? "鏖战规则：请选中下方的【酒】或【桃】（桃当酒用），点【自动选牌】或点牌后点【确认】自救" : "你可以打出【酒】自救（点【自动选牌】或选中牌后点【确认】）") : "你可以打出【桃】救援（点【自动选牌】或选中牌后点【确认】）"}`,
-        action: "g27_dying_save_answer",
-        canPass: true, ctx: { dyingSeat, sourceSeat, askedSeats: nextAsked, ev },
-        allowedCardUids: uids, minCards: 1, maxCards: 1,
-        aiHint: { cardUids: uids.slice(0, 1) },
-      });
-      return;
-    }
-  }
-  // 无人能救：进入死亡结算
-  pushNext(state, { type: "death", ev });
+  askForRescue(state, dyingSeat, sourceSeat, askedSeats, ev);
 }
-
-registerGz2027Action("g27_dying_save_answer", (state, playerId, ctx, input) => {
-  const me = state.players[playerId], dyingP = state.players[ctx.dyingSeat];
-  if (!me || !me.alive || !dyingP || !dyingP.alive) return;
-  if (input.pass || input.cardUids.length === 0) {
-    advanceDyingAsk2027(state, ctx.dyingSeat, ctx.sourceSeat, ctx.askedSeats, ctx.ev);
-    return;
-  }
-  const uid = input.cardUids[0];
-  const allowed = getDyingHelpUids2027(state, me, ctx.dyingSeat);
-  if (!allowed.includes(uid)) {
-    // 防御：不合法的牌当作放弃救援继续下一个（防止恶意指令卡死）
-    advanceDyingAsk2027(state, ctx.dyingSeat, ctx.sourceSeat, ctx.askedSeats, ctx.ev);
-    return;
-  }
-  const card = [...me.hand, ...(me.muniuCards || [])].find(c => c.uid === uid)!;
-  const isWine = card.name === "jiu" || (state.aozhan && card.name === "tao");
-  const isTaoWine = state.aozhan && card.name === "tao";
-  const rem = takePlayedCards(state, me, [uid]);
-  addToDiscard(state, rem);
-  dyingP.hp += 1;
-  log(state, `${playerLabel(me)}打出【${isTaoWine ? "桃→当酒" : isWine ? "酒" : "桃"}】救援，${playerLabel(dyingP)}体力恢复至 ${dyingP.hp}`, "skill");
-  // 继续从头询问（万一人多血量差大还需再求桃），保证不死循环由 hp>=1 终止
-  advanceDyingAsk2027(state, ctx.dyingSeat, ctx.sourceSeat, [], ctx.ev);
-});
 
 export function finishLeftDying2027(state: EngineState, savedSeat: number, sourceSeat: number | null, ev: DamageEvent): void {
   const saved = state.players[savedSeat];

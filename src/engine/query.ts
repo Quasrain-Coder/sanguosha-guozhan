@@ -22,7 +22,7 @@ import { canUseKanpo } from "./v2/relations";
 import { isV2ActiveButton, validateV2ActiveButton } from "./v2/activeSkillsV2";
 import { isGz2027ActiveSkill, validateActiveGz2027 } from "./gz2027/active2027";
 import { canRepresentCard2027, extraValidatePlayCard2027 } from "./gz2027/play2027";
-import { canXiaoceAsWuxie2027, appendXiaoceWuxieUids2027, canUseYinsha2027 } from "./gz2027/specialSkills2027";
+import { canXiaoceAsWuxie2027, canUseYinsha2027 } from "./gz2027/specialSkills2027";
 
 // 暗置武将可预明置用于响应出闪/出杀的候选（供引擎提示、AI、前端按钮共用）
 export function getPreRevealOptions(state: EngineState, p: PlayerState, mode: "shan" | "sha"): { slot: 0 | 1; label: string }[] {
@@ -733,7 +733,7 @@ export function getResponseAllowedUids(
         else if (canRepresentCard(state, p, [c.uid], "tao", { context: "response", skillId: "jijiu" }).ok) ok = true;
         break;
       case "wuxie":
-        ok = c.name === "wuxie";
+        ok = c.name === "wuxie" || (state.ruleset === "gz2027" && !!canXiaoceAsWuxie2027(state, p, [c.uid]));
         if (!ok && canUseKanpo(state, p) && cardColor(state, c, p) === "black") ok = true;
         break;
       case "guicai":
@@ -761,7 +761,9 @@ export function getResponseAllowedUids(
     }
   }
   if (mode === "wuxie" && state.ruleset === "gz2027") {
-    appendXiaoceWuxieUids2027(state, p, out);
+    for (const c of Object.values(p.equip)) {
+      if (c && canXiaoceAsWuxie2027(state, p, [c.uid])) out.push(c.uid);
+    }
   }
   if (mode === "tao" && state.currentTurn !== playerId && isShownGeneralSkill(state, p, "jijiu") && !(opts?.dyingSeat !== undefined && isWanshaRestricted(state, playerId, opts.dyingSeat))) {
     for (const key of Object.keys(p.equip) as EquipSlot[]) {

@@ -1,4 +1,6 @@
-import { describe, expect, it } from "vitest";
+import { advanceDyingAsk } from "../../engine/damageFlow";
+import { runWuxieLoop } from "../../engine/cardsFlow";
+import { describe, expect, it, vi } from "vitest";
 import { Room } from "../rooms";
 import type { ServerClient } from "../rooms";
 import { makeCardFromEntry } from "../../engine/data/cards";
@@ -165,5 +167,53 @@ describe("服务端节拍悬停与超时保护", () => {
     } finally {
       room.destroy();
     }
+  });
+});
+
+describe("共用倒计时", () => {
+  it("真人求桃超时放弃，只消耗已经预选的下一座，预选不延长倒计时", () => {
+    vi.useFakeTimers();
+    const { room, clients } = setupRoom({ bots: [false, false, false, false], actionDwellMs: 100, phaseDwellMs: 0 });
+    try {
+      room.clearTimers();
+      const g = room.game!;
+      Object.assign(g, { currentTurn: 0, phase: "playing", turnStep: "play", turnNumber: 1, queue: [], pending: null });
+      g.players.forEach((p, i) => { p.hp = i === 1 ? 0 : 3; p.hand = [{ uid: "t" + i, name: "tao", suit: "heart", rank: 3 }]; });
+      advanceDyingAsk(g, 1, 0, [], { sourceSeat: 0, targetSeat: 1, nature: "normal", channel: "sha", cardNames: [], cardUids: [], chainDepth: 0, amount: 1 });
+      room.pump();
+      const windowId = g.pending!.window!.id;
+      vi.advanceTimersByTime(8000);
+      expect(room.handleGameCommand(clients[1], { kind: "answer", windowId, cardUids: ["t1"] })).toBeNull();
+      vi.advanceTimersByTime(11999);
+      expect(g.players[1].hp).toBe(0);
+      vi.advanceTimersByTime(1);
+      expect(g.players[1].hp).toBe(1);
+      expect(g.players[0].hand[0].uid).toBe("t0");
+      expect(g.players[1].hand).toHaveLength(0);
+    } finally { room.destroy(); vi.useRealTimers(); }
+  });
+
+  it.each([false, true])("无懈倒计时保留真人手牌，托管按 AI 保护自身，托管=%s", auto => {
+    vi.useFakeTimers();
+    const { room } = setupRoom({ bots: [false, false, false, false], actionDwellMs: 100, phaseDwellMs: 0 });
+    try {
+      room.clearTimers();
+      const g = room.game!;
+      Object.assign(g, { currentTurn: 0, phase: "playing", turnStep: "play", turnNumber: 1, queue: [], pending: null });
+      g.players.forEach(p => { p.hand = []; });
+      g.players[1].hp = 1;
+      g.players[1].hand = [{ uid: "w", name: "wuxie", suit: "spade", rank: 1 }];
+      g.players[1].autoPlay = auto;
+      runWuxieLoop(g, {
+        trickName: "juedou", sourceSeat: 0, targetSeat: 1, cardUids: [], isDelayJudge: false, virtual: false,
+        negations: 0, passesInRow: 0, cursorSeat: 1, multiTarget: false, wuxieFactionChoice: false,
+      });
+      room.pump();
+      if (auto) vi.advanceTimersToNextTimer();
+      else vi.advanceTimersByTime(20000);
+      expect(g.players[1].hand.length).toBe(auto ? 0 : 1);
+      expect(g.pending).toBeNull();
+      expect(g.queue[0]).toMatchObject({ type: "wuxie_loop", ctx: { negations: auto ? 1 : 0 } });
+    } finally { room.destroy(); vi.useRealTimers(); }
   });
 });

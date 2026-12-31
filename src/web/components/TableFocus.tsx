@@ -16,6 +16,14 @@ function seatLabel(game: GameView, seat: number) {
 export function actionText(game: GameView) {
   if (game.phase === "over") return "对局结束";
   if (!game.turnNumber) return "即将开始";
+  const w = game.pending?.window;
+  if (w) {
+    const target = w.targetSeat === game.viewerSeat ? "你" : `${w.targetSeat + 1}号`;
+    const status = w.submitted === "reserved" ? " · 已预选" : w.submitted === "pass" ? " · 已放弃" : "";
+    if (w.kind === "rescue") return `${target}濒死 · 还需 ${w.needed} 桃${status}`;
+    const level = w.chain.length ? `反无懈 · ${w.chain.length} 层` : "无懈可击";
+    return `${CARD_INFO[w.trick].label} → ${target} · ${level}${status}`;
+  }
   const seat = game.pending?.playerId ?? game.actionSeat;
   if (seat == null) return game.phaseStep === "play" ? "正在结算" : game.phaseLabel;
   const who = seat === game.viewerSeat ? "你" : seatLabel(game, seat);
@@ -39,11 +47,20 @@ function Face({ game, play, role }: { game: GameView; play: TableCard; role: str
 
 // 回合归属与待操作座位相互独立，响应弹窗沿用同一份公开牌面。
 export function TableFocus({ game }: { game: GameView }) {
-  const play = game.lastCardPlay;
+  const w = game.pending?.window;
+  const delayed = w?.kind === "wuxie" && CARD_INFO[w.trick].category === "delay"
+    ? game.players[w.targetSeat]?.judge.find(c => c.name === w.trick) : undefined;
+  const play: TableCard | null = delayed && w ? {
+    cardName: delayed.name, label: CARD_INFO[delayed.name].label, suit: delayed.suit, rank: delayed.rank,
+    sourceSeat: w.targetSeat, targetSeats: [], seq: w.id, virtual: !!delayed.origName,
+  } : game.lastCardPlay ?? null;
   const response = game.responseCard;
   const active = game.phase === "playing" && game.turnNumber > 0;
   const mine = active && game.actionSeat !== null && game.actionSeat === game.viewerSeat;
   const previous = !active || (!game.pending && game.actionSeat != null);
+  const chainText = w?.kind === "wuxie" && w.chain.length
+    ? w.chain.map(s => (s + 1) + "号").join(" → ") + (w.chain.length % 2 ? " · 锦囊已抵消" : " · 锦囊已恢复")
+    : null;
   return (
     <div className={play && isGroupPlay(play) ? "table-focus is-group" : "table-focus"}>
       {active && (
@@ -54,13 +71,14 @@ export function TableFocus({ game }: { game: GameView }) {
       )}
       {(play || response) && (
         <div className="stage-cards">
-          {play && <Face key={`p${play.seq}`} game={game} play={play} role={previous ? "上张" : isGroupPlay(play) ? "群体锦囊" : "出牌"} />}
+          {play && <Face key={`p${play.seq}`} game={game} play={play} role={delayed ? "判定区" : previous ? "上张" : isGroupPlay(play) ? "群体锦囊" : "出牌"} />}
           {response && <Face key={`r${response.seq}`} game={game} play={response} role="响应" />}
         </div>
       )}
       <div className={`stage-action${mine ? " mine" : ""}`} role="status">
-        <strong>{actionText(game)}</strong>
-        {active && game.pending && game.pending.title !== play?.label && <span>{game.pending.title}</span>}
+        <strong title={chainText || undefined}>{actionText(game)}</strong>
+        {chainText && <span className="counter-chain">{chainText}</span>}
+        {active && !w && game.pending && game.pending.title !== play?.label && <span>{game.pending.title}</span>}
       </div>
     </div>
   );

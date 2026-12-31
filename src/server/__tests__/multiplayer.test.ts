@@ -1,3 +1,5 @@
+import { advanceDyingAsk2027 } from "../../engine/gz2027/dying2027";
+import { runWuxieLoop } from "../../engine/cardsFlow";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { WebSocket } from "ws";
 import fs from "node:fs";
@@ -90,6 +92,79 @@ describe("联机服务端端到端（真实 WebSocket 多客户端）", () => {
   afterAll(async () => {
     await server.close();
     try { fs.rmSync(tmpDir, { recursive: true, force: true }); } catch {}
+  });
+
+  it("联机抢无懈拒收迟到指令，预选桃只给本人回执，观众看不到预选或弃权", async () => {
+    const clients = ["甲", "乙", "旁观"].map(n => new TestClient(n));
+    const [a, b, observer] = clients;
+    try {
+      for (const c of clients) {
+        await c.connect(server.port);
+        await c.auth(server.port, ACCESS_CODE);
+      }
+      a.send({ type: "create_room", playerCount: 2, ruleset: "gz2027" });
+      await a.waitFor(() => a.room?.mySeat === 0);
+      const roomId = a.room!.roomId;
+      b.send({ type: "join_room", roomId });
+      await b.waitFor(() => b.room?.mySeat === 1);
+      a.send({ type: "start_game" });
+      await a.waitFor(() => a.room?.game?.phase === "choose");
+      observer.send({ type: "join_room", roomId });
+      await observer.waitFor(() => observer.room?.mySeat === null);
+      const room = server.rooms.get(roomId)!;
+      const g = room.game!;
+      Object.assign(g, { phase: "playing", turnStep: "play", currentTurn: 0, turnNumber: 1, queue: [], pending: null });
+      for (const [i, p] of g.players.entries()) {
+        Object.assign(p, {
+          mainId: i ? "liubei" : "caocao", viceId: i ? "zhangfei" : "simayi", shownMain: true, shownVice: true,
+          hp: 3, maxHp: 4, hand: [{ name: "wuxie", uid: "w" + i, suit: "spade", rank: 1 }],
+        });
+      }
+      runWuxieLoop(g, {
+        trickName: "wanjian", sourceSeat: 0, targetSeat: 1, cardUids: [], isDelayJudge: false, virtual: false,
+        negations: 0, passesInRow: 0, cursorSeat: 1, multiTarget: true, wuxieFactionChoice: false,
+      });
+      room.pump();
+      for (const c of clients) await c.waitFor(() => c.room?.game?.pending?.window?.kind === "wuxie");
+      const id = a.room!.game!.pending!.window!.id;
+      expect(a.room!.game!.pending!.deadline).toBe(b.room!.game!.pending!.deadline);
+      expect(observer.room!.game!.actionSeat).toBeNull();
+      expect(observer.room!.game!.pending!.hints).toBeUndefined();
+      a.send({ type: "game_cmd", cmd: { kind: "answer", cardUids: ["w0"], windowId: id } });
+      await b.waitFor(() => b.room?.game?.pending?.title === "反无懈");
+      b.send({ type: "game_cmd", cmd: { kind: "answer", cardUids: ["w1"], windowId: id } });
+      await b.waitFor(() => b.lastError.includes("本轮响应已结束"));
+      expect(g.players[1].hand).toHaveLength(1);
+      b.send({ type: "game_cmd", cmd: { kind: "pass", windowId: b.room!.game!.pending!.window!.id } });
+      await a.waitFor(() => !g.pending && !g.queue.length);
+      room.clearTimers();
+      g.players[1].hp = 0;
+      g.players.forEach((p, i) => { p.hand = [{ uid: "secret" + i, name: "tao", rank: 2, suit: "heart" }]; });
+      advanceDyingAsk2027(g, 1, 0, [], {
+        sourceSeat: 0, targetSeat: 1, cardNames: [], cardUids: [], channel: "sha", nature: "normal", amount: 1, chainDepth: 0,
+      });
+      room.pump();
+      for (const c of clients) await c.waitFor(() => c.room?.game?.pending?.window?.kind === "rescue");
+      const windowId = g.pending!.window!.id;
+      const prior = observer.messages.length;
+      const actions = observer.room!.recentActions?.length;
+      b.send({ type: "game_cmd", cmd: { kind: "answer", cardUids: ["secret1"], windowId } });
+      await b.waitFor(() => b.room?.game?.pending?.window?.submitted === "reserved");
+      expect(observer.messages).toHaveLength(prior);
+      room.notifyConnectionChanged();
+      await observer.waitFor(() => observer.messages.length > prior);
+      expect(JSON.stringify(observer.room)).not.toContain("secret1");
+      expect(observer.room!.game!.pending!.window?.submitted).toBeUndefined();
+      expect(observer.room!.recentActions?.length).toBe(actions);
+      a.send({ type: "game_cmd", cmd: { kind: "pass", windowId } });
+      await observer.waitFor(() => observer.room?.game?.players[1].hp === 1);
+      expect(g.players[0].hand).toHaveLength(1);
+      expect(g.players[1].hand).toHaveLength(0);
+      expect(observer.room!.recentActions?.slice(actions).map(x => x.seat)).toEqual([1]);
+      room.destroy();
+    } finally {
+      clients.forEach(c => c.close());
+    }
   });
 
   it("HTTP 健康检查、静态托管、目录穿越与隐藏文件防护", async () => {

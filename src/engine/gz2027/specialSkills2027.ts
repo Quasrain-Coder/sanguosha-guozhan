@@ -167,15 +167,6 @@ registerGz2027Followup("g27_xiaoce_change_vice_offer", (state, ctx) => {
   offerChangeVice2027(state, p.seat, { reasonLabel: "【黠策】你可以变更副将" });
 });
 
-// 将黠策牌加入无懈可用候选（在 getResponseAllowedUids 中调用）
-export function appendXiaoceWuxieUids2027(state: EngineState, p: PlayerState, out: string[]): string[] {
-  const res = canXiaoceAsWuxie2027(state, p, ["any"]);
-  if (res) {
-    for (const c of ownAllCards(p)) if (!out.includes(c.uid)) out.push(c.uid);
-  }
-  return out;
-}
-
 // ---------------- 5. 柏夫人 离梦（结束阶段弃一张非基本牌选场上两张珠联武将牌，不同人则互相依次打1伤） ----------------
 export function offerLimengEnd2027(state: EngineState, seat: number): void {
   const p = state.players[seat];

@@ -1,3 +1,4 @@
+import { settleWindow, submitWindow } from "../engine/responseWindow";
 import type WebSocket from "ws";
 import type { GameCommand, RoomSeatView, RoomView } from "../shared/types";
 import { sanitizePacks } from "../shared/packs";
@@ -235,14 +236,14 @@ export class Room {
   }
 
   // 按每个连接对应的身份分别计算脱敏视图并下发
-  broadcastViews(): void {
+  broadcastViews(onlyToken?: string): void {
     if (this.destroyed) return;
     try { this.captureReplayFrameIfNeeded(); } catch {}
     const clients = this.callbacks.getClientsInRoom(this.roomId);
     // 按 token 聚合避免同一 token 多标签页重复算
     const byToken = new Map<string, ServerClient[]>();
     for (const c of clients) {
-      if (!c.authenticated || !c.token) continue;
+      if (!c.authenticated || !c.token || (onlyToken && c.token !== onlyToken)) continue;
       const arr = byToken.get(c.token) || [];
       arr.push(c);
       byToken.set(c.token, arr);
@@ -557,6 +558,7 @@ export class Room {
       this.seats.map(s => ({ name: s!.nickname, isBot: s!.isBot })),
       { seed: (Date.now() ^ Math.floor(Math.random() * 0xffffffff)) >>> 0, initShowDraw: "mark", ruleset: this.ruleset, allowFiveFactions: this.allowFiveFactions, ...(this.enabledPacks ? { enabledPacks: this.enabledPacks } : {}) }
     );
+    this.game.responseSeq = Date.now();
     this.replayFrames = [];
     this.replayActions = [];
     this.publicActions = [];
@@ -590,8 +592,17 @@ export class Room {
     this.lastActivity = Date.now();
 
     // 不在此处自动跑完队列：先广播这一手，再由 pump 按节拍逐拍推进（保证每个原子操作都悬停播报）
+    const before = this.game.pending;
+    if (before?.window && this.deadlineValue !== null && Date.now() >= this.deadlineValue) {
+      return "本轮响应已结束";
+    }
     const res = dispatch(this.game, seat, cmd, { autoAdvance: false });
     if (!res.ok) return res.reason || "操作不合法";
+    if (before?.window && this.game.pending === before) {
+      // 放弃和预选仅回执本人，不改变其他玩家的计时器，也不写公开指令记录。
+      this.broadcastViews(token);
+      return null;
+    }
     this.clearStepTimer();
     this.markBeat(cmd.kind === "end_play" || cmd.kind === "choose_generals" ? "phase" : "action");
     this.pump();
@@ -689,6 +700,34 @@ export class Room {
 
     const now = Date.now();
     const waitMs = this.dwellRemainingMs();
+
+    if (game.pending?.window) {
+      const pending = game.pending;
+      const w = game.pending.window;
+      if (this.trackedPending !== pending) {
+        this.clearStepTimer();
+        this.trackedPending = pending;
+        const delay = Math.min(pending.timeoutMs, this.actionSeconds * 1000 + 8000);
+        this.deadlineValue = now + delay;
+        this.armDeadlineTimer(delay, () => {
+          if (game.pending === pending) this.processWindow(true);
+        });
+        forceBroadcast = true;
+      }
+      // 所有人共用一次倒计时。托管延后出手，给在线玩家留出响应时间。
+      const waiting = w.seats.filter(s => !w.replies[s]);
+      const hasAuto = waiting.some(s => this.isSeatAutoControlled(s));
+      const first = w.seats.find(s => w.replies[s]?.cmd.kind !== "pass");
+      const ready = first === undefined || !!w.replies[first];
+      if ((hasAuto || ready) && this.stepTimer === null) {
+        const delay = w.seats.length === 0 ? Math.min(waitMs, 350) : Math.max(waitMs, this.botDelayMs);
+        this.scheduleStep(delay, () => {
+          if (game.pending === pending) this.processWindow(false);
+        });
+      }
+      flush();
+      return;
+    }
 
     // 1. 有待响应提示（无懈、出闪、濒死求桃、选牌等）
     if (game.pending) {
@@ -824,6 +863,30 @@ export class Room {
       this.clearDeadlineTimer();
     }
     flush();
+  }
+
+  private processWindow(expired: boolean): void {
+    const g = this.game;
+    const p = g?.pending;
+    const w = p?.window;
+    if (!g || !p || !w) return;
+    settleWindow(g);
+    for (const seat of w.seats) {
+      if (g.pending !== p) break;
+      if (w.replies[seat]) continue;
+      const auto = this.isSeatAutoControlled(seat);
+      if (!auto && !expired) continue;
+      if (auto) {
+        autoAnswerForSeat(g, seat, { autoAdvance: false });
+        const player = this.seats[seat];
+        if (g.pending === p && player && !player.isBot) this.broadcastViews(player.token);
+      } else submitWindow(g, seat, { kind: "pass", windowId: w.id });
+    }
+    if (g.pending !== p) {
+      this.clearStepTimer();
+      if (g.responseCard || g.pending) this.markBeat("action");
+    }
+    this.pump();
   }
 
   private onPendingTimeout(): void {

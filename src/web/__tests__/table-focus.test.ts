@@ -1,3 +1,4 @@
+import { runWuxieLoop } from "../../engine/cardsFlow";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
@@ -22,6 +23,20 @@ function setup(withThird = false) {
 }
 
 describe("桌心提示", () => {
+  it("判定阶段的反无懈显示原判定牌与已公开的反制链", () => {
+    const state = setup();
+    state.responseSeq = 0;
+    state.players[0].judge = [{ name: "lebu", uid: "delay", rank: 7, suit: "spade" }];
+    runWuxieLoop(state, {
+      trickName: "lebu", sourceSeat: 0, targetSeat: 0, isDelayJudge: true, virtual: false, cardUids: ["delay"],
+      chain: [1], negations: 1, passesInRow: 0, cursorSeat: 0, multiTarget: false, wuxieFactionChoice: false,
+    });
+    const html = renderToStaticMarkup(createElement(TableFocus, { game: projectGameForPlayer(state, null) }));
+    expect(html).toContain("cardfaces/lebu.webp");
+    expect(html).toContain("反无懈");
+    expect(html).toContain("2号 · 锦囊已抵消");
+  });
+
   it("万箭齐发在两次响应之间保留同一张主牌，只切换待响应座位", () => {
     const state = setup(true);
     state.players[0].hand = [{ uid: "arrows", name: "wanjian", rank: 1, suit: "heart" }];
@@ -36,7 +51,6 @@ describe("桌心提示", () => {
     expect(render()).toContain("cardfaces/wanjian.webp");
     expect(state.lastCardPlay?.seq).toBe(seq);
   });
-
 
   it("回合主人、响应者和旁观者看到相同牌面与各自的座位提示", () => {
     const state = setup();

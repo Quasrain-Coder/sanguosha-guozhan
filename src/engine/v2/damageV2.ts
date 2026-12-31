@@ -1,3 +1,4 @@
+import { askForRescue } from "../rescue";
 import { collectAndClearPrivateCardPiles } from "../damageFlow";
 // V2 伤害 / 防伤 / 濒死 / 不屈 / 死亡 / 行殇断肠 管线（仅 ruleset === "v2" 调用）
 import type { Card } from "../../shared/types";
@@ -15,7 +16,6 @@ import {
   factionText,
   giveCardsToPlayer,
   isShownGeneralSkill,
-  isWanshaRestricted,
   log,
   nextAliveSeat,
   playerLabel,
@@ -24,7 +24,6 @@ import {
   takeCardsFromPlayer,
 } from "../helpers";
 import type { DamageEvent, EngineState, PlayerState, QueueStep } from "../types";
-import { getResponseAllowedUids } from "../query";
 
 export function runV2DamageStep(state: EngineState, ev: DamageEvent): void {
   const t = state.players[ev.targetSeat];
@@ -209,15 +208,6 @@ export function runV2Dying(state: EngineState, ev: DamageEvent): void {
   advanceV2DyingAsk(state, ev.targetSeat, ev.sourceSeat, [], ev);
 }
 
-export function canV2HelpDying(state: EngineState, helper: PlayerState, dyingSeat: number): boolean {
-  if (!helper.alive) return false;
-  if (!isWanshaRestricted(state, helper.seat, dyingSeat) && getResponseAllowedUids(state, helper.seat, "tao", { dyingSeat }).length > 0) return true;
-  if (helper.seat === dyingSeat && helper.hand.some(c => c.name === "jiu")) return true;
-  if (!isWanshaRestricted(state, helper.seat, dyingSeat) && (helper.marks.zhulian > 0 || helper.marks.yexinjia > 0)) return true;
-  // 左慈役鬼濒死救桃在役鬼模块扩展（简化为场上魂足够时可由左慈主动），这里主走常规救援
-  return false;
-}
-
 export function advanceV2DyingAsk(state: EngineState, dyingSeat: number, sourceSeat: number | null, askedSeats: number[], ev: DamageEvent): void {
   const dyingP = state.players[dyingSeat];
   if (!dyingP || !dyingP.alive || state.phase === "over") return;
@@ -226,28 +216,7 @@ export function advanceV2DyingAsk(state: EngineState, dyingSeat: number, sourceS
     onV2LeftDying(state, dyingSeat, sourceSeat, ev);
     return;
   }
-
-  const startSearch = askedSeats.length > 0 ? nextAliveSeat(state, askedSeats[askedSeats.length - 1]) : dyingSeat;
-  const order = aliveSeatsFrom(state, startSearch);
-  for (const seat of order) {
-    if (askedSeats.includes(seat)) continue;
-    const helper = state.players[seat];
-    if (canV2HelpDying(state, helper, dyingSeat)) {
-      const nextAsked = [...askedSeats, seat];
-      const wanshaTip = isWanshaRestricted(state, seat, dyingSeat) ? "（完杀限制：不可出桃，仅可酒自救）" : "";
-      setPending(state, {
-        tag: "dying_save",
-        playerId: seat,
-        title: "濒死救援",
-        prompt: `${playerLabel(dyingP)}濒死（体力 ${dyingP.hp}）！${seat === dyingSeat ? "你可以对自己使用【桃】或【酒】" : "你可以打出【桃】救援"}${helper.marks.zhulian > 0 || helper.marks.yexinjia > 0 ? "（也可用珠联璧合标记当桃）" : ""}${wanshaTip}`,
-        canPass: true,
-        timeoutMs: 20000,
-        data: { dyingSeat, sourceSeat, askedSeats: nextAsked, ev, isV2: true },
-      });
-      return;
-    }
-  }
-  pushNext(state, { type: "death", ev });
+  askForRescue(state, dyingSeat, sourceSeat, askedSeats, ev);
 }
 
 // 脱离濒死后的 V2 触发：随势①摸牌（在进濒死时）、补益（军令）、左慈汲魂（异势力脱离）

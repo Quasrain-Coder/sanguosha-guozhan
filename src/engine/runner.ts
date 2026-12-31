@@ -1,3 +1,4 @@
+import { submitWindow } from "./responseWindow";
 import type { Card, GameCommand, LogEntry } from "../shared/types";
 import { CARD_INFO, cardLabel } from "./data/cards";
 import { GENERALS } from "./data/generals";
@@ -541,6 +542,14 @@ export function dispatch(
   cmd: GameCommand,
   opts?: DispatchOptions
 ): { ok: boolean; reason?: string } {
+  if (cmd.kind === "answer" || cmd.kind === "pass") {
+    if (state.pending?.window) {
+      const result = submitWindow(state, playerId, cmd);
+      if (result.ok && opts?.autoAdvance !== false) advance(state);
+      return result;
+    }
+    if (cmd.windowId !== undefined) return { ok: false, reason: "本轮响应已结束" };
+  }
   const before = snapshotForCommandObserver(state, playerId, cmd);
   const res = dispatchCore(state, playerId, cmd, opts);
   if (res.ok) notifyCommandExecuted(state, playerId, cmd, before);
