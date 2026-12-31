@@ -13,7 +13,8 @@ import {
   publicFactionLabel,
   tableBgUrl,
 } from "../util";
-import { TableFocus, actionText } from "./TableFocus";
+import { RoundTable } from "./RoundTable";
+import { actionText } from "./TableFocus";
 import { GeneralCandidateCard, GeneralDetailModal, GeneralSlotCard, HandCardView, HpRow, ZoneMiniCard } from "./CardViews";
 import { HandResponseBar } from "./HandResponseBar";
 import {
@@ -30,16 +31,6 @@ interface PendingPlayFlow {
   uids: string[];
   pairFirst?: number;
   pickedSeats?: number[];
-}
-
-function splitOpponents(list: PlayerView[]) {
-  const n = list.length;
-  if (n === 0) return { top: [] as PlayerView[], left: [] as PlayerView[], right: [] as PlayerView[] };
-  const topN = n <= 2 ? n : n <= 4 ? 2 : 3;
-  const top = list.slice(0, topN);
-  const rem = list.slice(topN);
-  const leftN = Math.ceil(rem.length / 2);
-  return { top, left: rem.slice(0, leftN), right: rem.slice(leftN) };
 }
 
 export function GameScreen(props: {
@@ -82,9 +73,6 @@ export function GameScreen(props: {
 
   const controls = game.selfControls;
   const canAct = !!controls?.canEndPlay && !!myPlayer?.alive;
-
-  const others = mySeat !== null ? game.players.filter(p => p.seat !== mySeat) : game.players;
-  const { top, left, right } = splitOpponents(others);
 
   const matchedPlayOptions = useMemo(() => {
     if (!controls || !canAct || selectedUids.length === 0) return [];
@@ -299,7 +287,7 @@ export function GameScreen(props: {
         {myTurn ? <span className="seat-ribbon ribbon-turn">主回合</span> : null}
         {acting ? <span className="seat-ribbon ribbon-acting">{game.pending ? "响应中" : "操作中"}</span> : null}
         <div className="opp-head">
-          <span className="opp-title">{p.seat + 1}号位 · {p.name}</span>
+          <span className="opp-title" title={p.name}>{p.seat + 1}<span>号位 </span>·{p.name}</span>
           <div className="row" style={{ gap: 4 }}>
             {p.publicFaction !== "unknown" ? (
               <span className={`badge faction-${p.publicFaction}`}>{publicFactionLabel(p.publicFaction)}</span>
@@ -319,7 +307,7 @@ export function GameScreen(props: {
               hidden={p.mainHidden}
               isSelf={false}
               removed={p.removedMain}
-              onClick={() => p.mainGeneral && setInspectId(p.mainGeneral.id)}
+              onClick={targetable ? undefined : () => p.mainGeneral && setInspectId(p.mainGeneral.id)}
               knownHint={p.mainHidden ? known?.main : undefined}
             />
             <GeneralSlotCard
@@ -328,7 +316,7 @@ export function GameScreen(props: {
               hidden={p.viceHidden}
               isSelf={false}
               removed={p.removedVice}
-              onClick={() => p.viceGeneral && setInspectId(p.viceGeneral.id)}
+              onClick={targetable ? undefined : () => p.viceGeneral && setInspectId(p.viceGeneral.id)}
               knownHint={p.viceHidden ? known?.vice : undefined}
             />
           </div>
@@ -488,15 +476,7 @@ export function GameScreen(props: {
             </div>
           ) : null}
 
-          {/* 环绕座位牌桌 */}
-          <div className="arena-ring">
-            <div className="ring-top">{top.map(p => renderOpponentCard(p))}</div>
-            <div className="ring-middle">
-              <div className="ring-side left">{left.map(p => renderOpponentCard(p))}</div>
-              <CenterStage game={game} />
-              <div className="ring-side right">{right.map(p => renderOpponentCard(p))}</div>
-            </div>
-          </div>
+          <RoundTable game={game} renderOpponent={renderOpponentCard} />
 
           {/* 自己的主将台 */}
           {myPlayer ? (
@@ -850,26 +830,6 @@ export function GameScreen(props: {
   );
 }
 
-// 中央战局舞台
-function CenterStage({ game }: { game: GameView }) {
-  const recent = game.logs.slice(-3).reverse();
-  return (
-    <div className="center-stage">
-      <TableFocus game={game} />
-      {recent.length > 0 ? (
-        <div className="stage-broadcast-list">
-          {recent.map((l, idx) => (
-            <div key={l.seq} className={`stage-broadcast bc-${l.kind || "play"} ${idx === 0 ? "is-latest" : "is-prev"}`}>
-              <span className="bc-tag">{broadcastTag(l.kind)}</span>
-              <span className="bc-text">{l.text}</span>
-            </div>
-          ))}
-        </div>
-      ) : null}
-    </div>
-  );
-}
-
 // 选将界面：立绘大卡片 + 主副将缩略预览
 function ChoosePhaseView(props: {
   game: GameView;
@@ -1096,19 +1056,6 @@ function slotLabelShort(k: string): string {
   const m: Record<string, string> = { weapon: "武", armor: "防", horsePlus: "+1", horseMinus: "-1", treasure: "宝" };
   return m[k] || "装";
 }
-function broadcastTag(kind?: string): string {
-  switch (kind) {
-    case "damage": return "伤害";
-    case "skill": return "技能";
-    case "reveal": return "明置";
-    case "death": return "阵亡";
-    case "turn": return "回合";
-    case "win": return "终局";
-    case "system": return "判定";
-    default: return "出牌";
-  }
-}
-
 // 需要「从自己的手牌/装备区选牌」的待响应类型：一律在武将右侧牌库区内联完成，不弹居中大窗
 const HAND_PICK_TAGS = new Set([
   "wuxie", "sha_response", "aoe_response", "duel_response",

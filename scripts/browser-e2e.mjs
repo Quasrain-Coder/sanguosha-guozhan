@@ -103,6 +103,24 @@ async function checkOrientation(portrait) {
   if (visible[0] !== portrait || visible[1] === portrait) throw new Error("Incorrect orientation visibility " + visible);
 }
 
+async function checkRoundTable() {
+  const failure = await evalJs(`(() => {
+    const table = document.querySelector(".round-table").getBoundingClientRect();
+    const center = document.querySelector(".center-stage").getBoundingClientRect();
+    const seats = [...document.querySelectorAll(".round-seat")].map(el => el.getBoundingClientRect());
+    if (seats.length !== 8) return "seat count " + seats.length;
+    if (Math.abs(center.left + center.right - table.left - table.right) > 2) return "off-center";
+    for (const [i, a] of seats.entries()) {
+      if (seats.slice(i + 1).some(b => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom))
+        return "overlap at seat " + i;
+    }
+    const root = document.documentElement;
+    if (root.scrollHeight > innerHeight || root.scrollWidth > innerWidth) return "page overflow";
+    return "";
+  })()`);
+  if (failure) throw new Error("Round table: " + failure);
+}
+
 async function screenshot(name) {
   const r = await cdp("Page.captureScreenshot", { format: "png" });
   const file = path.join(outDir, name);
@@ -242,6 +260,10 @@ try {
     return false;
   })()`);
   await sleep(1200);
+  await viewport(1024, 768, false);
+  await checkRoundTable();
+  await viewport(1440, 813, false);
+  await checkRoundTable();
   await screenshot("board.png");
 
   const boardSummary = await evalJs(`(() => {
@@ -276,6 +298,7 @@ try {
   for (const [w, h] of [[568, 320], [667, 375], [844, 390]]) {
     await viewport(w, h);
     await checkOrientation(false);
+    await checkRoundTable();
     const visible = await evalJs(`[".center-stage .stage-action", ".self-dais .sgs-card"].every(s => {
       const r = document.querySelector(s)?.getBoundingClientRect();
       return r && r.width && r.left >= 0 && r.right <= innerWidth && r.top >= 0 && r.bottom <= innerHeight;

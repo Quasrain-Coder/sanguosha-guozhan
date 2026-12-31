@@ -1,6 +1,12 @@
 import React from "react";
 import type { GameView, TableCard } from "../../shared/types";
+import { CARD_INFO } from "../../engine/data/cards";
 import { HandCardView } from "./CardViews";
+
+export function isGroupPlay(play: TableCard) {
+  const info = CARD_INFO[play.cardName];
+  return info.category === "trick" && info.targetType === "none" && play.cardName !== "wuxie";
+}
 
 function seatLabel(game: GameView, seat: number) {
   const player = game.players[seat];
@@ -26,7 +32,7 @@ function Face({ game, play, role }: { game: GameView; play: TableCard; role: str
       <div className={play.virtual ? "stage-big-card virtual" : "stage-big-card"}>
         <HandCardView fullDesc virtual={play.virtual} card={{ uid: "public", name: play.cardName, suit: play.suit, rank: play.rank, nature: play.nature, guo: play.guo }} />
       </div>
-      <figcaption title={caption}>{caption}</figcaption>
+      <figcaption title={caption}><b>{play.label}</b> · {caption}</figcaption>
     </figure>
   );
 }
@@ -39,7 +45,7 @@ export function TableFocus({ game }: { game: GameView }) {
   const mine = active && game.actionSeat !== null && game.actionSeat === game.viewerSeat;
   const previous = !active || (!game.pending && game.actionSeat != null);
   return (
-    <div className="table-focus">
+    <div className={play && isGroupPlay(play) ? "table-focus is-group" : "table-focus"}>
       {active && (
         <div className="stage-turn">
           <span>第 {game.turnNumber} 回合</span>
@@ -48,13 +54,13 @@ export function TableFocus({ game }: { game: GameView }) {
       )}
       {(play || response) && (
         <div className="stage-cards">
-          {play && <Face key={`p${play.seq}`} game={game} play={play} role={previous ? "上张" : "出牌"} />}
+          {play && <Face key={`p${play.seq}`} game={game} play={play} role={previous ? "上张" : isGroupPlay(play) ? "群体锦囊" : "出牌"} />}
           {response && <Face key={`r${response.seq}`} game={game} play={response} role="响应" />}
         </div>
       )}
       <div className={`stage-action${mine ? " mine" : ""}`} role="status">
         <strong>{actionText(game)}</strong>
-        {active && game.pending && <span>{game.pending.title}</span>}
+        {active && game.pending && game.pending.title !== play?.label && <span>{game.pending.title}</span>}
       </div>
     </div>
   );

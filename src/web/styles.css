@@ -229,13 +229,7 @@ input:focus, select:focus { border-color: var(--gold); box-shadow: 0 0 0 2px rgb
 .win-banner-sub { font-size: 12px; color: #e8d7b5; margin-top: 4px; }
 
 .target-flow-bar { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 8px 14px; border-radius: 10px; background: rgba(212, 175, 55, 0.28); border: 1px solid var(--gold); margin-bottom: 10px; font-weight: 700; flex-wrap: wrap; }
-/* 环绕对坐布局 */
 .arena-ring { width: 100%; }
-.ring-top { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; margin-bottom: 12px; }
-.ring-top .opp-card { width: 245px; }
-.ring-middle { display: grid; grid-template-columns: 235px minmax(280px, 1fr) 235px; gap: 12px; align-items: stretch; }
-.ring-side { display: flex; flex-direction: column; gap: 10px; }
-.ring-side .opp-card { width: 100%; }
 
 /* 对手座位卡 */
 .opp-card {
@@ -371,26 +365,6 @@ input:focus, select:focus { border-color: var(--gold); box-shadow: 0 0 0 2px rgb
   from { opacity: 0; transform: scale(0.6) translateY(-16px); }
   to { opacity: 1; transform: scale(1) translateY(0); }
 }
-.stage-broadcast {
-  width: 100%; display: flex; align-items: center; gap: 8px;
-  padding: 7px 12px; border-radius: 9px;
-  background: rgba(212, 175, 55, 0.12); border: 1px solid rgba(212, 175, 55, 0.42);
-  font-size: 13px; line-height: 1.45; color: #f8e6b8; text-align: left;
-  animation: broadcastIn 0.28s ease-out;
-}
-.stage-broadcast .bc-tag {
-  flex: none; font-size: 11px; font-weight: 800; padding: 1px 7px; border-radius: 999px;
-  background: rgba(212, 175, 55, 0.28); color: #ffe9a8; letter-spacing: 1px;
-}
-.stage-broadcast .bc-text { flex: 1; word-break: break-word; }
-.stage-broadcast.bc-damage { background: rgba(183, 28, 28, 0.24); border-color: rgba(255, 138, 128, 0.55); color: #ffd8d2; }
-.stage-broadcast.bc-damage .bc-tag { background: rgba(211, 47, 47, 0.55); color: #fff; }
-.stage-broadcast.bc-death { background: rgba(136, 14, 14, 0.36); border-color: rgba(255, 111, 103, 0.75); color: #ffe2df; font-weight: 700; }
-.stage-broadcast.bc-death .bc-tag { background: #b71c1c; color: #fff; }
-.stage-broadcast.bc-skill { background: rgba(30, 90, 150, 0.26); border-color: rgba(140, 202, 255, 0.5); color: #d8ecff; }
-.stage-broadcast.bc-skill .bc-tag { background: rgba(41, 121, 200, 0.6); color: #fff; }
-.stage-broadcast.bc-reveal, .stage-broadcast.bc-win { background: rgba(212, 175, 55, 0.26); border-color: var(--gold); color: #fff3cf; font-weight: 700; }
-.stage-broadcast.bc-turn, .stage-broadcast.bc-system { background: rgba(30, 22, 14, 0.7); border-color: rgba(212, 175, 55, 0.22); color: #cbbd9f; font-size: 12px; }
 @keyframes broadcastIn { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: translateY(0); } }
 .modal .log-box { max-height: 64dvh; font-size: 14px; }
 .log-box { background: rgba(10, 7, 4, 0.72); border: 1px solid rgba(212, 175, 55, 0.16); border-radius: 8px; padding: 6px 8px; overflow-y: auto; font-size: 11.5px; line-height: 1.6; }
@@ -610,8 +584,6 @@ input:focus, select:focus { border-color: var(--gold); box-shadow: 0 0 0 2px rgb
 }
 
 @media (max-width: 900px) {
-  .ring-middle { grid-template-columns: 205px minmax(240px, 1fr) 205px; gap: 8px; }
-  .ring-top .opp-card { width: 230px; }
   .opp-gen-pair .gen-portrait-card { width: 54px; height: 73px; }
 }
 
@@ -623,12 +595,7 @@ input:focus, select:focus { border-color: var(--gold); box-shadow: 0 0 0 2px rgb
   .home-banner-art { opacity: 0.35; right: -20px; }
   .home-banner-title { font-size: 26px; }
 
-  /* 手机竖屏的桌心位于上排与侧方座位之间。 */
   .arena-table { border-radius: 14px; }
-  .arena-ring { display: grid; align-items: start; }
-  .ring-middle, .ring-side { display: contents; }
-  .center-stage { grid-column: 1 / -1; order: -1; width: 100%; min-height: 0; }
-  .ring-top .opp-card { width: auto; }
   .opp-body { gap: 4px; }
   .opp-info { width: 100%; }
   .opp-equips { max-height: none; }
@@ -669,9 +636,7 @@ input:focus, select:focus { border-color: var(--gold); box-shadow: 0 0 0 2px rgb
   .app-shell:has(.arena-table) { padding-block:4px; }
   .app-shell:has(.arena-table) .topbar, .board-topbar { margin-bottom:4px; padding-block:3px; }
   .arena-table { padding:8px; }
-  .ring-top, .self-dais { margin-block: 0 6px; }
   .self-dais { margin-block:6px 0; padding-block:4px; }
-  .center-stage { min-height:290px; padding:4px 8px; }
 }
 @media (max-width: 760px), (max-height: 720px) {
   .table-focus { gap:6px; }
@@ -686,9 +651,6 @@ input:focus, select:focus { border-color: var(--gold); box-shadow: 0 0 0 2px rgb
   .app-shell:has(.arena-table) :is(.brand-sub,.topbar-actions .badge-gold,.board-seal,.board-round,.board-phase) { display:none; }
   .app-shell:has(.arena-table) .conn-pill.ok { font-size:0; padding:0; gap:0; }
   .board-topbar { padding:4px; margin-bottom:4px; }
-  .arena-ring { grid-template-columns:repeat(2,minmax(0,1fr)); gap:6px; }
-  .arena-ring .ring-top { display:flex; order:-2; grid-column:1/-1; flex-wrap:nowrap; gap:5px; margin:0; }
-  .ring-top .opp-card { flex:1; min-width:0; max-width:175px; }
   .arena-ring .opp-card { padding:5px; }
   .opp-head { flex-wrap:nowrap; margin-bottom:2px; }
   .opp-head .badge-gray { display:none; }
@@ -696,16 +658,11 @@ input:focus, select:focus { border-color: var(--gold); box-shadow: 0 0 0 2px rgb
   .opp-gen-pair .gp-skills-mini,.opp-gen-pair .gp-seal-dark { display:none; }
   .opp-gen-pair .gp-name { font-size:11px; }
   .opp-info .hp-yugou { width:11px; height:12px; }
-  .ring-top .opp-body { flex-direction:column; }
-  .ring-top .opp-info { display:flex; flex-wrap:wrap; gap:2px; justify-content:center; align-items:center; }
-  .ring-top .opp-info .hp-gems,.mini-chips:empty { display:none; }
   .stage-turn { font-size:12px; gap:6px; }
   .stage-turn strong { font-size:15px; }
   .stage-action strong { font-size:18px; }
   .stage-action span { font-size:13px; }
   .stage-turn::before, .stage-turn::after { display:none; }
-  .center-stage { position:sticky; top:0; z-index:5; background:radial-gradient(ellipse,#402e19,#19110aed); border-radius:10px; }
-  .center-stage .bc-text { overflow:hidden; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; }
   .arena-table { padding:5px; }
   .self-dais { padding:5px; margin-top:6px; }
   .self-dais-main { gap:5px; }
@@ -714,10 +671,7 @@ input:focus, select:focus { border-color: var(--gold); box-shadow: 0 0 0 2px rgb
   .hand-fan-wrap { margin:0; padding:0; }
   .hand-fan { min-height:0; padding:5px 2px; }
   .self-actions-col .turn-tip-line { display:none; }
-  .center-stage { padding:4px; gap:4px; }
-  .center-stage .stage-broadcast { padding:4px 8px; }
   .opp-gen-pair .gen-portrait-card { width:34px; height:46px; }
-  .ring-top .opp-body { gap:2px; }
   .self-status-col { min-width:90px; }
 }
 @media (max-height: 500px) {
@@ -800,17 +754,6 @@ input:focus, select:focus { border-color: var(--gold); box-shadow: 0 0 0 2px rgb
 
   /* 短横屏把座位分到桌心两侧。 */
   .arena-table { padding:4px; }
-  .arena-ring {
-    display: grid; grid-template-columns: minmax(0,1fr) 42% minmax(0,1fr);
-    grid-template-rows: repeat(4, minmax(0,1fr)); gap: 4px;
-    height: max(164px, calc(100dvh - 171px - env(safe-area-inset-top) - env(safe-area-inset-bottom)));
-    align-items: stretch;
-  }
-  .arena-ring .ring-top, .ring-middle, .ring-side { display:contents; }
-  .center-stage { grid-column:2; grid-row:1/5; padding:2px; min-height:0; gap:3px; position:static; overflow:auto; }
-  .center-stage .stage-broadcast { min-height:21px; max-height:42px; overflow-y:auto; }
-  .center-stage .stage-broadcast .bc-text { display:block; overflow:visible; }
-  .center-stage .stage-big-card .sgs-card { height:clamp(90px, calc(100dvh - 275px), 126px); width:clamp(66px, calc(70dvh - 190px), 88px); }
   .arena-ring .opp-card .opp-info { height:100%; min-height:0; overflow-y:auto; scrollbar-width:thin; }
   .arena-ring .opp-info .mini-chips:empty { display:none; }
   .arena-ring .opp-info .hp-row { margin:0; }
@@ -830,7 +773,6 @@ input:focus, select:focus { border-color: var(--gold); box-shadow: 0 0 0 2px rgb
   .stage-turn { font-size:12px; gap:6px; }
   .stage-turn strong, .stage-action strong { font-size:15px; }
   .stage-turn::before,.stage-turn::after { display:none; }
-  .center-stage .stage-broadcast { padding:2px 5px; font-size:11px; }
   .table-focus { gap:3px; }
   .self-dais { display:flex; align-items:center; padding:3px; gap:6px; margin:4px 0 0; }
   .self-dais-main { display:contents; }
@@ -892,19 +834,12 @@ input:focus, select:focus { border-color: var(--gold); box-shadow: 0 0 0 2px rgb
   .hero-cand-hp { font-size:9px; }
 }
 @media (orientation: landscape) and (max-height: 365px) {
-  .arena-ring { height:max(164px, calc(100dvh - 155px - env(safe-area-inset-top) - env(safe-area-inset-bottom))); gap:2px; }
   .arena-ring .opp-gen-pair .gen-portrait-card { width:25px; height:32px; }
   .arena-ring .opp-card { border-radius:7px; }
   .self-status-col, .self-actions-col { max-height:80px; }
   .self-turn-btns { gap:2px; }
   .end-turn-btn { height:46px; width:54px; font-size:14px; }
-  .center-stage .stage-broadcast { max-height:21px; padding:0 4px; }
   .stage-action span { font-size:12px; }
-  .center-stage .stage-big-card .sgs-card { width:58px; height:76px; }
-  .center-stage .stage-big-card .sgs-card-footer { display:none; }
-  .center-stage .stage-big-card .sgs-card-name { font-size:11px; height:19px; bottom:3px; padding:0; }
-  .center-stage .stage-big-card .sgs-card-name.single-char { font-size:20px; }
-  .center-stage .stage-cards figcaption { margin-top:2px; }
   .arena-ring .opp-card { padding:2px; }
   .hand-fan .sgs-card { height:80px; width:56px; }
   .hand-fan .sgs-card-name.long-name { font-size:10px; padding:0; }
@@ -1079,15 +1014,12 @@ input:focus, select:focus { border-color: var(--gold); box-shadow: 0 0 0 2px rgb
     margin: 0; padding: 4px 8px; max-height: 24dvh; overflow-y: auto;
     pointer-events: auto; background: #20150a;
   }
-  .center-stage .stage-big-card .sgs-card { --cw: clamp(48px, calc(69dvh - 192px), 88px); }
 }
 
 
 /* ===== 桌面单屏精修：主副将与手牌同高同大，压缩中央留白避免整页上下滚动 ===== */
 @media (min-width: 1080px) and (min-height: 600px) {
   .arena-table { padding: 10px; }
-  .ring-top { margin-bottom: 8px; }
-  .center-stage { min-height: 238px; }
   .self-dais {
     --dais-card-h: 138px;
     margin-top: 4px;
@@ -1240,9 +1172,6 @@ input:focus, select:focus { border-color: var(--gold); box-shadow: 0 0 0 2px rgb
 .hand-quick-actions { display: inline-flex; gap: 6px; margin-left: 10px; flex-wrap: wrap; }
 .hand-quick-actions .btn { box-shadow: 0 0 12px rgba(246, 200, 70, 0.45); font-weight: 800; }
 
-.stage-broadcast-list { display: flex; flex-direction: column; gap: 3px; width: 100%; max-width: 760px; margin: 4px auto 0; }
-.stage-broadcast-list .stage-broadcast { margin: 0; }
-.stage-broadcast-list .stage-broadcast.is-prev { opacity: 0.74; font-size: 11.5px; padding-top: 2px; padding-bottom: 2px; }
 
 .log-filter-bar { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 8px; }
 .log-entry.log-major-gold {
@@ -1265,8 +1194,6 @@ input:focus, select:focus { border-color: var(--gold); box-shadow: 0 0 0 2px rgb
 
 @media (orientation: landscape) and (max-height: 540px) {
   /* 手机短横屏保护中央单屏高度：只显示最新 1 条广播 */
-  .stage-broadcast-list .stage-broadcast:not(:first-child) { display: none !important; }
-  .stage-broadcast-list { margin: 1px auto 0; }
   .targetable-tip { font-size: 9px; top: -8px; padding: 0 5px; }
   .chip-info-backdrop { padding-bottom: 20px; align-items: center; }
 }
@@ -1590,9 +1517,7 @@ input:focus, select:focus { border-color: var(--gold); box-shadow: 0 0 0 2px rgb
 /* 桌面端进一步收紧纵向留白，保证内联响应条出现时 1440x813 也无滚动 */
 @media (min-width: 1080px) and (min-height: 600px) {
   .opp-card { padding: 5px; }
-  .ring-side { gap: 6px; }
   .zmc-sm { width: 32px; height: 42px; }
-  .center-stage { min-height: 222px; }
   .stage-show-zone { min-height: 116px; }
   .stage-big-card .sgs-card { --cw: 120px; }
 }
@@ -1600,10 +1525,7 @@ input:focus, select:focus { border-color: var(--gold); box-shadow: 0 0 0 2px rgb
 /* 桌面端出现内联响应条时进一步收紧中央与牌库区高度，保证 1440x813 仍零纵向滚动 */
 @media (min-width: 1080px) and (min-height: 600px) {
   .arena-table:has(.hand-resp-bar) { padding: 6px 10px; }
-  .arena-table:has(.hand-resp-bar) .ring-top { margin-bottom: 4px; }
-  .arena-table:has(.hand-resp-bar) .center-stage { min-height: 168px; padding: 4px; gap: 4px; }
   .arena-table:has(.hand-resp-bar) .stage-big-card .sgs-card { --cw: 82px; }
-  .arena-table:has(.hand-resp-bar) .stage-broadcast-list { max-height: 48px; overflow: hidden; }
   .arena-table:has(.hand-resp-bar) .self-dais { padding: 6px 10px; margin-top: 4px; }
   .arena-table:has(.hand-resp-bar) .hand-fan { padding-top: 16px; min-height: calc(var(--dais-card-h, 138px) + 20px); }
 }
